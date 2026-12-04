@@ -1,0 +1,158 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+const { getTenantContext } = vi.hoisted(() => ({ getTenantContext: vi.fn() }));
+vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
+
+const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient }));
+
+const {
+  linkAdAccountToClient,
+  unlinkAdAccountFromClient,
+  createBudgetPeriod,
+  addBudgetPeriodAdjustment,
+} = await import("@/lib/meta-marketing/mutations");
+
+type FakeResponse = { data: unknown; error: unknown };
+
+function fakeSupabase(responses: FakeResponse[], rpcResponse?: FakeResponse) {
+  let cursor = 0;
+  const next = () => {
+    const response = responses[cursor];
+    cursor += 1;
+    return Promise.resolve(response ?? { data: null, error: null });
+  };
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    update: () => chain,
+    maybeSingle: next,
+  };
+  return {
+    from: () => chain,
+    rpc: vi.fn().mockResolvedValue(rpcResponse ?? { data: null, error: null }),
+  };
+}
+
+const TENANT = { organizationId: "org-1" };
+const AD_ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
+const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
+
+beforeEach(() => {
+  getTenantContext.mockReset();
+  createClient.mockReset();
+  getTenantContext.mockResolvedValue(TENANT);
+});
+
+describe("linkAdAccountToClient", () => {
+  it("rejeita cliente de outra organização como VALIDATION_ERROR", async () => {
+    createClient.mockResolvedValue(fakeSupabase([{ data: null, error: null }]));
+
+    await expect(linkAdAccountToClient({ adAccountId: AD_ACCOUNT_ID, clientId: CLIENT_ID })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+  });
+
+  it("vincula a conta ao cliente quando ambos existem na organização", async () => {
+    createClient.mockResolvedValue(
+      fakeSupabase([
+        { data: { id: CLIENT_ID }, error: null },
+        { data: { id: AD_ACCOUNT_ID, client_id: CLIENT_ID }, error: null },
+      ]),
+    );
+
+    const result = await linkAdAccountToClient({ adAccountId: AD_ACCOUNT_ID, clientId: CLIENT_ID });
+    expect(result).toEqual({ id: AD_ACCOUNT_ID, client_id: CLIENT_ID });
+  });
+
+  it("rejeita entrada que não é um uuid (schema .strict/.uuid)", async () => {
+    await expect(linkAdAccountToClient({ adAccountId: "not-a-uuid", clientId: CLIENT_ID })).rejects.toThrow();
+  });
+});
+
+describe("unlinkAdAccountFromClient", () => {
+  it("rejeita como NOT_FOUND quando a conta não existe na organização", async () => {
+    createClient.mockResolvedValue(fakeSupabase([{ data: null, error: null }]));
+
+    await expect(unlinkAdAccountFromClient(AD_ACCOUNT_ID)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("remove o vínculo (client_id null) sem apagar a conta", async () => {
+    createClient.mockResolvedValue(fakeSupabase([{ data: { id: AD_ACCOUNT_ID, client_id: null }, error: null }]));
+
+    const result = await unlinkAdAccountFromClient(AD_ACCOUNT_ID);
+    expect(result.client_id).toBeNull();
+  });
+});
+
+describe("createBudgetPeriod", () => {
+  it("rejeita data final anterior à inicial antes de chamar o banco", async () => {
+    await expect(
+      createBudgetPeriod({
+        clientId: CLIENT_ID,
+        adAccountIds: [AD_ACCOUNT_ID],
+        startsAt: "2026-02-01",
+        endsAt: "2026-01-01",
+        plannedAmount: 1000,
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("rejeita verba planejada zero ou negativa", async () => {
+    await expect(
+      createBudgetPeriod({
+        clientId: CLIENT_ID,
+        adAccountIds: [AD_ACCOUNT_ID],
+        startsAt: "2026-01-01",
+        endsAt: "2026-02-01",
+        plannedAmount: 0,
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("traduz o marcador de sobreposição em BUDGET_PERIOD_OVERLAP", async () => {
+    createClient.mockResolvedValue(
+      fakeSupabase([], { data: null, error: { message: "QARVON_BUDGET_PERIOD_OVERLAP" } }),
+    );
+
+    await expect(
+      createBudgetPeriod({
+        clientId: CLIENT_ID,
+        adAccountIds: [AD_ACCOUNT_ID],
+        startsAt: "2026-01-01",
+        endsAt: "2026-02-01",
+        plannedAmount: 1000,
+      }),
+    ).rejects.toMatchObject({ code: "BUDGET_PERIOD_OVERLAP" });
+  });
+
+  it("cria o período quando não há sobreposição", async () => {
+    const createdPeriod = {
+      id: "33333333-3333-4333-8333-333333333333",
+      starts_at: "2026-01-01",
+      ends_at: "2026-02-01",
+      planned_amount: 1000,
+      status: "ACTIVE",
+    };
+    createClient.mockResolvedValue(fakeSupabase([], { data: createdPeriod, error: null }));
+
+    const result = await createBudgetPeriod({
+      clientId: CLIENT_ID,
+      adAccountIds: [AD_ACCOUNT_ID],
+      startsAt: "2026-01-01",
+      endsAt: "2026-02-01",
+      plannedAmount: 1000,
+    });
+    expect(result).toEqual(createdPeriod);
+  });
+});
+
+describe("addBudgetPeriodAdjustment", () => {
+  it("traduz o marcador de período não encontrado em NOT_FOUND", async () => {
+    createClient.mockResolvedValue(fakeSupabase([], { data: null, error: { message: "QARVON_BUDGET_PERIOD_NOT_FOUND" } }));
+
+    await expect(
+      addBudgetPeriodAdjustment({ budgetPeriodId: AD_ACCOUNT_ID, amount: 500 }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});

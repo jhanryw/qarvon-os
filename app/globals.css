@@ -1,26 +1,117 @@
 @import "tailwindcss";
 
+/*
+ * Tokens de design — docs/DESIGN_SYSTEM.md é a fonte de verdade dos
+ * valores. Aplicados progressivamente (CLAUDE.md §3): componentes que já
+ * usam `neutral-*`/`white` do Tailwind direto continuam funcionando sem
+ * alteração; componentes novos (sidebar, clientes) usam os nomes abaixo.
+ */
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --background-subtle: #fafafa;
+  --surface: #ffffff;
+  --surface-hover: #f4f4f5;
+  --border: #e4e4e7;
+  --border-subtle: #f0f0f1;
+  --foreground: #18181b;
+  --foreground-secondary: #52525b;
+  --foreground-muted: #a1a1aa;
+
+  --accent: #3b5fe3;
+  --accent-hover: #2f4bc4;
+  --accent-subtle: #eef1fd;
+  --accent-foreground: #ffffff;
+
+  --success: #15803d;
+  --success-subtle: #f0fdf4;
+  --warning: #b45309;
+  --warning-subtle: #fffbeb;
+  --danger: #b91c1c;
+  --danger-subtle: #fef2f2;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.08);
+}
+
+[data-theme="dark"] {
+  --background: #0a0a0b;
+  --background-subtle: #121214;
+  --surface: #18181b;
+  --surface-hover: #1f1f23;
+  --border: #27272a;
+  --border-subtle: #1f1f23;
+  --foreground: #fafafa;
+  --foreground-secondary: #a1a1aa;
+  --foreground-muted: #71717a;
+
+  --accent: #5b7cf0;
+  --accent-hover: #7792f3;
+  --accent-subtle: #1b2340;
+  --accent-foreground: #0a0a0b;
+
+  --success: #4ade80;
+  --success-subtle: #14271b;
+  --warning: #fbbf24;
+  --warning-subtle: #2a2110;
+  --danger: #f87171;
+  --danger-subtle: #2a1515;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-background-subtle: var(--background-subtle);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
   --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-foreground-muted: var(--foreground-muted);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/*
+ * Ícone do ThemeToggle: visibilidade decidida em CSS puro a partir de
+ * `data-theme` na <html> (components/layout/theme-toggle.tsx) — os dois
+ * ícones existem sempre no HTML renderizado pelo React (idêntico no
+ * servidor e no cliente, sem risco de mismatch de hidratação); só a
+ * exibição muda, fora do controle do React.
+ */
+.theme-icon-sun {
+  display: none;
+}
+.theme-icon-moon {
+  display: block;
+}
+[data-theme="dark"] .theme-icon-sun {
+  display: block;
+}
+[data-theme="dark"] .theme-icon-moon {
+  display: none;
 }

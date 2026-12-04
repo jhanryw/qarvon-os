@@ -1,5 +1,10 @@
 # Qarvon OS — Architecture
 
+Escopo de produto em `docs/VISION.md`/`docs/PRODUCT.md`/`docs/ROADMAP.md`.
+Este documento descreve princípios técnicos que valem para todos os
+módulos (Clientes, Tráfego pago, Produção, CRM, Financeiro), não um
+módulo específico.
+
 # 1. Princípios
 
 A arquitetura deve priorizar:
@@ -309,18 +314,36 @@ Testar aquilo cuja quebra geraria decisão errada ou perda de dados.
 
 # 18. Integrações
 
-Integrações futuras devem ser isoladas do domínio principal.
+Integrações devem ser isoladas do domínio principal, cada uma em seu
+próprio módulo dentro de `lib/integrations/`. Exemplos:
 
-Exemplos:
+- **Meta Conversions API** (`lib/integrations/meta/`) — já implementada,
+  escrita (envio de evento de conversão). Isolada.
+- **Meta Marketing API** (Fase 2) — leitura de contas/campanhas/métricas.
+  **Módulo independente** da Conversions API, mesmo sendo o mesmo
+  provedor — não compartilha credenciais, tabelas nem lógica. Evitar
+  reorganizar os arquivos da CAPI existente para acomodar a Marketing API.
+- Google (Drive, Calendar, Meet) — fases futuras
+- WhatsApp — fases futuras, sem WhatsApp Web, sem disparo em massa
+- n8n, AbacatePay, Stripe — candidatas, sem decisão de uso confirmada
 
-Meta
-WhatsApp
-Google
-n8n
-AbacatePay
-Stripe
+Falha de uma integração não deve corromper o CRM, o financeiro nem os
+dados de clientes.
 
-Falha de uma integração não deve corromper o CRM ou financeiro.
+## 18.1 Armazenamento de mídia
+
+Vídeos e fotografias de clientes (produção audiovisual, social media)
+**nunca** são armazenados no Supabase (Storage ou qualquer outra forma).
+A aplicação guarda apenas links do Google Drive. Mantém o banco pequeno e
+evita duplicar um sistema de arquivos que o Drive já resolve.
+
+## 18.2 Escopo de leitura — Meta Marketing API
+
+A integração com a Meta Marketing API é **somente leitura**: consulta e
+espelha contas de anúncio, campanhas, conjuntos, anúncios e métricas.
+Nunca cria, edita, pausa/ativa campanha ou altera orçamento pela
+aplicação — toda ação de gestão continua no Meta Ads Manager. Ver
+`docs/specs/03-meta-marketing.md`.
 
 ---
 

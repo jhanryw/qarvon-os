@@ -1,21 +1,58 @@
 # Qarvon OS — Product Specification
 
+Requisitos detalhados de Clientes, Tráfego pago, Produção, Agenda,
+Contratos e evolução do CRM estão em `docs/specs/`. Este documento é a
+fonte de verdade para o que já é produto consolidado: usuários, CRM e
+Financeiro.
+
 # 1. Usuários
 
-Inicialmente o sistema será utilizado internamente pela Qarvon.
+Uso exclusivamente interno. Inicialmente 3 usuários, todos com acesso
+irrestrito aos módulos internos (sem RBAC granular nesta fase — ver
+`docs/DECISIONS.md`):
 
-Tipos básicos:
+- **Gestor** — tráfego pago, comercial, financeiro, relacionamento
+- **Yasmim** — planejamento editorial, roteiros, calendário
+- **Heitor** — captação, produção audiovisual, edição
+
+Tipos básicos de `profiles.role` (mantido do ciclo anterior):
 
 ADMIN
 SALES
 
-Novos papéis podem ser adicionados posteriormente.
+Novos papéis podem ser adicionados posteriormente, quando houver
+necessidade real de restrição (`CLAUDE.md` §16, §19).
 
 ---
 
-# 2. CRM
+# 2. Clientes
 
-## 2.1 Lead
+Especificação completa: `docs/specs/02-clients.md`. Resumo:
+
+O cliente é a entidade central do sistema. Cadastro contempla: nome
+fantasia, razão social, CPF/CNPJ, segmento, endereço, contatos (WhatsApp,
+e-mail, Instagram, site), responsáveis internos, status, data de início
+do relacionamento, links do Google Drive, briefing, observações.
+
+Serviços contratados são entidades relacionais (`client_services`): um
+cliente pode contratar múltiplos serviços com condições diferentes
+(forma de contratação, pagamento único ou recorrente, valor, periodicidade,
+vencimento, vigência).
+
+A página individual do cliente adapta sua navegação conforme os serviços
+contratados. Seções gerais (implementadas nesta fase): Visão geral, Dados
+cadastrais, Serviços, Acessos, Histórico. Seções que dependem de módulos
+ainda não implementados (Reuniões, Contratos, Financeiro, Indicadores de
+tráfego, Kanban de produção) aparecem apenas quando o módulo
+correspondente existir.
+
+Nenhuma senha de cliente é armazenada em texto puro.
+
+---
+
+# 3. CRM
+
+## 3.1 Lead
 
 Um lead representa uma oportunidade comercial.
 
@@ -48,7 +85,7 @@ O cadastro inicial deve permanecer rápido.
 
 ---
 
-# 3. Pipeline
+# 4. Pipeline
 
 O pipeline deve ser configurável.
 
@@ -83,7 +120,7 @@ LOST
 
 ---
 
-# 4. Kanban
+# 5. Kanban
 
 O CRM deve possuir visualização Kanban.
 
@@ -101,7 +138,7 @@ Mover o card entre colunas deve alterar o estágio e gerar histórico.
 
 ---
 
-# 5. Lista
+# 6. Lista
 
 Além do Kanban deve existir visualização em tabela.
 
@@ -124,7 +161,7 @@ Pesquisa:
 
 ---
 
-# 6. Página do lead
+# 7. Página do lead
 
 A página individual deve concentrar:
 
@@ -162,7 +199,7 @@ Exibir cronologicamente:
 
 ---
 
-# 7. Atividades
+# 8. Atividades
 
 Tipos iniciais:
 
@@ -185,7 +222,7 @@ Atividades devem possuir:
 
 ---
 
-# 8. Perdas
+# 9. Perdas
 
 Ao mover um lead para LOST, exigir motivo.
 
@@ -206,7 +243,7 @@ Nunca excluir leads perdidos.
 
 ---
 
-# 9. Fechamento
+# 10. Fechamento
 
 Ao marcar como WON, registrar:
 
@@ -218,11 +255,14 @@ Ao marcar como WON, registrar:
 - recorrência
 - duração quando aplicável
 
-Posteriormente isso originará contrato e financeiro.
+Ao fechar, permitir selecionar os serviços contratados e converter o lead
+em cliente (`clients`/`client_services`, §2) sem duplicar registro
+(`docs/specs/05-crm.md`). Posteriormente isso originará contrato e
+financeiro (Fases 6 e 7, `docs/ROADMAP.md`).
 
 ---
 
-# 10. Metas
+# 11. Metas
 
 Tipos iniciais:
 
@@ -245,7 +285,7 @@ Metas coletivas não possuem responsável.
 
 ---
 
-# 11. Dashboard CRM
+# 12. Dashboard CRM
 
 ## KPIs principais
 
@@ -320,7 +360,7 @@ por responsável.
 
 ---
 
-# 12. Lead time
+# 13. Lead time
 
 Lead time deve ser calculado utilizando eventos históricos.
 
@@ -338,11 +378,9 @@ Não calcular utilizando apenas updated_at.
 
 ---
 
-# 13. Financeiro
+# 14. Financeiro
 
-O módulo financeiro será desenvolvido após estabilização do CRM.
-
-Áreas:
+Áreas (Fase 7 do roadmap, `docs/specs/08-finance.md`):
 
 - contratos
 - contas a receber
@@ -355,7 +393,7 @@ O módulo financeiro será desenvolvido após estabilização do CRM.
 
 ---
 
-# 14. Contas financeiras
+# 15. Contas financeiras
 
 Exemplos:
 
@@ -372,7 +410,7 @@ Campos:
 
 ---
 
-# 15. Contas a receber
+# 16. Contas a receber
 
 Campos:
 
@@ -395,7 +433,7 @@ CANCELLED
 
 ---
 
-# 16. Contas a pagar
+# 17. Contas a pagar
 
 Campos:
 
@@ -413,7 +451,7 @@ Campos:
 
 ---
 
-# 17. Fluxo de caixa
+# 18. Fluxo de caixa
 
 Separar:
 
@@ -433,7 +471,7 @@ Nunca misturar automaticamente regime de caixa com regime de competência.
 
 ---
 
-# 18. DRE
+# 19. DRE
 
 A DRE será gerencial e baseada em competência.
 
@@ -457,22 +495,20 @@ A estrutura deverá ser configurável por categorias financeiras.
 
 ---
 
-# 19. Fora do escopo atual
+# 20. Fora do escopo atual
 
-Não implementar:
+Não implementar até aprovação explícita:
 
-- gestão de conteúdo
-- social media
-- tarefas de clientes
-- aprovação de posts
-- chat
-- RH
-- folha
-- fiscal
-- emissão de nota
-- gestão de estoque
-- compras
-- atendimento omnichannel
 - portal do cliente
+- sistema de assinatura SaaS / cobrança pelo uso do software
+- gestão de múltiplas agências como produto comercial
+- integração com WhatsApp Web / disparos em massa
+- aplicativo mobile nativo
+- inteligência artificial
+- RH / folha
+- fiscal / emissão de nota
+- gestão de estoque / compras
+- atendimento omnichannel
 
-até aprovação explícita.
+Gestão de clientes, produção, tráfego pago, agenda e contratos **não estão
+mais fora de escopo** — ver `docs/ROADMAP.md` e `docs/specs/`.

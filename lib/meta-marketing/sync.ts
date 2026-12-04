@@ -1,0 +1,482 @@
+import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { AppError } from "@/lib/errors";
+import { getMetaMarketingClientForOrganization } from "@/lib/meta-marketing/integration";
+import { toAppError } from "@/lib/meta-marketing/errors";
+import { MetaMarketingClient } from "@/lib/meta-marketing/client";
+import {
+  normalizeAd,
+  normalizeAdSet,
+  normalizeCampaign,
+  normalizeInsightRow,
+  type NormalizedMetricRow,
+} from "@/lib/meta-marketing/normalize";
+import type { AdAccount, MetricEntityType, SyncLog } from "@/lib/meta-marketing/types";
+
+type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseClient>>;
+
+// Esqueleto de sincronização (docs/specs/03-meta-marketing.md §4).
+//
+// Lock de concorrência: o índice único parcial
+// `sync_log_one_running_per_ad_account` (migration 20261204101000) é a
+// garantia real contra duas sincronizações simultâneas da mesma conta —
+// a verificação abaixo só existe para devolver um erro amigável em vez de
+// deixar a constraint do banco estourar como DATABASE_ERROR genérico.
+const UNIQUE_VIOLATION = "23505";
+
+// Janela de atribuição: a cada sync incremental, resincroniza os últimos N
+// dias já sincronizados (não só o dia seguinte ao último) porque dados de
+// atribuição do Meta podem mudar retroativamente (docs/DECISIONS.md Etapa
+// D continuação, item 8 — mesmo valor usado pelo connector Airbyte).
+export const ATTRIBUTION_LOOKBACK_DAYS = 28;
+// Limite de retenção de insights da própria API (~37 meses) e tamanho de
+// janela por chamada na importação histórica (docs/DECISIONS.md item 7).
+export const INSIGHTS_RETENTION_DAYS = 1123;
+export const HISTORICAL_CHUNK_DAYS = 90;
+
+async function assertAdAccountUsable(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+): Promise<AdAccount> {
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("id", adAccountId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar conta de anúncio.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
+  }
+  return data;
+}
+
+export async function startSync(adAccountId: string): Promise<SyncLog> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  await assertAdAccountUsable(supabase, organizationId, adAccountId);
+
+  const { data, error } = await supabase
+    .from("sync_log")
+    .insert({
+      organization_id: organizationId,
+      ad_account_id: adAccountId,
+      status: "RUNNING",
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    if (error.code === UNIQUE_VIOLATION) {
+      throw new AppError(
+        "SYNC_ALREADY_RUNNING",
+        "Já existe uma sincronização em andamento para esta conta.",
+        error,
+      );
+    }
+    throw new AppError("DATABASE_ERROR", "Falha ao iniciar sincronização.", error);
+  }
+  return data;
+}
+
+export type FinishSyncInput = { status: "SUCCESS" } | { status: "FAILED"; error: string };
+
+export async function finishSync(syncLogId: string, input: FinishSyncInput): Promise<SyncLog> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("sync_log")
+    .update({
+      status: input.status,
+      finished_at: new Date().toISOString(),
+      error: input.status === "FAILED" ? input.error : null,
+    })
+    .eq("id", syncLogId)
+    .eq("organization_id", organizationId)
+    .eq("status", "RUNNING")
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao concluir sincronização.", error);
+  }
+  if (!data) {
+    throw new AppError(
+      "NOT_FOUND",
+      "Sincronização não encontrada ou já concluída.",
+    );
+  }
+  return data;
+}
+
+// --- Sincronização de entidades (campanhas/conjuntos/anúncios) ---------
+
+// Upsert idempotente por `(organization_id, meta_id)` — nunca duplica uma
+// campanha já importada, nunca sobrescreve o `id` interno (as FKs
+// compostas de campaigns/ad_sets/ads/ad_metrics_daily dependem dele ser
+// estável entre sincronizações).
+async function upsertCampaigns(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+  client: MetaMarketingClient,
+  adAccountMetaId: string,
+): Promise<Map<string, string>> {
+  const raw = await client.listCampaigns(adAccountMetaId);
+  const rows = raw.map(normalizeCampaign).map((c) => ({
+    organization_id: organizationId,
+    ad_account_id: adAccountId,
+    meta_id: c.metaId,
+    name: c.name,
+    status: c.status,
+    objective: c.objective,
+    meta_created_time: c.metaCreatedTime,
+    meta_updated_time: c.metaUpdatedTime,
+  }));
+  if (rows.length === 0) return new Map();
+
+  const { data, error } = await supabase
+    .from("campaigns")
+    .upsert(rows, { onConflict: "organization_id,meta_id" })
+    .select("id, meta_id");
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar campanhas.", error);
+  }
+  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
+}
+
+async function upsertAdSets(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+  client: MetaMarketingClient,
+  adAccountMetaId: string,
+  campaignIdByMetaId: Map<string, string>,
+): Promise<Map<string, string>> {
+  const raw = await client.listAdSets(adAccountMetaId);
+  const rows = raw
+    .map(normalizeAdSet)
+    .filter((adSet) => {
+      // Um ad set cuja campanha não foi sincronizada (ex.: resposta
+      // parcial, campanha arquivada fora do filtro) é ignorado nesta
+      // passada, nunca gravado com campaign_id inconsistente — fica para
+      // a próxima sincronização, quando a campanha existir.
+      return campaignIdByMetaId.has(adSet.metaCampaignId);
+    })
+    .map((adSet) => ({
+      organization_id: organizationId,
+      ad_account_id: adAccountId,
+      campaign_id: campaignIdByMetaId.get(adSet.metaCampaignId)!,
+      meta_id: adSet.metaId,
+      name: adSet.name,
+      status: adSet.status,
+      meta_created_time: adSet.metaCreatedTime,
+      meta_updated_time: adSet.metaUpdatedTime,
+    }));
+  if (rows.length === 0) return new Map();
+
+  const { data, error } = await supabase
+    .from("ad_sets")
+    .upsert(rows, { onConflict: "organization_id,meta_id" })
+    .select("id, meta_id");
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar conjuntos de anúncios.", error);
+  }
+  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
+}
+
+async function upsertAds(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+  client: MetaMarketingClient,
+  adAccountMetaId: string,
+  adSetIdByMetaId: Map<string, string>,
+): Promise<void> {
+  const raw = await client.listAds(adAccountMetaId);
+  const rows = raw
+    .map(normalizeAd)
+    .filter((ad) => adSetIdByMetaId.has(ad.metaAdSetId))
+    .map((ad) => ({
+      organization_id: organizationId,
+      ad_account_id: adAccountId,
+      ad_set_id: adSetIdByMetaId.get(ad.metaAdSetId)!,
+      meta_id: ad.metaId,
+      name: ad.name,
+      status: ad.status,
+      meta_created_time: ad.metaCreatedTime,
+      meta_updated_time: ad.metaUpdatedTime,
+    }));
+  if (rows.length === 0) return;
+
+  const { error } = await supabase.from("ads").upsert(rows, { onConflict: "organization_id,meta_id" });
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar anúncios.", error);
+  }
+}
+
+// Sincroniza a hierarquia (campanhas → conjuntos → anúncios) de uma conta
+// — sempre antes das métricas, para que ad_metrics_daily.entity_id tenha
+// uma entidade correspondente já gravada.
+export async function syncAdAccountEntities(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccount: AdAccount,
+  client: MetaMarketingClient,
+): Promise<void> {
+  const campaignIdByMetaId = await upsertCampaigns(supabase, organizationId, adAccount.id, client, adAccount.meta_account_id);
+  const adSetIdByMetaId = await upsertAdSets(
+    supabase,
+    organizationId,
+    adAccount.id,
+    client,
+    adAccount.meta_account_id,
+    campaignIdByMetaId,
+  );
+  await upsertAds(supabase, organizationId, adAccount.id, client, adAccount.meta_account_id, adSetIdByMetaId);
+}
+
+// --- Sincronização de métricas diárias ---------------------------------
+
+function entityIdForRow(
+  entityType: MetricEntityType,
+  row: NormalizedMetricRow,
+  adAccountId: string,
+  campaignIdByMetaId: Map<string, string>,
+  adSetIdByMetaId: Map<string, string>,
+  adIdByMetaId: Map<string, string>,
+): string | null {
+  switch (entityType) {
+    case "AD_ACCOUNT":
+      return adAccountId;
+    case "CAMPAIGN":
+      return row.metaCampaignId ? (campaignIdByMetaId.get(row.metaCampaignId) ?? null) : null;
+    case "AD_SET":
+      return row.metaAdSetId ? (adSetIdByMetaId.get(row.metaAdSetId) ?? null) : null;
+    case "AD":
+      return row.metaAdId ? (adIdByMetaId.get(row.metaAdId) ?? null) : null;
+    default:
+      return null;
+  }
+}
+
+async function metaIdMap(
+  supabase: SupabaseServerClient,
+  table: "campaigns" | "ad_sets" | "ads",
+  organizationId: string,
+  adAccountId: string,
+): Promise<Map<string, string>> {
+  const { data, error } = await supabase
+    .from(table)
+    .select("id, meta_id")
+    .eq("organization_id", organizationId)
+    .eq("ad_account_id", adAccountId);
+  if (error) {
+    throw new AppError("DATABASE_ERROR", `Falha ao consultar ${table} para sincronização de métricas.`, error);
+  }
+  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
+}
+
+const LEVELS: { level: "account" | "campaign" | "adset" | "ad"; entityType: MetricEntityType }[] = [
+  { level: "account", entityType: "AD_ACCOUNT" },
+  { level: "campaign", entityType: "CAMPAIGN" },
+  { level: "adset", entityType: "AD_SET" },
+  { level: "ad", entityType: "AD" },
+];
+
+// Busca e grava (upsert idempotente) as métricas diárias de todos os
+// níveis da hierarquia para o intervalo [since, until]. Linhas cuja
+// entidade ainda não existe localmente (não sincronizada nesta passada)
+// são ignoradas — nunca gravadas com entity_id inconsistente.
+export async function syncAdAccountMetrics(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccount: AdAccount,
+  client: MetaMarketingClient,
+  since: string,
+  until: string,
+): Promise<void> {
+  const [campaignIdByMetaId, adSetIdByMetaId, adIdByMetaId] = await Promise.all([
+    metaIdMap(supabase, "campaigns", organizationId, adAccount.id),
+    metaIdMap(supabase, "ad_sets", organizationId, adAccount.id),
+    metaIdMap(supabase, "ads", organizationId, adAccount.id),
+  ]);
+
+  for (const { level, entityType } of LEVELS) {
+    const raw = await client.getInsights({ adAccountMetaId: adAccount.meta_account_id, level, since, until });
+    const rows = raw
+      .map(normalizeInsightRow)
+      .map((row) => ({
+        row,
+        entityId: entityIdForRow(entityType, row, adAccount.id, campaignIdByMetaId, adSetIdByMetaId, adIdByMetaId),
+      }))
+      .filter((item): item is { row: NormalizedMetricRow; entityId: string } => item.entityId !== null)
+      .map(({ row, entityId }) => ({
+        organization_id: organizationId,
+        ad_account_id: adAccount.id,
+        entity_type: entityType,
+        entity_id: entityId,
+        date: row.date,
+        currency: row.currency,
+        spend: row.spend,
+        impressions: row.impressions,
+        clicks: row.clicks,
+        reach: row.reach,
+        frequency: row.frequency,
+        leads: row.leads,
+        conversations_started: row.conversationsStarted,
+        purchases: row.purchases,
+        conversion_value: row.conversionValue,
+        add_to_cart: row.addToCart,
+        synced_at: new Date().toISOString(),
+      }));
+
+    if (rows.length === 0) continue;
+
+    const { error } = await supabase
+      .from("ad_metrics_daily")
+      .upsert(rows, { onConflict: "organization_id,entity_type,entity_id,date" });
+    if (error) {
+      throw new AppError("DATABASE_ERROR", `Falha ao sincronizar métricas (nível ${level}).`, error);
+    }
+  }
+}
+
+function isoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return isoDate(d);
+}
+
+async function touchLastSyncedAt(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("ad_accounts")
+    .update({ last_synced_at: new Date().toISOString() })
+    .eq("id", adAccountId)
+    .eq("organization_id", organizationId);
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar last_synced_at.", error);
+  }
+}
+
+// Orquestra uma sincronização incremental completa: entidades + métricas
+// desde a última sincronização (recuando ATTRIBUTION_LOOKBACK_DAYS),
+// sempre dentro de um startSync/finishSync (lock de concorrência +
+// histórico auditável). Nunca lança: qualquer falha fica registrada em
+// sync_log como FAILED, nunca propagada como exceção não tratada — quem
+// chamou decide se trata isso como erro de UI ou só exibe o histórico.
+export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const syncLog = await startSync(adAccountId);
+  try {
+    const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
+    const client = await getMetaMarketingClientForOrganization(organizationId);
+
+    await syncAdAccountEntities(supabase, organizationId, adAccount, client);
+
+    const today = isoDate(new Date());
+    const lastSynced = adAccount.last_synced_at ? isoDate(new Date(adAccount.last_synced_at)) : today;
+    const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
+    await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
+
+    await touchLastSyncedAt(supabase, organizationId, adAccountId);
+
+    return await finishSync(syncLog.id, { status: "SUCCESS" });
+  } catch (error) {
+    const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na sincronização.");
+    return await finishSync(syncLog.id, { status: "FAILED", error: appError.message });
+  }
+}
+
+// Importação histórica, dividida em janelas de HISTORICAL_CHUNK_DAYS para
+// manter cada resposta pequena (docs/DECISIONS.md item 7). Resiliente a
+// interrupção: cada chunk é sincronizado (e comitado) independentemente —
+// uma falha em um chunk não desfaz os chunks já sincronizados, e fica
+// registrada para que a importação possa ser retomada a partir dali.
+export async function runHistoricalImport(
+  adAccountId: string,
+  options: { months?: number } = {},
+): Promise<{ syncLog: SyncLog; chunkErrors: string[] }> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const syncLog = await startSync(adAccountId);
+  const chunkErrors: string[] = [];
+  try {
+    const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
+    const client = await getMetaMarketingClientForOrganization(organizationId);
+
+    await syncAdAccountEntities(supabase, organizationId, adAccount, client);
+
+    const requestedDays = Math.min((options.months ?? 12) * 31, INSIGHTS_RETENTION_DAYS);
+    const today = isoDate(new Date());
+    let chunkEnd = today;
+    let remainingDays = requestedDays;
+
+    while (remainingDays > 0) {
+      const chunkDays = Math.min(HISTORICAL_CHUNK_DAYS, remainingDays);
+      const chunkStart = addDays(chunkEnd, -chunkDays);
+      try {
+        await syncAdAccountMetrics(supabase, organizationId, adAccount, client, chunkStart, chunkEnd);
+      } catch (error) {
+        const appError = error instanceof AppError ? error : toAppError(error, "Falha ao importar um intervalo histórico.");
+        chunkErrors.push(`${chunkStart}..${chunkEnd}: ${appError.message}`);
+      }
+      chunkEnd = addDays(chunkStart, -1);
+      remainingDays -= chunkDays;
+    }
+
+    await touchLastSyncedAt(supabase, organizationId, adAccountId);
+
+    const finished = await finishSync(syncLog.id, {
+      status: chunkErrors.length === 0 ? "SUCCESS" : "FAILED",
+      ...(chunkErrors.length === 0 ? {} : { error: `${chunkErrors.length} intervalo(s) falharam: ${chunkErrors.join(" | ")}` }),
+    } as FinishSyncInput);
+    return { syncLog: finished, chunkErrors };
+  } catch (error) {
+    const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na importação histórica.");
+    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message });
+    return { syncLog: finished, chunkErrors };
+  }
+}
+
+// Estrutura para execução programada (docs/specs/03-meta-marketing.md §4
+// — "~1x/hora, configurável"). Não há cron/fila conectada a esta função
+// nesta sessão (CLAUDE.md §13/§19 — sem infraestrutura de filas para ~8
+// clientes); ela só define COMO a varredura decidiria o que sincronizar,
+// para um futuro endpoint/rota cron chamar. `intervalMinutes` é passado
+// pelo chamador (nunca lido de config persistida aqui, para a função
+// permanecer pura/testável).
+export async function listAdAccountsDueForSync(intervalMinutes: number): Promise<AdAccount[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const threshold = new Date(Date.now() - intervalMinutes * 60_000).toISOString();
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .not("client_id", "is", null)
+    .or(`last_synced_at.is.null,last_synced_at.lt.${threshold}`);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas pendentes de sincronização.", error);
+  }
+  return data ?? [];
+}

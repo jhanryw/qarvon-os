@@ -1,0 +1,213 @@
+import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { AppError } from "@/lib/errors";
+import {
+  createClientSchema,
+  updateClientSchema,
+  createClientServiceSchema,
+} from "@/lib/clients/schemas";
+import {
+  normalizeEmail,
+  normalizeInstagram,
+  normalizeWebsite,
+  normalizeWhatsapp,
+} from "@/lib/leads/normalize";
+import type { Client, ClientService } from "@/lib/clients/queries";
+import type { TablesUpdate } from "@/types/database";
+
+type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseClient>>;
+
+async function assertServiceTypeUsable(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  serviceTypeId: string,
+) {
+  const { data, error } = await supabase
+    .from("service_types")
+    .select("id, active")
+    .eq("id", serviceTypeId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao validar tipo de serviço.",
+      error,
+    );
+  }
+  if (!data) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Tipo de serviço inválido para esta organização.",
+    );
+  }
+  if (!data.active) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Este tipo de serviço está inativo e não pode ser usado em um novo contrato.",
+    );
+  }
+}
+
+// INSERT direto (não RPC): diferente de createLead, não há bootstrap
+// transacional adicional a fazer (sem pipeline/stage equivalente) — mesmo
+// padrão simples de lead_sources (docs/DECISIONS.md).
+export async function createClient(input: unknown): Promise<Client> {
+  const parsed = createClientSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const payload = {
+    organization_id: organizationId,
+    trade_name: parsed.tradeName,
+    legal_name: parsed.legalName ?? null,
+    tax_id: parsed.taxId ?? null,
+    segment: parsed.segment ?? null,
+    address: parsed.address ?? null,
+    whatsapp: parsed.whatsapp ? normalizeWhatsapp(parsed.whatsapp) : null,
+    email: parsed.email ? normalizeEmail(parsed.email) : null,
+    instagram: parsed.instagram ? normalizeInstagram(parsed.instagram) : null,
+    website: parsed.website ? normalizeWebsite(parsed.website) : null,
+    status: parsed.status ?? "ACTIVE",
+    relationship_started_at: parsed.relationshipStartedAt ?? null,
+    drive_links: parsed.driveLinks ?? [],
+    briefing: parsed.briefing ?? null,
+    notes: parsed.notes ?? null,
+  };
+
+  const { data, error } = await supabase
+    .from("clients")
+    .insert(payload)
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao salvar cliente.", error);
+  }
+  return data;
+}
+
+export async function updateClient(
+  clientId: string,
+  input: unknown,
+): Promise<Client> {
+  const parsed = updateClientSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data: existing, error: existingError } = await supabase
+    .from("clients")
+    .select("id")
+    .eq("id", clientId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao consultar cliente.",
+      existingError,
+    );
+  }
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Cliente não encontrado.");
+  }
+
+  const payload: TablesUpdate<"clients"> = {};
+  if (parsed.tradeName !== undefined) payload.trade_name = parsed.tradeName;
+  if (parsed.legalName !== undefined) payload.legal_name = parsed.legalName;
+  if (parsed.taxId !== undefined) payload.tax_id = parsed.taxId;
+  if (parsed.segment !== undefined) payload.segment = parsed.segment;
+  if (parsed.address !== undefined) payload.address = parsed.address;
+  if (parsed.whatsapp !== undefined)
+    payload.whatsapp = parsed.whatsapp ? normalizeWhatsapp(parsed.whatsapp) : null;
+  if (parsed.email !== undefined)
+    payload.email = parsed.email ? normalizeEmail(parsed.email) : null;
+  if (parsed.instagram !== undefined)
+    payload.instagram = parsed.instagram
+      ? normalizeInstagram(parsed.instagram)
+      : null;
+  if (parsed.website !== undefined)
+    payload.website = parsed.website ? normalizeWebsite(parsed.website) : null;
+  if (parsed.status !== undefined) payload.status = parsed.status;
+  if (parsed.relationshipStartedAt !== undefined)
+    payload.relationship_started_at = parsed.relationshipStartedAt;
+  if (parsed.driveLinks !== undefined) payload.drive_links = parsed.driveLinks;
+  if (parsed.briefing !== undefined) payload.briefing = parsed.briefing;
+  if (parsed.notes !== undefined) payload.notes = parsed.notes;
+
+  const { data, error } = await supabase
+    .from("clients")
+    .update(payload)
+    .eq("id", clientId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao salvar cliente.", error);
+  }
+  if (!data) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao salvar cliente: nenhuma linha foi atualizada.",
+    );
+  }
+  return data;
+}
+
+// clientId entra separado do schema (bind na chamada), nunca no corpo que o
+// client controla — mesmo padrão de updateLeadAction.
+export async function createClientService(
+  clientId: string,
+  input: unknown,
+): Promise<ClientService> {
+  const parsed = createClientServiceSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data: client, error: clientError } = await supabase
+    .from("clients")
+    .select("id")
+    .eq("id", clientId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (clientError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar cliente.", clientError);
+  }
+  if (!client) {
+    throw new AppError("NOT_FOUND", "Cliente não encontrado.");
+  }
+
+  await assertServiceTypeUsable(supabase, organizationId, parsed.serviceTypeId);
+
+  const payload = {
+    organization_id: organizationId,
+    client_id: clientId,
+    service_type_id: parsed.serviceTypeId,
+    contracting_model: parsed.contractingModel ?? null,
+    billing_type: parsed.billingType,
+    amount: parsed.amount,
+    recurrence: parsed.recurrence ?? null,
+    due_day: parsed.dueDay ?? null,
+    starts_at: parsed.startsAt ?? null,
+    ends_at: parsed.endsAt ?? null,
+  };
+
+  const { data, error } = await supabase
+    .from("client_services")
+    .insert(payload)
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao salvar serviço contratado.",
+      error,
+    );
+  }
+  return data;
+}

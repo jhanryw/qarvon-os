@@ -1,0 +1,285 @@
+import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { AppError } from "@/lib/errors";
+import { sumAggregatedMetrics } from "@/lib/meta-marketing/budget";
+import type {
+  Ad,
+  AdAccount,
+  AdSet,
+  AggregatedMetrics,
+  BudgetPeriod,
+  Campaign,
+  MetricEntityType,
+  SyncLog,
+} from "@/lib/meta-marketing/types";
+
+// Contas de anúncio da organização, mais recentes primeiro — usado no
+// dashboard consolidado (docs/specs/03-meta-marketing.md §6). Sem
+// paginação por enquanto: volume esperado é baixo (~8 clientes,
+// tipicamente 1-2 contas cada) — CLAUDE.md §14, não otimizar
+// prematuramente.
+export async function listAdAccounts(): Promise<AdAccount[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas de anúncio.", error);
+  }
+  return data;
+}
+
+// Contas descobertas/importadas mas ainda sem cliente vinculado — usado
+// na tela de configuração da integração para a ação "vincular a cliente"
+// (docs/specs/03-meta-marketing.md §10).
+export async function listUnlinkedAdAccounts(): Promise<AdAccount[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .is("client_id", null)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas de anúncio não vinculadas.", error);
+  }
+  return data;
+}
+
+export async function getAdAccountById(adAccountId: string): Promise<AdAccount> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("id", adAccountId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar conta de anúncio.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
+  }
+  return data;
+}
+
+export async function listAdAccountsForClient(clientId: string): Promise<AdAccount[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas de anúncio do cliente.", error);
+  }
+  return data;
+}
+
+export async function listCampaignsForAccount(adAccountId: string): Promise<Campaign[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("campaigns")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("ad_account_id", adAccountId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar campanhas.", error);
+  }
+  return data;
+}
+
+export async function listAdSetsForCampaign(campaignId: string): Promise<AdSet[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_sets")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("campaign_id", campaignId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar conjuntos de anúncios.", error);
+  }
+  return data;
+}
+
+export async function listAdsForAdSet(adSetId: string): Promise<Ad[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ads")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("ad_set_id", adSetId)
+    .order("name", { ascending: true });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar anúncios.", error);
+  }
+  return data;
+}
+
+export interface ListMetricsOptions {
+  since: string;
+  until: string;
+}
+
+// Linhas diárias cruas de ad_metrics_daily para uma entidade — quem
+// chama decide como agregar (lib/meta-marketing/budget.ts:
+// sumAggregatedMetrics nunca soma reach/frequency, CLAUDE.md §7).
+export async function listMetricsForEntity(
+  entityType: MetricEntityType,
+  entityId: string,
+  options: ListMetricsOptions,
+) {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_metrics_daily")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("entity_type", entityType)
+    .eq("entity_id", entityId)
+    .gte("date", options.since)
+    .lte("date", options.until)
+    .order("date", { ascending: true });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);
+  }
+  return data;
+}
+
+// Soma as linhas diárias de ad_metrics_daily de uma entidade no período em
+// um único AggregatedMetrics (lib/meta-marketing/budget.ts decide a regra
+// de soma — nunca reach/frequency, nunca aproxima ausência como zero,
+// CLAUDE.md §7). Usado pelo dashboard individual (docs/specs/03-meta-marketing.md
+// §6) para indicadores do período, comparação com período anterior e as
+// tabelas de campanha/conjunto/anúncio.
+export async function getAggregatedMetricsForEntity(
+  entityType: MetricEntityType,
+  entityId: string,
+  options: ListMetricsOptions,
+): Promise<AggregatedMetrics> {
+  const rows = await listMetricsForEntity(entityType, entityId, options);
+  return sumAggregatedMetrics(
+    rows.map((row) => ({
+      spend: row.spend,
+      impressions: row.impressions,
+      clicks: row.clicks,
+      leads: row.leads,
+      conversationsStarted: row.conversations_started,
+      purchases: row.purchases,
+      conversionValue: row.conversion_value,
+      addToCart: row.add_to_cart,
+    })),
+  );
+}
+
+export async function listSyncLogForAccount(adAccountId: string, limit = 10): Promise<SyncLog[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("sync_log")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("ad_account_id", adAccountId)
+    .order("started_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar histórico de sincronização.", error);
+  }
+  return data;
+}
+
+export interface ListBudgetPeriodsOptions {
+  status?: BudgetPeriod["status"];
+  clientId?: string;
+}
+
+export async function listBudgetPeriods(
+  options: ListBudgetPeriodsOptions = {},
+): Promise<BudgetPeriod[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  let query = supabase
+    .from("budget_periods")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .order("starts_at", { ascending: false });
+
+  if (options.status) {
+    query = query.eq("status", options.status);
+  }
+  if (options.clientId) {
+    query = query.eq("client_id", options.clientId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar períodos de verba.", error);
+  }
+  return data;
+}
+
+export type OptimizationLog = import("@/types/database").Tables<"optimization_logs">;
+
+export async function listOptimizationLogsForClient(clientId: string): Promise<OptimizationLog[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("optimization_logs")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("client_id", clientId)
+    .order("occurred_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar histórico de otimizações.", error);
+  }
+  return data;
+}
+
+export async function listAdAccountIdsForBudgetPeriod(budgetPeriodId: string): Promise<string[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("budget_period_accounts")
+    .select("ad_account_id")
+    .eq("organization_id", organizationId)
+    .eq("budget_period_id", budgetPeriodId);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas do período de verba.", error);
+  }
+  return (data ?? []).map((row) => row.ad_account_id);
+}

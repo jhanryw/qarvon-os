@@ -1,299 +1,150 @@
 # Qarvon OS — Roadmap
 
-O desenvolvimento deve ocorrer incrementalmente.
+Substitui o roadmap anterior (CRM/Financeiro apenas) a partir da decisão
+registrada em `docs/DECISIONS.md`. O desenvolvimento continua
+incremental: não iniciar uma fase antes que a anterior esteja funcional.
 
-Não iniciar milestone seguinte antes que a anterior esteja funcional e validada.
+Requisitos detalhados de cada fase estão em `docs/specs/`. Este documento
+só define ordem e critério de conclusão.
 
 ---
 
-# M0 — Fundação
+# Fase 0 — Reestruturação
 
-Objetivo:
-
-criar base técnica confiável.
+Spec: nenhuma (trabalho de documentação/fundação, não de produto).
 
 Entregas:
 
-- projeto Next.js
-- Supabase Qarvon
-- configuração ambiente
-- migrations
-- organizations
-- auth
-- profiles
-- roles
-- RLS
-- layout
-- sidebar
-- tratamento básico de erros
-- testes básicos
-- CI/typecheck se aplicável
+- Auditoria (`docs/AUDIT.md`)
+- Documentação atualizada (este conjunto de arquivos)
+- Design system (`docs/DESIGN_SYSTEM.md`)
+- Revisão de arquitetura
 
-Critério de conclusão:
-
-usuário autenticado consegue acessar somente organização autorizada.
+Critério: documentação reflete o escopo real, sem conflito com o código.
 
 ---
 
-# M1 — Leads
+# Fase 1 — Fundação e clientes
 
-Objetivo:
-
-permitir entrada e consulta de leads.
+Spec: `docs/specs/01-foundation.md`, `docs/specs/02-clients.md`.
 
 Entregas:
 
-- pipelines
-- pipeline_stages
-- lead_sources
-- leads
-- formulário rápido
-- edição
-- listagem
-- pesquisa
-- filtros básicos
+- Auth (já implementado — preservado)
+- Supabase independente (infraestrutura, fora do código da aplicação)
+- Cadastro de clientes
+- Serviços contratados
+- Estrutura individual de cada cliente (visão geral + seções que já
+  existem; demais seções como placeholder até o módulo correspondente
+  existir)
+- Navegação administrativa (sidebar reorganizada)
 
-Critério:
-
-lead pode ser cadastrado em poucos segundos e localizado facilmente.
+Critério: um cliente pode ser cadastrado com seus serviços e localizado
+pela listagem; a página individual mostra dados reais.
 
 ---
 
-# M2 — Pipeline
+# Fase 2 — Tráfego pago
 
-Objetivo:
-
-operar comercial visualmente.
+Spec: `docs/specs/03-meta-marketing.md`.
 
 Entregas:
 
-- Kanban
-- drag and drop
-- mudança de estágio
-- histórico
-- tempo no estágio
-- filtros
+- Modelagem (contas de anúncio, campanhas, conjuntos, anúncios, métricas
+  diárias, histórico de sincronização, períodos de verba)
+- Integração de leitura com a Meta Marketing API (bloqueada até existir
+  app Meta for Developers configurado — ver pendências)
+- Cálculo de verba/ritmo/projeção (funções puras, testáveis sem API real)
+- Dashboard consolidado e individual
+- Alertas, relatórios semanais, histórico de otimizações
 
-Critério:
-
-toda mudança gera histórico correto.
-
----
-
-# M3 — Atividades
-
-Entregas:
-
-- timeline
-- ligações
-- WhatsApp
-- reunião
-- observação
-- follow-up
-- proposta
-- próxima ação
-
-Critério:
-
-é possível entender o histórico comercial sem consultar ferramenta externa.
+Critério: dado um conjunto de métricas sincronizadas (reais ou simuladas),
+o dashboard e os cálculos de verba produzem resultados corretos.
 
 ---
 
-# M4 — Fechamento e perdas
+# Fase 3 — Produção
 
-Entregas:
+Spec: `docs/specs/04-production.md` (requisitos registrados, não
+implementado nesta sessão).
 
-- WON
-- LOST
-- motivos de perda
-- deals
-- valores
-- recorrência
-- responsável
-- data de fechamento
-
-Critério:
-
-resultado comercial fica historicamente registrado.
+Entregas previstas: Kanban operacional por cliente de social media,
+tarefas, roteiros, calendário editorial, recorrências, integração Google
+Drive (links, nunca armazenamento de mídia no Supabase).
 
 ---
 
-# M5 — Metas
+# Fase 4 — CRM
 
-Entregas:
+Spec: `docs/specs/05-crm.md`.
 
-- metas mensais
-- metas individuais
-- receita
-- MRR
-- vendas
-- reuniões
-- propostas
-- leads
+O CRM já existe (Fases M0-M2 do roadmap anterior, ver `docs/AUDIT.md`) e é
+preservado integralmente. Esta fase é evolução, não criação:
 
-Critério:
-
-dashboard consegue comparar realizado x meta.
+- Integração do formulário próprio (`github.com/jhanryw/form`) via
+  endpoint de intake já existente
+- Conversão de lead fechado (WON) em cliente, sem duplicar registro
+- Preservação do histórico comercial (já implementado —
+  `lead_stage_history`, imutável)
 
 ---
 
-# M6 — CRM Analytics
+# Fase 5 — Agenda
 
-Entregas:
+Spec: `docs/specs/06-scheduling.md` (requisitos registrados, não
+implementado nesta sessão).
 
-- dashboard
-- KPIs
-- funil
-- pipeline
-- pipeline ponderado
-- origem
-- vendedor
-- conversões
-- lead time
-- tempo por estágio
-- win/loss
-- metas
-
-Critério:
-
-gestão consegue compreender performance comercial pelo Qarvon OS.
+Entregas previstas: agenda interna integrando calendários da equipe,
+agenda pública de disponibilidade comercial do gestor, Google Calendar,
+Google Meet, confirmações/cancelamentos/reagendamentos.
 
 ---
 
-# CHECKPOINT CRM
+# Fase 6 — Contratos
 
-Parar desenvolvimento.
+Spec: `docs/specs/07-contracts.md` (requisitos registrados, não
+implementado nesta sessão — modelo de referência ainda não auditado).
 
-Usar CRM na operação real.
-
-Corrigir:
-
-- UX
-- dados
-- regras
-- métricas
-- gargalos
-
-Não iniciar expansão desnecessária.
+Entregas previstas: modelos de contrato, preenchimento manual, geração de
+minuta/PDF, vigência e renovação. Assinatura continua externa (Autentique).
 
 ---
 
-# M7 — Clientes e contratos mínimos
+# Fase 7 — Financeiro
 
-Objetivo:
+Spec: `docs/specs/08-finance.md`.
 
-criar ponte CRM → Financeiro.
-
-Não implementar gestão operacional de clientes.
-
-Entregas:
-
-- customers
-- contracts
-- conversão deal → customer
-- contrato
-- recorrência
-- vencimento
+Corresponde ao antigo M7-M11 do roadmap anterior (`docs/DATABASE.md` ainda
+registra o schema conceitual dessas fases). Entregas previstas: receitas,
+despesas, contas a pagar/receber, fluxo de caixa, DRE gerencial,
+rentabilidade por cliente. Regime de caixa e competência nunca misturados
+(`docs/METRICS.md`).
 
 ---
 
-# M8 — Estrutura financeira
+# Fase 8 — Expansões
 
-Entregas:
+Sem spec formal ainda — apenas candidatas registradas em
+`docs/REFERENCES.md` e nesta seção, fora do roadmap atual:
 
-- contas financeiras
-- categorias
-- centros de custo
-- fornecedores básicos
-- contas a receber
-- contas a pagar
+Google Ads, métricas orgânicas do Instagram, inteligência artificial,
+melhorias mobile, outras automações.
 
 ---
 
-# M9 — Recebimentos e pagamentos
+# Sessão atual
 
-Entregas:
+Trabalho desta sessão: Fase 0 completa, Fase 1 e início da Fase 2,
+conforme dependências. Ver `docs/PROGRESS.md` para o estado exato de
+execução e a próxima tarefa recomendada.
 
-- baixar recebimento
-- baixar pagamento
-- histórico
-- filtros
-- vencidos
-- próximos vencimentos
+# Fora do roadmap (sem decisão explícita)
 
-Avaliar modelo de transações antes de implementar pagamentos parciais.
+- Portal do cliente
+- Sistema de assinatura SaaS / cobrança pelo uso do software
+- Gestão de múltiplas agências como produto comercial
+- Integração com WhatsApp Web / disparos em massa
+- Aplicativo mobile nativo
+- Funcionalidades de inteligência artificial
 
----
-
-# M10 — Fluxo de caixa
-
-Entregas:
-
-- saldo
-- entradas
-- saídas
-- realizado
-- previsto
-- 7 dias
-- 30 dias
-- 60 dias
-- 90 dias
-
----
-
-# M11 — DRE
-
-Entregas:
-
-- categorias DRE
-- competência
-- receita
-- custos
-- despesas
-- resultado
-- margem
-
----
-
-# M12 — Dashboard Executivo
-
-Somente após CRM e Financeiro possuírem dados confiáveis.
-
-Possíveis KPIs:
-
-- receita
-- MRR
-- resultado
-- margem
-- caixa
-- contas a receber
-- contas a pagar
-- pipeline
-- vendas
-- meta
-- projeções
-
----
-
-# FUTURO
-
-Fora do roadmap atual:
-
-- gestão de clientes
-- projetos
-- tarefas
-- social media
-- mídia
-- aprovação
-- portal cliente
-- RH
-- folha
-- IA
-- automações
-- WhatsApp
-- Meta Ads
-- Google Ads
-- billing automatizado
-- productização SaaS
-
-Só adicionar após decisão explícita.
+Só adicionar após decisão explícita do produto.

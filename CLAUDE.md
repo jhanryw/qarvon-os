@@ -1,397 +1,146 @@
 # Qarvon OS — Claude Development Instructions
 
-Você está trabalhando no Qarvon OS.
+Você está trabalhando no Qarvon OS, sistema interno de gestão operacional
+da Qarvon Media (tráfego pago, social media, produção audiovisual,
+comercial, financeiro). Uso exclusivamente interno — não é SaaS.
 
-Antes de implementar mudanças relevantes, leia este arquivo.
+Antes de implementar mudanças relevantes, leia este arquivo e, conforme a
+tarefa, a documentação indicada abaixo. Não carregue documentação
+irrelevante para a tarefa atual (economia de contexto).
 
-Para decisões de produto consulte:
+## Qual documento ler para cada tarefa
 
-docs/VISION.md
-docs/PRODUCT.md
-
-Para arquitetura:
-
-docs/ARCHITECTURE.md
-
-Para banco:
-
-docs/DATABASE.md
-
-Para métricas:
-
-docs/METRICS.md
-
-Para ordem de desenvolvimento:
-
-docs/ROADMAP.md
+| Tarefa envolve... | Leia |
+|---|---|
+| Visão de produto, o que está/não está no escopo | `docs/VISION.md` |
+| Usuários, CRM, Financeiro (especificação consolidada) | `docs/PRODUCT.md` |
+| Clientes, tráfego pago, produção, agenda, contratos, CRM (evolução) | `docs/specs/*.md` correspondente |
+| Ordem de desenvolvimento, fase atual | `docs/ROADMAP.md`, `docs/PROGRESS.md` |
+| Princípios técnicos, camadas, integrações | `docs/ARCHITECTURE.md` |
+| Schema de banco (conceitual) | `docs/DATABASE.md` |
+| Definição formal de métricas/KPIs | `docs/METRICS.md` |
+| Cores, tipografia, espaçamento, componentes | `docs/DESIGN_SYSTEM.md` |
+| Por que uma decisão foi tomada | `docs/DECISIONS.md` |
+| Checklist de segurança | `docs/SECURITY.md` |
 
 Esses documentos são a fonte de verdade do projeto.
 
----
+# 1. Regra principal
 
-# 1. REGRA PRINCIPAL
+Não invente requisitos. Não amplie escopo. Não implemente funcionalidades
+de fases futuras (`docs/ROADMAP.md`) sem solicitação.
 
-Não invente requisitos.
+Se uma decisão não estiver definida e afetar significativamente
+arquitetura, banco ou regra de negócio, apresente a decisão antes de
+implementar (ou registre em `docs/DECISIONS.md` quando a resposta já
+estiver implícita no briefing).
 
-Não amplie escopo.
+# 2. Antes de implementar
 
-Não implemente funcionalidades futuras sem solicitação.
+Para mudanças não triviais: entenda a solicitação → leia a documentação
+relevante (tabela acima) → localize os arquivos relevantes → entenda a
+implementação atual → identifique impacto → implemente somente o
+necessário. Não faça exploração indiscriminada do repositório.
 
-Se uma decisão não estiver definida e afetar significativamente arquitetura, banco ou regra de negócio, apresente a decisão antes de implementar.
+# 3. Escopo
 
----
+Não realizar: refatorações estéticas não solicitadas, renomeações em
+massa, reorganização de diretórios sem necessidade, troca de bibliotecas
+sem justificativa, abstrações especulativas, features adicionais
+"aproveitando a oportunidade". Uma feature por vez.
 
-# 2. ANTES DE IMPLEMENTAR
+# 4. Banco
 
-Para mudanças não triviais:
+Toda alteração de schema tem migration própria. Nunca alterar produção
+manualmente. Nunca editar migration já aplicada. Usar foreign keys
+(preferencialmente compostas com `organization_id` — ver padrão em
+`docs/DATABASE.md`). Toda tabela multi-tenant respeita `organization_id`,
+nunca confiado vindo do frontend sem autorização adequada.
 
-1. entenda a solicitação
-2. leia documentação relevante
-3. localize arquivos relevantes
-4. entenda implementação atual
-5. identifique impacto
-6. implemente somente o necessário
+# 5. Segurança
 
-Não faça exploração indiscriminada do repositório.
+RLS em toda tabela de negócio. Nunca depender só de filtro frontend para
+isolamento. Nunca expor service role key, secrets, passwords ou tokens ao
+frontend nem registrar em log. Ver `docs/SECURITY.md` para checklist
+completo antes de integrações novas (Meta Marketing API, Google).
 
----
+# 6. Histórico
 
-# 3. ECONOMIA DE CONTEXTO
+Não destruir histórico comercial/financeiro para simplificar. Mudança de
+estágio gera histórico. WON/LOST permanecem auditáveis. Pagamentos e
+recebimentos são auditáveis. Métricas diárias de tráfego nunca são
+sobrescritas por "última sincronização" (`docs/DATABASE.md`).
 
-Leia somente arquivos necessários para a tarefa.
+# 7. Métricas
 
-Não leia todo o repositório sem necessidade.
+Nunca implementar métrica sem consultar `docs/METRICS.md`. Não criar
+definição alternativa por ser mais fácil. Correção > simplicidade da
+query. Quando uma métrica não puder ser calculada corretamente com os
+dados existentes, informe — não invente aproximação silenciosamente.
 
-Prefira:
+# 8. Dinheiro e datas
 
-documentação relevante
-+
-arquivos diretamente relacionados
-+
-testes relacionados
+Nunca float para valores monetários (`numeric`). Não misturar regime de
+caixa com competência. Timestamps consistentes (`timestamptz`),
+respeitando timezone da organização. Evitar cálculo temporal no frontend.
 
-Evite repetir análises já documentadas.
+# 9. Lógica de negócio
 
----
+Evitar duplicação: se Kanban e página do lead/cliente alteram estado,
+ambos usam a mesma regra de negócio centralizada.
 
-# 4. ESCOPO
+# 10. TypeScript
 
-Não realizar:
+Evitar `any`. Usar tipos do banco (`types/database.ts`) quando apropriado.
+Não duplicar tipos sem necessidade. Typecheck permanece limpo.
 
-- refatorações estéticas não solicitadas
-- renomeações em massa
-- reorganização de diretórios sem necessidade
-- troca de bibliotecas sem justificativa
-- criação de abstrações especulativas
-- features adicionais "aproveitando a oportunidade"
+# 11. Testes
 
-Uma feature por vez.
+Após implementação: `npm run test` (relacionados), `npm run typecheck`,
+`npm run lint`. Para mudanças críticas, adicionar teste. Prioridades:
+isolamento entre organizações, mudança de estágio, histórico, métricas,
+fechamento, cálculos financeiros/verba, pagamentos, recebimentos,
+sincronização idempotente.
 
----
+# 12. Regressão
 
-# 5. BANCO
+Antes de corrigir bug: identificar causa raiz, não mascarar sintoma.
+Quando possível: reproduzir → teste → corrigir → confirmar teste.
 
-Toda alteração de schema deve possuir migration.
+# 13. Dependências e UI
 
-Nunca alterar banco de produção manualmente.
+Não instalar biblioteca para resolver problema trivial; verificar solução
+já existente no projeto antes. Design segue `docs/DESIGN_SYSTEM.md`
+(referência visual: Linear — densidade, clareza, sem copiar marca).
+Priorizar clareza e velocidade de operação sobre estética.
 
-Nunca editar migration já aplicada.
+# 14. Performance
 
-Utilizar foreign keys.
+Primeiro correção, depois medição, depois otimização. Não otimizar
+prematuramente.
 
-Preservar integridade.
+# 15. Quando a solicitação for de auditoria
 
-Toda tabela multi-tenant relevante deve respeitar organization_id.
+Não altere código imediatamente: investigue → identifique causa/arquivos
+→ avalie impacto → proponha plano. Só implemente quando solicitado
+explicitamente ou a solicitação pedir auditoria + correção.
 
-Nunca confiar em organization_id vindo do frontend sem autorização adequada.
+# 16. Entrega de tarefa
 
----
-
-# 6. SEGURANÇA
-
-RLS deve ser utilizada conforme arquitetura.
-
-Nunca depender somente de filtros frontend para isolamento.
-
-Nunca expor:
-
-- service role key
-- secrets
-- passwords
-- tokens
-
-ao frontend.
-
-Não registrar secrets em logs.
-
----
-
-# 7. HISTÓRICO
-
-Não destruir histórico comercial ou financeiro para simplificar implementação.
-
-Mudança de estágio deve gerar histórico.
-
-WON e LOST devem permanecer auditáveis.
-
-Pagamentos e recebimentos devem ser auditáveis.
-
----
-
-# 8. MÉTRICAS
-
-Nunca implementar métrica sem consultar:
-
-docs/METRICS.md
-
-Não criar definição alternativa porque é mais fácil consultar.
-
-Correção é mais importante que simplicidade da query.
-
-Quando uma métrica não puder ser calculada corretamente com os dados existentes:
-
-informe.
-
-Não invente aproximação silenciosamente.
-
----
-
-# 9. DINHEIRO
-
-Nunca utilizar float para valores monetários.
-
-Não misturar:
-
-regime de caixa
-
-com
-
-regime de competência.
-
-Fluxo de caixa e DRE possuem semânticas diferentes.
-
----
-
-# 10. DATAS
-
-Utilizar timestamps de maneira consistente.
-
-Respeitar timezone da organização.
-
-Evitar cálculos temporais no frontend quando deveriam ser realizados de forma consistente no domínio/backend.
-
----
-
-# 11. LÓGICA DE NEGÓCIO
-
-Evitar duplicação.
-
-Exemplo:
-
-Se Kanban e página do lead alteram estágio, ambos devem utilizar a mesma regra de negócio.
-
-Não implementar regras divergentes por tela.
-
----
-
-# 12. TYPESCRIPT
-
-Evitar any.
-
-Utilizar tipos do banco quando apropriado.
-
-Não duplicar tipos sem necessidade.
-
-Typecheck deve permanecer limpo.
-
----
-
-# 13. TESTES
-
-Após implementação:
-
-1. executar testes relacionados
-2. executar typecheck
-3. executar lint quando aplicável
-
-Para mudanças críticas, adicionar testes.
-
-Prioridades:
-
-- isolamento entre organizações
-- mudança de estágio
-- histórico
-- métricas
-- fechamento
-- cálculos financeiros
-- pagamentos
-- recebimentos
-
----
-
-# 14. REGRESSÃO
-
-Antes de corrigir bug:
-
-identificar causa raiz.
-
-Não mascarar sintomas.
-
-Quando possível:
-
-1. reproduzir
-2. criar teste
-3. corrigir
-4. confirmar teste
-
----
-
-# 15. REFATORAÇÃO
-
-Não misturar grandes refatorações com feature.
-
-Se uma refatoração for realmente necessária:
-
-explique antes:
-
-- problema
-- impacto
-- arquivos
-- risco
-- benefício
-
----
-
-# 16. DEPENDÊNCIAS
-
-Não instalar biblioteca apenas para resolver problema trivial.
-
-Antes de adicionar dependência:
-
-verificar se projeto já possui solução.
-
-Evitar bibliotecas redundantes.
-
----
-
-# 17. UI
-
-Priorizar:
-
-clareza
-velocidade
-consistência
-
-Não criar interfaces excessivamente complexas.
-
-CRM deve ser rápido para operar.
-
-Cadastro de lead deve exigir poucos campos inicialmente.
-
----
-
-# 18. DASHBOARDS
-
-Não criar gráfico sem finalidade.
-
-KPIs devem seguir METRICS.md.
-
-Filtros devem produzir resultados semanticamente consistentes.
-
-Não sacrificar precisão para criar dashboard visualmente interessante.
-
----
-
-# 19. PERFORMANCE
-
-Não otimizar prematuramente.
-
-Primeiro:
-
-correção.
-
-Depois:
-
-medição.
-
-Depois:
-
-otimização.
-
----
-
-# 20. ENTREGA DE TAREFA
-
-Ao finalizar uma implementação, responder de forma objetiva:
+Ao concluir, responda objetivamente:
 
 ## Implementado
-- ...
-
 ## Arquivos principais alterados
-- ...
+## Banco (migration criada / nenhuma alteração)
+## Validação (typecheck / testes / lint)
+## Pendências (só pendências reais)
 
-## Banco
-- migration criada / nenhuma alteração
+Não produza explicações longas quando não necessárias. Mantenha
+`docs/PROGRESS.md` atualizado ao final de cada etapa.
 
-## Validação
-- typecheck
-- testes
-- lint
+# 17. Princípio final
 
-## Pendências
-- somente pendências reais
-
-Não produzir explicações longas quando não necessárias.
-
----
-
-# 21. QUANDO A SOLICITAÇÃO FOR DE AUDITORIA
-
-Não altere código imediatamente.
-
-Primeiro:
-
-1. investigue
-2. identifique causa
-3. identifique arquivos
-4. avalie impacto
-5. proponha plano
-
-Só implemente quando solicitado ou quando a solicitação explicitamente pedir auditoria + correção.
-
----
-
-# 22. ROADMAP
-
-Respeitar docs/ROADMAP.md.
-
-Não antecipar módulos futuros.
-
-Especialmente:
-
-NÃO implementar gestão operacional de clientes durante as fases iniciais.
-
-O escopo inicial é:
-
-CRM
-
-seguido por:
-
-Financeiro.
-
----
-
-# 23. PRINCÍPIO FINAL
-
-O Qarvon OS deve permanecer simples.
-
-Quando existirem duas soluções corretas, preferir aquela que:
-
-- possui menos complexidade
-- possui menos código
-- possui menos dependências
-- é mais fácil de testar
-- é mais fácil de entender
-- preserva capacidade de evolução
-
-Não construir hoje a complexidade que talvez seja necessária amanhã.
+O Qarvon OS deve permanecer simples. Entre duas soluções corretas,
+preferir a que tem menos complexidade, menos código, menos dependências,
+é mais fácil de testar/entender e preserva capacidade de evolução. Não
+construir hoje a complexidade que talvez seja necessária amanhã.

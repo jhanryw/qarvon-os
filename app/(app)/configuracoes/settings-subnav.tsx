@@ -3,11 +3,12 @@ import { cn } from "@/lib/utils/cn";
 
 const TABS = [
   { href: "/configuracoes/pipeline", label: "Pipeline", key: "pipeline" as const },
-  { href: "/configuracoes/integracoes/meta", label: "Integrações", key: "integracoes" as const },
+  { href: "/configuracoes/integracoes/meta", label: "Meta Conversions API", key: "meta-conversions" as const },
+  { href: "/configuracoes/integracoes/meta-marketing", label: "Meta Marketing API", key: "meta-marketing" as const },
 ];
 
 interface SettingsSubnavProps {
-  active: "pipeline" | "integracoes";
+  active: "pipeline" | "meta-conversions" | "meta-marketing";
 }
 
 export function SettingsSubnav({ active }: SettingsSubnavProps) {

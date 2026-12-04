@@ -48,9 +48,69 @@ administrativo, ver `supabase/BOOTSTRAP.md`), nunca automático.
 
 ---
 
+## Fase 1 — Clientes e serviços (planejado, ver `docs/specs/02-clients.md`)
+
+Schema conceitual — a modelagem definitiva (nomes exatos de coluna,
+constraints) está na migration quando criada; esta seção documenta as
+decisões de modelagem (`docs/DECISIONS.md`).
+
+### clients
+
+- `id` uuid PK, `organization_id` uuid FK → `organizations.id`
+- `trade_name` (nome fantasia, obrigatório), `legal_name` (razão social),
+  `tax_id` (CPF/CNPJ, `text` — validação de formato em Zod, não `CHECK`,
+  `docs/DECISIONS.md`)
+- `segment`, `address` (text ou jsonb — decidir na migration conforme
+  necessidade de busca estruturada), `whatsapp`, `email`, `instagram`,
+  `website`
+- `status` enum `client_status` (ex.: `ACTIVE`, `PAUSED`, `CHURNED`) —
+  mesmo padrão de `pipeline_stage_type`: semântica de produto, não
+  configurável por organização
+- `relationship_started_at` date
+- `drive_links` (array de text, ou tabela própria se precisar de
+  título/descrição por link — decidir na migration)
+- `briefing` text, `notes` text
+- `created_at`, `updated_at` timestamptz
+- `UNIQUE (id, organization_id)`: alvo de FK composta de
+  `client_services` e de tabelas futuras (contas de anúncio, contratos)
+- Sem DELETE (RLS sem policy de delete) — desativar via `status`
+
+### client_internal_owners (responsáveis internos, N:N)
+
+- `client_id` FK composta → `clients (id, organization_id)`
+- `profile_id` FK composta → `profiles (id, organization_id)`
+- `organization_id`
+- `PRIMARY KEY (client_id, profile_id)`
+
+### service_types
+
+Catálogo seedado, não enum (`docs/DECISIONS.md` — pode crescer sem
+migration de schema):
+
+- `id` uuid PK, `organization_id` uuid FK, `name` text (único por
+  organização), `active` boolean
+- Seed inicial: Gestão de tráfego pago, Social media, Produção
+  audiovisual, Design, Outros serviços avulsos
+
+### client_services
+
+- `id` uuid PK, `organization_id` uuid, `client_id` uuid — FK composta
+  `(client_id, organization_id) → clients (id, organization_id)`
+- `service_type_id` — FK composta → `service_types (id, organization_id)`
+- `contracting_model` text (forma de contratação), `billing_type` enum
+  (`ONE_TIME`, `RECURRING`)
+- `amount` numeric(14,2) (nunca float), `recurrence` text (periodicidade,
+  nula se `ONE_TIME`), `due_day` integer (vencimento, nulo se `ONE_TIME`)
+- `starts_at` date, `ends_at` date (nulo = vigência indeterminada)
+- `active` boolean, `created_at`, `updated_at`
+- Um cliente pode ter múltiplos `client_services` (múltiplos serviços,
+  condições diferentes) — nunca um enum fixo em `clients`
+
+---
+
 ## M1.1 — Schema de Leads (implementado)
 
-Conforme `docs/PRODUCT.md` §2-3. `pipeline_id`/`stage_id` não fazem parte
+Conforme `docs/PRODUCT.md` §3.1-4. `pipeline_id`/`stage_id` não fazem parte
 do schema original de `leads` — foram adicionados por `ALTER TABLE` no
 M2.1 (ver seção abaixo), não antecipados aqui.
 
@@ -203,9 +263,77 @@ comparado a leads criados depois do M2.
 
 ---
 
+## Fase 2 — Tráfego pago (planejado, ver `docs/specs/03-meta-marketing.md`)
+
+Schema conceitual — modelagem de leitura (espelho da Meta Marketing API),
+nunca escrita de volta à Meta.
+
+### ad_accounts
+
+- `id` uuid PK, `organization_id`, `client_id` (FK composta →
+  `clients`, **nullable** — conta descoberta/importada da Meta pode
+  existir sem vínculo até ser explicitamente vinculada pelo admin, e
+  pode ser desvinculada sem perder o histórico de métricas já
+  sincronizado) — **um cliente pode ter múltiplas contas de anúncio**
+- `meta_account_id` text (ID real na Meta), `name`, `currency`,
+  `timezone`, `status` (espelha status da conta na Meta, mapeado do
+  código inteiro `account_status` — `docs/DECISIONS.md`),
+  `last_synced_at`
+
+### campaigns / ad_sets / ads
+
+Hierarquia padrão da Meta Marketing API, cada nível com FK composta para
+o nível acima (tenant-safe) e para `ad_accounts`:
+
+- campos espelhados: `meta_id`, `name`, `status`, `objective` (só em
+  campaign), `created_time`/`updated_time` da Meta
+- **nunca inventar campo que a API não disponibiliza** — confirmar contra
+  a versão vigente da Marketing API antes de consolidar
+
+### ad_metrics_daily
+
+Uma linha por `(entity_type, entity_id, date)` — granularidade diária,
+nunca "métrica atual". Permite reconstruir qualquer período sem somar
+indevidamente alcance/frequência entre dias (`docs/DECISIONS.md`).
+
+- `spend` numeric, `impressions`/`reach`/`clicks` integer,
+  `frequency` numeric (não aditivo entre dias — média ponderada por
+  impressões quando agregado), métricas de conversão (`leads`,
+  `conversations_started`, `purchases`, `conversion_value`,
+  `add_to_cart`) — presentes apenas quando a API disponibiliza
+  (diferenciar ausência de zero, `docs/specs/03-meta-marketing.md`)
+- Derivados (`CPM`, `CPC`, `CTR`, `CPL`, `CPA`, `ROAS`) são **calculados em
+  query/view a partir de numerador e denominador corretos**, nunca
+  armazenados pré-calculados nem médias simples de taxas
+
+### sync_log
+
+- `id`, `organization_id`, `ad_account_id`, `started_at`, `finished_at`,
+  `status` (`RUNNING`/`SUCCESS`/`FAILED`), `error` text nullable
+- Previne execuções concorrentes duplicadas (lock por `ad_account_id` com
+  `sync_log` em `RUNNING`) e registra falha para retry com backoff
+
+### budget_periods (controle de verba)
+
+- `id`, `organization_id`, `client_id`, `starts_at`, `ends_at`,
+  `planned_amount` numeric, `extra_adjustments` numeric (ajustes),
+  `status` (`ACTIVE`/`CLOSED`)
+- N:N com `ad_accounts` (um período pode cobrir uma ou mais contas) via
+  tabela de junção `budget_period_accounts`
+- Investimento realizado é **derivado** de `ad_metrics_daily.spend` no
+  intervalo do período, nunca duplicado como coluna própria — evita
+  dupla contabilização quando períodos se sobrepõem (regra: um gasto em
+  `ad_metrics_daily` só conta para o período cuja janela de datas o
+  contém; se dois períodos se sobrepõem para a mesma conta, é erro de
+  cadastro, não um caso a tratar silenciosamente)
+- Saldo financeiro da Meta (quando acessível via API) é um dado
+  **separado** de `planned_amount` — nunca tratados como equivalentes
+
+---
+
 ## M3 — Atividades (planejado)
 
-Conforme `docs/PRODUCT.md` §7.
+Conforme `docs/PRODUCT.md` §8.
 
 ### activities
 
@@ -218,7 +346,7 @@ Campos: lead, tipo, responsável, data, descrição, `created_at`.
 
 ## M4 — Fechamento e perdas (planejado)
 
-Conforme `docs/PRODUCT.md` §8-9.
+Conforme `docs/PRODUCT.md` §9-10.
 
 ### deals
 
@@ -233,7 +361,7 @@ outro). Leads perdidos nunca são excluídos.
 
 ## M5 — Metas (planejado)
 
-Conforme `docs/PRODUCT.md` §10.
+Conforme `docs/PRODUCT.md` §11.
 
 ### goals
 
@@ -261,7 +389,7 @@ Recorrência, vencimento, origem no `deal` fechado.
 
 ## M8 — Estrutura financeira (planejado)
 
-Conforme `docs/PRODUCT.md` §14-16.
+Conforme `docs/PRODUCT.md` §15-17.
 
 ### financial_accounts
 
@@ -304,12 +432,17 @@ Separação `REALIZADO` / `PREVISTO` sobre `receivables`/`payables` e
 ## M11 — DRE (planejado)
 
 Estrutura por `categories`, regime de competência. Receita Bruta → Receita
-Líquida → Margem Bruta → Resultado Operacional (`docs/PRODUCT.md` §18).
+Líquida → Margem Bruta → Resultado Operacional (`docs/PRODUCT.md` §19).
 
 ---
 
 ## Fora de escopo atual
 
-Tabelas de gestão operacional de clientes, projetos, tarefas, conteúdo,
-mídia, RH, fiscal, estoque — conforme `docs/VISION.md` §1 e
-`docs/ROADMAP.md` (seção FUTURO). Não criar sem decisão explícita.
+Tabelas de projetos genéricos, conteúdo/mídia (storage — mídia fica no
+Google Drive, só o link é persistido, `docs/ARCHITECTURE.md` §18.1), RH,
+fiscal, estoque — conforme `docs/VISION.md` e `docs/ROADMAP.md` (seção
+"Fora do roadmap"). Não criar sem decisão explícita.
+
+Clientes e tráfego pago **não estão mais fora de escopo** (seções acima);
+produção, agenda, contratos têm requisitos registrados em
+`docs/specs/` mas schema ainda não criado nesta sessão.

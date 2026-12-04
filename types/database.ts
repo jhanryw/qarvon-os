@@ -632,6 +632,731 @@ export type Database = {
           },
         ]
       }
+      service_types: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          name: string
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name: string
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name?: string
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "service_types_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clients: {
+        Row: {
+          address: string | null
+          briefing: string | null
+          created_at: string
+          drive_links: string[]
+          email: string | null
+          id: string
+          instagram: string | null
+          legal_name: string | null
+          notes: string | null
+          organization_id: string
+          relationship_started_at: string | null
+          segment: string | null
+          status: Database["public"]["Enums"]["client_status"]
+          tax_id: string | null
+          trade_name: string
+          updated_at: string
+          website: string | null
+          whatsapp: string | null
+        }
+        Insert: {
+          address?: string | null
+          briefing?: string | null
+          created_at?: string
+          drive_links?: string[]
+          email?: string | null
+          id?: string
+          instagram?: string | null
+          legal_name?: string | null
+          notes?: string | null
+          organization_id: string
+          relationship_started_at?: string | null
+          segment?: string | null
+          status?: Database["public"]["Enums"]["client_status"]
+          tax_id?: string | null
+          trade_name: string
+          updated_at?: string
+          website?: string | null
+          whatsapp?: string | null
+        }
+        Update: {
+          address?: string | null
+          briefing?: string | null
+          created_at?: string
+          drive_links?: string[]
+          email?: string | null
+          id?: string
+          instagram?: string | null
+          legal_name?: string | null
+          notes?: string | null
+          organization_id?: string
+          relationship_started_at?: string | null
+          segment?: string | null
+          status?: Database["public"]["Enums"]["client_status"]
+          tax_id?: string | null
+          trade_name?: string
+          updated_at?: string
+          website?: string | null
+          whatsapp?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clients_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      client_internal_owners: {
+        Row: {
+          client_id: string
+          created_at: string
+          organization_id: string
+          profile_id: string
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          organization_id: string
+          profile_id: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          organization_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_internal_owners_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "client_internal_owners_profile_same_organization"
+            columns: ["profile_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      client_services: {
+        Row: {
+          active: boolean
+          amount: number
+          billing_type: Database["public"]["Enums"]["client_service_billing_type"]
+          client_id: string
+          contracting_model: string | null
+          created_at: string
+          due_day: number | null
+          ends_at: string | null
+          id: string
+          organization_id: string
+          recurrence: string | null
+          service_type_id: string
+          starts_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          amount: number
+          billing_type: Database["public"]["Enums"]["client_service_billing_type"]
+          client_id: string
+          contracting_model?: string | null
+          created_at?: string
+          due_day?: number | null
+          ends_at?: string | null
+          id?: string
+          organization_id: string
+          recurrence?: string | null
+          service_type_id: string
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          amount?: number
+          billing_type?: Database["public"]["Enums"]["client_service_billing_type"]
+          client_id?: string
+          contracting_model?: string | null
+          created_at?: string
+          due_day?: number | null
+          ends_at?: string | null
+          id?: string
+          organization_id?: string
+          recurrence?: string | null
+          service_type_id?: string
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_services_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "client_services_service_type_same_organization"
+            columns: ["service_type_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "service_types"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      ad_accounts: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          currency: string
+          id: string
+          last_synced_at: string | null
+          meta_account_id: string
+          name: string
+          organization_id: string
+          status: string
+          timezone: string
+          updated_at: string
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          currency: string
+          id?: string
+          last_synced_at?: string | null
+          meta_account_id: string
+          name: string
+          organization_id: string
+          status: string
+          timezone: string
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          last_synced_at?: string | null
+          meta_account_id?: string
+          name?: string
+          organization_id?: string
+          status?: string
+          timezone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_accounts_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      campaigns: {
+        Row: {
+          ad_account_id: string
+          created_at: string
+          id: string
+          meta_created_time: string | null
+          meta_id: string
+          meta_updated_time: string | null
+          name: string
+          objective: string | null
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          ad_account_id: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id: string
+          meta_updated_time?: string | null
+          name: string
+          objective?: string | null
+          organization_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id?: string
+          meta_updated_time?: string | null
+          name?: string
+          objective?: string | null
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campaigns_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      ad_sets: {
+        Row: {
+          ad_account_id: string
+          campaign_id: string
+          created_at: string
+          id: string
+          meta_created_time: string | null
+          meta_id: string
+          meta_updated_time: string | null
+          name: string
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          ad_account_id: string
+          campaign_id: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id: string
+          meta_updated_time?: string | null
+          name: string
+          organization_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string
+          campaign_id?: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id?: string
+          meta_updated_time?: string | null
+          name?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_sets_campaign_same_organization"
+            columns: ["campaign_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "ad_sets_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      ads: {
+        Row: {
+          ad_account_id: string
+          ad_set_id: string
+          created_at: string
+          id: string
+          meta_created_time: string | null
+          meta_id: string
+          meta_updated_time: string | null
+          name: string
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          ad_account_id: string
+          ad_set_id: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id: string
+          meta_updated_time?: string | null
+          name: string
+          organization_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string
+          ad_set_id?: string
+          created_at?: string
+          id?: string
+          meta_created_time?: string | null
+          meta_id?: string
+          meta_updated_time?: string | null
+          name?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ads_ad_set_same_organization"
+            columns: ["ad_set_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_sets"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "ads_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      ad_metrics_daily: {
+        Row: {
+          ad_account_id: string
+          add_to_cart: number | null
+          clicks: number | null
+          conversations_started: number | null
+          conversion_value: number | null
+          created_at: string
+          currency: string
+          date: string
+          entity_id: string
+          entity_type: string
+          frequency: number | null
+          id: string
+          impressions: number | null
+          leads: number | null
+          organization_id: string
+          purchases: number | null
+          reach: number | null
+          spend: number
+          synced_at: string
+          updated_at: string
+        }
+        Insert: {
+          ad_account_id: string
+          add_to_cart?: number | null
+          clicks?: number | null
+          conversations_started?: number | null
+          conversion_value?: number | null
+          created_at?: string
+          currency: string
+          date: string
+          entity_id: string
+          entity_type: string
+          frequency?: number | null
+          id?: string
+          impressions?: number | null
+          leads?: number | null
+          organization_id: string
+          purchases?: number | null
+          reach?: number | null
+          spend?: number
+          synced_at?: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string
+          add_to_cart?: number | null
+          clicks?: number | null
+          conversations_started?: number | null
+          conversion_value?: number | null
+          created_at?: string
+          currency?: string
+          date?: string
+          entity_id?: string
+          entity_type?: string
+          frequency?: number | null
+          id?: string
+          impressions?: number | null
+          leads?: number | null
+          organization_id?: string
+          purchases?: number | null
+          reach?: number | null
+          spend?: number
+          synced_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_metrics_daily_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      sync_log: {
+        Row: {
+          ad_account_id: string
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          organization_id: string
+          started_at: string
+          status: string
+        }
+        Insert: {
+          ad_account_id: string
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          organization_id: string
+          started_at?: string
+          status: string
+        }
+        Update: {
+          ad_account_id?: string
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          organization_id?: string
+          started_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sync_log_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      budget_periods: {
+        Row: {
+          client_id: string
+          created_at: string
+          ends_at: string
+          extra_adjustments: number
+          id: string
+          organization_id: string
+          planned_amount: number
+          starts_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          ends_at: string
+          extra_adjustments?: number
+          id?: string
+          organization_id: string
+          planned_amount: number
+          starts_at: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          ends_at?: string
+          extra_adjustments?: number
+          id?: string
+          organization_id?: string
+          planned_amount?: number
+          starts_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_periods_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      budget_period_accounts: {
+        Row: {
+          ad_account_id: string
+          budget_period_id: string
+          created_at: string
+          organization_id: string
+        }
+        Insert: {
+          ad_account_id: string
+          budget_period_id: string
+          created_at?: string
+          organization_id: string
+        }
+        Update: {
+          ad_account_id?: string
+          budget_period_id?: string
+          created_at?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_period_accounts_period_same_organization"
+            columns: ["budget_period_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "budget_periods"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "budget_period_accounts_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      meta_marketing_integrations: {
+        Row: {
+          organization_id: string
+          api_version: string
+          active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          api_version?: string
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          api_version?: string
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      meta_marketing_secrets: {
+        Row: {
+          organization_id: string
+          access_token_encrypted: string | null
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          access_token_encrypted?: string | null
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          access_token_encrypted?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      optimization_logs: {
+        Row: {
+          id: string
+          organization_id: string
+          client_id: string
+          campaign_id: string | null
+          responsible_profile_id: string
+          occurred_at: string
+          change_description: string
+          reason: string | null
+          expected_result: string | null
+          notes: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          client_id: string
+          campaign_id?: string | null
+          responsible_profile_id: string
+          occurred_at: string
+          change_description: string
+          reason?: string | null
+          expected_result?: string | null
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          client_id?: string
+          campaign_id?: string | null
+          responsible_profile_id?: string
+          occurred_at?: string
+          change_description?: string
+          reason?: string | null
+          expected_result?: string | null
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "optimization_logs_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "optimization_logs_campaign_same_organization"
+            columns: ["campaign_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -724,6 +1449,41 @@ export type Database = {
           has_access_token: boolean
         }[]
       }
+      get_meta_marketing_integration_settings: {
+        Args: never
+        Returns: { api_version: string; active: boolean; has_access_token: boolean }[]
+      }
+      get_meta_marketing_access_token: {
+        Args: { p_organization_id: string; p_encryption_key: string }
+        Returns: string | null
+      }
+      upsert_meta_marketing_integration: {
+        Args: {
+          p_api_version: string | null
+          p_access_token: string | null
+          p_encryption_key: string | null
+          p_active: boolean | null
+        }
+        Returns: { api_version: string; active: boolean; has_access_token: boolean }[]
+      }
+      create_budget_period: {
+        Args: {
+          p_client_id: string
+          p_ad_account_ids: string[]
+          p_starts_at: string
+          p_ends_at: string
+          p_planned_amount: number
+        }
+        Returns: Database["public"]["Tables"]["budget_periods"]["Row"]
+      }
+      add_budget_period_adjustment: {
+        Args: { p_budget_period_id: string; p_amount: number }
+        Returns: Database["public"]["Tables"]["budget_periods"]["Row"]
+      }
+      close_budget_period: {
+        Args: { p_budget_period_id: string }
+        Returns: Database["public"]["Tables"]["budget_periods"]["Row"]
+      }
     }
     Enums: {
       lead_temperature: "COLD" | "WARM" | "HOT"
@@ -731,6 +1491,8 @@ export type Database = {
       pipeline_stage_type: "OPEN" | "WON" | "LOST"
       meta_conversion_value_mode: "MRR" | "TCV"
       conversion_event_status: "PENDING" | "SENT" | "FAILED"
+      client_status: "ACTIVE" | "PAUSED" | "CHURNED"
+      client_service_billing_type: "ONE_TIME" | "RECURRING"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -863,6 +1625,8 @@ export const Constants = {
       pipeline_stage_type: ["OPEN", "WON", "LOST"],
       meta_conversion_value_mode: ["MRR", "TCV"],
       conversion_event_status: ["PENDING", "SENT", "FAILED"],
+      client_status: ["ACTIVE", "PAUSED", "CHURNED"],
+      client_service_billing_type: ["ONE_TIME", "RECURRING"],
     },
   },
 } as const

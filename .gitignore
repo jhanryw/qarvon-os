@@ -43,3 +43,6 @@ supabase/.temp
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# clones externos de referência (docs/REFERENCES.md) — nunca versionado
+/references

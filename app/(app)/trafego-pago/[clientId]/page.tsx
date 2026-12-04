@@ -1,0 +1,269 @@
+import { notFound } from "next/navigation";
+import { Card } from "@/components/ui/card";
+import { getClientById } from "@/lib/clients/queries";
+import {
+  getAggregatedMetricsForEntity,
+  listAdAccountIdsForBudgetPeriod,
+  listAdAccountsForClient,
+  listAdSetsForCampaign,
+  listAdsForAdSet,
+  listBudgetPeriods,
+  listCampaignsForAccount,
+  listOptimizationLogsForClient,
+  listSyncLogForAccount,
+} from "@/lib/meta-marketing/queries";
+import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
+import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
+import { AppError } from "@/lib/errors";
+import { FiltersBar } from "@/app/(app)/trafego-pago/[clientId]/filters-bar";
+import { MetricsSection } from "@/app/(app)/trafego-pago/[clientId]/metrics-section";
+import { EntityTables, type CampaignRow, type AdSetRow, type AdRow } from "@/app/(app)/trafego-pago/[clientId]/entity-tables";
+import { AlertsBanner } from "@/app/(app)/trafego-pago/[clientId]/alerts-banner";
+import { BudgetSection } from "@/app/(app)/trafego-pago/[clientId]/budget-section";
+import { ReportsSection } from "@/app/(app)/trafego-pago/[clientId]/reports-section";
+import { OptimizationLogSection } from "@/app/(app)/trafego-pago/[clientId]/optimization-log-section";
+import { computeBudgetSummary } from "@/lib/meta-marketing/budget";
+import type { AggregatedMetrics } from "@/lib/meta-marketing/types";
+
+interface ClientTrafficDashboardPageProps {
+  params: Promise<{ clientId: string }>;
+  searchParams: Promise<{ accountId?: string; since?: string; until?: string }>;
+}
+
+function isoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return isoDate(d);
+}
+
+function daysBetween(sinceIso: string, untilIso: string): number {
+  const since = new Date(`${sinceIso}T00:00:00Z`).getTime();
+  const until = new Date(`${untilIso}T00:00:00Z`).getTime();
+  return Math.round((until - since) / 86_400_000) + 1;
+}
+
+const EMPTY_METRICS: AggregatedMetrics = {
+  spend: 0,
+  impressions: null,
+  clicks: null,
+  leads: null,
+  conversationsStarted: null,
+  purchases: null,
+  conversionValue: null,
+  addToCart: null,
+};
+
+// Dashboard individual por cliente (docs/specs/03-meta-marketing.md §6) —
+// evolução do dashboard consolidado (app/(app)/trafego-pago/page.tsx).
+// Rota chaveada por cliente (não por conta): um cliente pode ter mais de
+// uma conta de anúncio vinculada, e verba/relatórios/alertas são sempre
+// por cliente — a conta é só um filtro dentro desta tela.
+export default async function ClientTrafficDashboardPage({ params, searchParams }: ClientTrafficDashboardPageProps) {
+  const { clientId } = await params;
+  const query = await searchParams;
+
+  let client;
+  try {
+    client = await getClientById(clientId);
+  } catch (error) {
+    if (error instanceof AppError && error.code === "NOT_FOUND") notFound();
+    throw error;
+  }
+
+  const adAccounts = await listAdAccountsForClient(clientId);
+  const selectedAccount =
+    adAccounts.find((account) => account.id === query.accountId) ?? adAccounts[0] ?? null;
+
+  const today = isoDate(new Date());
+  const until = query.until ?? today;
+  const since = query.since ?? addDays(until, -27);
+
+  const periodDays = Math.max(daysBetween(since, until), 1);
+  const previousUntil = addDays(since, -1);
+  const previousSince = addDays(previousUntil, -(periodDays - 1));
+
+  let currentMetrics: AggregatedMetrics = EMPTY_METRICS;
+  let previousMetrics: AggregatedMetrics = EMPTY_METRICS;
+  let campaignRows: CampaignRow[] = [];
+  let adSetRows: AdSetRow[] = [];
+  let adRows: AdRow[] = [];
+  const syncAlerts: Alert[] = [];
+
+  if (selectedAccount) {
+    [currentMetrics, previousMetrics] = await Promise.all([
+      getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since, until }),
+      getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: previousSince, until: previousUntil }),
+    ]);
+
+    const campaigns = await listCampaignsForAccount(selectedAccount.id);
+    campaignRows = await Promise.all(
+      campaigns.map(async (campaign) => ({
+        id: campaign.id,
+        name: campaign.name,
+        status: campaign.status,
+        metrics: await getAggregatedMetricsForEntity("CAMPAIGN", campaign.id, { since, until }),
+      })),
+    );
+
+    const adSetsByCampaign = await Promise.all(campaigns.map((campaign) => listAdSetsForCampaign(campaign.id)));
+    const allAdSets = adSetsByCampaign.flat();
+    adSetRows = await Promise.all(
+      allAdSets.map(async (adSet) => ({
+        id: adSet.id,
+        name: adSet.name,
+        status: adSet.status,
+        metrics: await getAggregatedMetricsForEntity("AD_SET", adSet.id, { since, until }),
+      })),
+    );
+
+    const adsByAdSet = await Promise.all(allAdSets.map((adSet) => listAdsForAdSet(adSet.id)));
+    const allAds = adsByAdSet.flat();
+    adRows = await Promise.all(
+      allAds.map(async (ad) => ({
+        id: ad.id,
+        name: ad.name,
+        status: ad.status,
+        metrics: await getAggregatedMetricsForEntity("AD", ad.id, { since, until }),
+      })),
+    );
+
+    const recentSyncs = await listSyncLogForAccount(selectedAccount.id, 1);
+    const lastSync = recentSyncs[0];
+    if (lastSync) {
+      const alert = evaluateSyncFailureAlert(client.trade_name, lastSync.status as "RUNNING" | "SUCCESS" | "FAILED", lastSync.error);
+      if (alert) syncAlerts.push(alert);
+    }
+  }
+
+  const currentDerived = computeDerivedMetrics(currentMetrics);
+  const previousDerived = computeDerivedMetrics(previousMetrics);
+
+  const budgetPeriods = await listBudgetPeriods({ clientId });
+  const activePeriods = budgetPeriods.filter((period) => period.status === "ACTIVE");
+  const periodAccountIds = await Promise.all(activePeriods.map((period) => listAdAccountIdsForBudgetPeriod(period.id)));
+
+  // Investimento consumido de um período é sempre a soma do spend de
+  // TODAS as contas vinculadas a ele, no próprio intervalo do período
+  // (starts_at até hoje, nunca o filtro de data da tela) — nunca o spend
+  // só da conta selecionada no filtro, que é um recorte independente
+  // (docs/DATABASE.md §"Fase 2", evita subcontar verba de período
+  // multi-conta).
+  const budgetAlerts: Alert[] = [];
+  const budgetSummaries = await Promise.all(
+    activePeriods.map(async (period, index) => {
+      const accountIds = periodAccountIds[index];
+      const elapsedUntil = today < period.ends_at ? today : period.ends_at;
+      const accountMetrics = await Promise.all(
+        accountIds.map((accountId) =>
+          getAggregatedMetricsForEntity("AD_ACCOUNT", accountId, { since: period.starts_at, until: elapsedUntil }),
+        ),
+      );
+      const consumed = accountMetrics.reduce((total, metrics) => total + metrics.spend, 0);
+      const summary = computeBudgetSummary(
+        {
+          startsAt: period.starts_at,
+          endsAt: period.ends_at,
+          plannedAmount: period.planned_amount,
+          extraAdjustments: period.extra_adjustments,
+        },
+        consumed,
+        today,
+      );
+      budgetAlerts.push(...evaluateBudgetAlerts(summary, client.trade_name));
+      return { period, summary, accountIds };
+    }),
+  );
+
+  const optimizationLogs = await listOptimizationLogsForClient(clientId);
+  const alerts = dedupeAlerts([...syncAlerts, ...budgetAlerts]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>
+        <p className="text-sm text-foreground-secondary">
+          Espelho só leitura da Meta Marketing API — gestão de campanhas
+          continua no Meta Ads Manager.
+        </p>
+      </div>
+
+      <AlertsBanner alerts={alerts} />
+
+      {adAccounts.length === 0 ? (
+        <Card>
+          <p className="text-sm text-foreground-secondary">
+            Nenhuma conta de anúncio vinculada a este cliente ainda. Vincule
+            uma em Configurações → Integrações → Meta Marketing API.
+          </p>
+        </Card>
+      ) : (
+        <>
+          <Card>
+            <FiltersBar
+              adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name }))}
+              selectedAccountId={selectedAccount?.id ?? ""}
+              since={since}
+              until={until}
+            />
+          </Card>
+
+          {selectedAccount && (
+            <>
+              <MetricsSection
+                currency={selectedAccount.currency}
+                current={currentMetrics}
+                currentDerived={currentDerived}
+                previous={previousMetrics}
+                previousDerived={previousDerived}
+                lastSyncedAt={selectedAccount.last_synced_at}
+              />
+              <Card>
+                <EntityTables
+                  currency={selectedAccount.currency}
+                  campaigns={campaignRows}
+                  adSets={adSetRows}
+                  ads={adRows}
+                />
+              </Card>
+            </>
+          )}
+        </>
+      )}
+
+      <Card>
+        <BudgetSection
+          clientId={clientId}
+          adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name }))}
+          budgetSummaries={budgetSummaries}
+          closedPeriods={budgetPeriods.filter((period) => period.status !== "ACTIVE")}
+        />
+      </Card>
+
+      {selectedAccount && (
+        <Card>
+          <ReportsSection
+            clientName={client.trade_name}
+            currency={selectedAccount.currency}
+            current={currentMetrics}
+            currentDerived={currentDerived}
+            previous={previousMetrics}
+            previousDerived={previousDerived}
+            periodLabel={`${since} a ${until}`}
+          />
+        </Card>
+      )}
+
+      <Card>
+        <OptimizationLogSection
+          clientId={clientId}
+          campaigns={campaignRows.map((campaign) => ({ id: campaign.id, name: campaign.name }))}
+          logs={optimizationLogs}
+        />
+      </Card>
+    </div>
+  );
+}

@@ -2,65 +2,85 @@
 
 ## 1. O que é o Qarvon OS
 
-Qarvon OS é o sistema interno de gestão da Qarvon.
+Qarvon OS é o sistema interno de gestão operacional da Qarvon Media,
+agência de marketing especializada em gestão de tráfego pago, social
+media e produção audiovisual.
 
-O objetivo é centralizar informações comerciais e financeiras da empresa em uma interface simples, rápida e orientada à tomada de decisão.
+O objetivo é centralizar a operação da agência — clientes, tráfego pago,
+produção de conteúdo, comercial e financeiro — em uma interface simples,
+rápida e orientada à tomada de decisão.
 
-O sistema não deve tentar substituir todas as ferramentas utilizadas pela empresa.
+O sistema não deve tentar substituir todas as ferramentas utilizadas pela
+empresa (ex.: Meta Ads Manager continua sendo onde campanhas são
+efetivamente editadas; Google Drive continua sendo onde mídia é
+armazenada).
 
-Neste primeiro ciclo, existem apenas dois domínios:
-
-1. CRM Comercial
-2. Financeiro
-
-Gestão operacional de clientes, projetos, conteúdo, mídia, tarefas e demais áreas NÃO fazem parte do escopo atual.
-
----
-
-# 2. Problema
-
-A Qarvon precisa conseguir responder rapidamente perguntas como:
-
-- Quantos leads entraram?
-- De onde vieram?
-- Quantos foram qualificados?
-- Quantas reuniões foram realizadas?
-- Quantas propostas foram enviadas?
-- Quantos contratos foram fechados?
-- Qual é nossa conversão?
-- Onde os leads estão travando?
-- Quanto tempo levamos para fechar uma venda?
-- Qual vendedor está performando melhor?
-- Estamos atingindo nossas metas?
-- Quanto existe no pipeline?
-- Quanto MRR foi vendido?
-- Quanto dinheiro entrou?
-- Quanto dinheiro saiu?
-- Quanto temos a receber?
-- Quanto temos a pagar?
-- Qual será nosso caixa nos próximos meses?
-- A empresa está dando lucro?
-- Qual é nossa margem?
-
-Hoje essas respostas podem depender de múltiplas ferramentas, planilhas, memória ou cálculos manuais.
-
-O Qarvon OS deve transformar esses dados em informação operacional.
+Uso: **exclusivamente interno**, pela equipe da agência. Não é um produto
+SaaS, não tem portal de cliente, não é vendido ou cobrado por uso.
 
 ---
 
-# 3. Princípio central
+# 2. Domínios do produto
 
-O sistema deve exigir pouco esforço para ser alimentado e entregar muita informação em troca.
+Substituindo o escopo anterior (CRM + Financeiro apenas — ver
+`docs/DECISIONS.md`), o Qarvon OS 2.0 organiza-se em torno do **cliente**
+como entidade central, com os seguintes módulos (ver `docs/ROADMAP.md`
+para ordem e `docs/specs/` para requisitos de cada um):
+
+1. Clientes (cadastro, serviços contratados, estrutura individual)
+2. Tráfego pago (Meta Marketing API, verba, dashboards, relatórios)
+3. Produção (Kanban operacional, calendário editorial, roteiros)
+4. CRM comercial (preservado do ciclo anterior, evoluído)
+5. Agenda (interna e pública)
+6. Contratos
+7. Financeiro (receitas, despesas, fluxo de caixa, DRE)
+
+Gestão operacional de clientes **deixa de estar fora de escopo** — é
+agora o núcleo do produto. Isso é uma mudança de direção deliberada, não
+um erro da versão anterior: o ciclo anterior priorizou validar CRM e
+Financeiro primeiro; este ciclo expande para a operação completa.
+
+---
+
+# 3. Problema
+
+A agência precisa conseguir responder rapidamente perguntas como:
+
+**Comercial**: quantos leads entraram? De onde vieram? Qual a conversão?
+Quanto está no pipeline?
+
+**Clientes/Tráfego**: quais contas de anúncio estão ativas? Qual o
+investimento realizado vs. verba planejada? Quais clientes têm verba perto
+de esgotar? Qual o ROAS, CPL, CPA por cliente?
+
+**Produção**: o que está em produção agora? O que falta publicar essa
+semana? Quais recorrências (relatório semanal, planejamento editorial)
+estão pendentes?
+
+**Financeiro**: quanto entrou, quanto saiu, quanto falta receber/pagar,
+qual a margem por cliente?
+
+Hoje essas respostas dependem de múltiplas ferramentas (Adveronix, n8n,
+planilhas, WhatsApp, memória). O Qarvon OS deve transformar isso em
+informação operacional única.
+
+---
+
+# 4. Princípio central
+
+O sistema deve exigir pouco esforço para ser alimentado e entregar muita
+informação em troca.
 
 REGRA:
 
-> O usuário não deve precisar preencher 20 campos para cadastrar um lead.
+> O usuário não deve precisar preencher 20 campos para cadastrar um lead
+> ou um cliente.
 
 Informações podem ser enriquecidas ao longo do relacionamento.
 
 ---
 
-# 4. Filosofia de produto
+# 5. Filosofia de produto
 
 O Qarvon OS deve ser:
 
@@ -74,178 +94,79 @@ O Qarvon OS deve ser:
 
 O sistema NÃO deve ser:
 
-- um clone do ClickUp
-- um clone do HubSpot
-- um clone do Pipedrive
-- um sistema contábil
-- um gerenciador completo de projetos
-- um sistema de RH
-- uma ferramenta de chat
-- uma plataforma de social media
+- um clone do ClickUp, HubSpot, Pipedrive ou Cal.com
+- um sistema contábil ou fiscal
+- um sistema de RH / folha de pagamento
+- uma ferramenta de chat / atendimento omnichannel
+- uma plataforma de hospedagem de mídia (vídeos/fotos ficam no Google
+  Drive, nunca no Supabase)
+- um produto SaaS multi-agência
 
 ---
 
-# 5. Experiência desejada
+# 6. Experiência desejada
 
-O sistema deve ser simples o suficiente para que alguém consiga utilizá-lo sem treinamento complexo.
+Exemplo — ciclo de um cliente de tráfego pago:
 
-Exemplo:
+Cliente cadastrado
+→ serviço "Gestão de tráfego pago" contratado
+→ conta de anúncio vinculada
+→ sincronização horária de métricas
+→ dashboard mostra investimento x verba planejada
+→ alerta se ritmo de consumo estiver fora do esperado
+→ toda segunda-feira, relatório da semana anterior é gerado para copiar e
+  enviar pelo WhatsApp
+→ otimizações relevantes são registradas com motivo e resultado esperado
+
+Exemplo — ciclo comercial (preservado do ciclo anterior):
 
 Novo lead
 → cadastro rápido
 → aparece no pipeline
-→ vendedor trabalha o lead
-→ atividades são registradas
-→ estágio muda
-→ métricas são atualizadas automaticamente
-→ lead fecha
-→ contrato é criado
-→ receita prevista entra no financeiro
+→ responsável trabalha o lead
+→ estágio muda, histórico é gerado
+→ lead fecha (WON)
+→ convertido em cliente, sem duplicar cadastro
 
-O sistema deve evitar duplicidade de entrada de dados.
+O sistema deve evitar duplicidade de entrada de dados entre módulos.
 
 ---
 
-# 6. CRM
+# 7. Dashboards
 
-O CRM deve permitir:
-
-- cadastrar leads rapidamente
-- visualizar pipeline
-- alterar estágio
-- atribuir responsável
-- registrar atividades
-- definir próxima ação
-- registrar reuniões
-- registrar propostas
-- registrar perdas
-- registrar motivo da perda
-- fechar negócios
-- acompanhar metas
-- analisar conversões
-- analisar lead time
-- analisar origem dos leads
-- analisar performance comercial
+Dashboards devem responder perguntas, apoiadas em métricas com definição
+formal (`docs/METRICS.md` para comercial/financeiro; as métricas de
+tráfego pago, quando implementadas, seguem o mesmo princípio — ver
+`docs/specs/03-meta-marketing.md`). Não devem existir apenas por
+estética. Cada gráfico ou KPI deve apoiar alguma decisão.
 
 ---
 
-# 7. Financeiro
+# 8. Dados históricos
 
-O financeiro deve permitir:
-
-- registrar contratos
-- registrar receitas recorrentes
-- gerar contas a receber
-- registrar contas a pagar
-- registrar recebimentos
-- registrar pagamentos
-- categorizar movimentações
-- utilizar centros de custo
-- visualizar fluxo de caixa
-- visualizar projeção de caixa
-- visualizar DRE gerencial
-- acompanhar MRR
-- acompanhar receita nova
-- acompanhar churn futuramente
-
-O financeiro será gerencial.
-
-Ele não substitui contabilidade fiscal.
+O sistema deve preservar histórico. Nunca depender apenas do estado
+atual — válido para estágio de lead (já implementado), métricas diárias de
+tráfego (nunca sobrescritas por "última sincronização"), e otimizações
+aplicadas em campanhas.
 
 ---
 
-# 8. Integração CRM → Financeiro
+# 9. Arquitetura futura
 
-Uma venda não deve precisar ser cadastrada novamente no financeiro.
-
-Fluxo esperado:
-
-Lead
-→ Oportunidade
-→ Fechado
-→ Contrato
-→ Contas a receber
-→ Recebimento
-→ Fluxo de caixa / DRE
-
-O dado deve nascer uma vez e ser reutilizado.
+O sistema deve permitir evolução futura para: Google Ads, métricas
+orgânicas do Instagram, inteligência artificial, melhorias mobile, outras
+automações. Nenhuma dessas deve ser construída agora — ver seção "Fora do
+roadmap" em `docs/ROADMAP.md`.
 
 ---
 
-# 9. Dados históricos
-
-O sistema deve preservar histórico.
-
-Nunca depender apenas do estado atual.
-
-Exemplo:
-
-Não basta saber:
-
-stage = "won"
-
-É necessário saber:
-
-Lead criado: 01/09
-Qualificado: 02/09
-Reunião: 04/09
-Proposta: 05/09
-Fechado: 09/09
-
-Isso permite calcular lead time, conversão e eficiência comercial corretamente.
-
----
-
-# 10. Dashboards
-
-Dashboards devem responder perguntas.
-
-Não devem existir apenas por estética.
-
-Cada gráfico ou KPI deve apoiar alguma decisão.
-
-Exemplo:
-
-"Pipeline: R$ 30.000"
-
-é menos útil que:
-
-Pipeline: R$ 30.000
-Pipeline ponderado: R$ 12.400
-Meta restante: R$ 7.000
-Cobertura da meta: 1,77x
-
----
-
-# 11. Arquitetura futura
-
-O sistema deve permitir evolução futura para:
-
-- gestão de clientes
-- projetos
-- tarefas
-- conteúdo
-- mídia
-- contratos
-- cobrança automatizada
-- WhatsApp
-- Meta Ads
-- Google Ads
-- automações
-- inteligência artificial
-- relatórios automáticos
-
-Nenhuma dessas funcionalidades deve ser construída agora se não fizer parte do roadmap aprovado.
-
----
-
-# 12. Regra de escopo
+# 10. Regra de escopo
 
 Antes de desenvolver qualquer funcionalidade, perguntar:
 
-1. Isso pertence ao CRM ou Financeiro?
-2. É necessário agora?
+1. A qual módulo isso pertence (`docs/ROADMAP.md`)?
+2. É necessário na fase atual?
 3. Existe uma forma mais simples?
 4. Estamos criando algo porque precisamos ou porque seria interessante?
 
-Se não for necessário para o estágio atual, deve ficar fora do escopo.
+Se não for necessário para a fase atual, deve ficar fora do escopo.

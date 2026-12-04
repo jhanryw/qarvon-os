@@ -30,7 +30,7 @@ export default async function MetaIntegrationPage() {
 
   return (
     <div>
-      <SettingsSubnav active="integracoes" />
+      <SettingsSubnav active="meta-conversions" />
       <div className="mb-6">
         <h1 className="text-xl font-semibold text-neutral-900">Integrações — Meta Ads</h1>
         <p className="text-sm text-neutral-500">

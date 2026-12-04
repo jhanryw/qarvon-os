@@ -1,8 +1,9 @@
 # Qarvon OS
 
-Sistema interno de gestão comercial (CRM) e financeira da Qarvon.
+Sistema interno de gestão operacional da Qarvon Media (clientes, tráfego
+pago, produção, CRM comercial, financeiro). Uso exclusivamente interno.
 
-Documentação de produto/arquitetura em [CLAUDE.md](./CLAUDE.md), [docs/VISION.md](./docs/VISION.md), [docs/PRODUCT.md](./docs/PRODUCT.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/DATABASE.md](./docs/DATABASE.md), [docs/METRICS.md](./docs/METRICS.md), [docs/ROADMAP.md](./docs/ROADMAP.md).
+Documentação de produto/arquitetura em [CLAUDE.md](./CLAUDE.md), [docs/VISION.md](./docs/VISION.md), [docs/PRODUCT.md](./docs/PRODUCT.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/DATABASE.md](./docs/DATABASE.md), [docs/METRICS.md](./docs/METRICS.md), [docs/ROADMAP.md](./docs/ROADMAP.md), [docs/specs/](./docs/specs/). Estado da auditoria e decisões em [docs/AUDIT.md](./docs/AUDIT.md) e [docs/DECISIONS.md](./docs/DECISIONS.md); progresso de execução em [docs/PROGRESS.md](./docs/PROGRESS.md).
 
 ## Desenvolvimento
 

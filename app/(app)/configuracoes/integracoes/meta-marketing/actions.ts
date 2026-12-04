@@ -1,0 +1,120 @@
+"use server";
+
+import { z } from "zod";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { AppError, type AppErrorCode } from "@/lib/errors";
+import {
+  getMetaMarketingClientForOrganization,
+  upsertMetaMarketingIntegrationSettings,
+  type MetaMarketingIntegrationSettings,
+} from "@/lib/meta-marketing/integration";
+import { normalizeAdAccount } from "@/lib/meta-marketing/normalize";
+import {
+  importDiscoveredAdAccounts,
+  linkAdAccountToClient,
+  unlinkAdAccountFromClient,
+} from "@/lib/meta-marketing/mutations";
+import { runIncrementalSync } from "@/lib/meta-marketing/sync";
+import type { AdAccount, SyncLog } from "@/lib/meta-marketing/types";
+
+interface ActionResult<T = undefined> {
+  success: boolean;
+  message?: string;
+  data?: T;
+}
+
+function friendlyMessage(code: AppErrorCode): string {
+  switch (code) {
+    case "NO_ACCESS":
+      return "Só administradores podem configurar integrações.";
+    case "META_NOT_CONFIGURED":
+      return "A integração com a Meta Marketing API não está ativa ou o token não está configurado.";
+    case "META_AUTH_ERROR":
+      return "O token da Meta foi rejeitado (expirado ou inválido). Gere um novo token e salve novamente.";
+    case "META_PERMISSION_ERROR":
+      return "O token não tem permissão para acessar este recurso na Meta.";
+    case "META_RATE_LIMITED":
+      return "A Meta limitou as requisições (rate limit). Tente novamente em alguns minutos.";
+    case "META_API_ERROR":
+      return "A Meta Marketing API retornou um erro. Tente novamente.";
+    case "VALIDATION_ERROR":
+      return "Verifique os dados informados.";
+    case "NOT_FOUND":
+      return "Registro não encontrado.";
+    default:
+      return "Não foi possível completar a operação. Tente novamente.";
+  }
+}
+
+function mapError<T>(error: unknown, logLabel: string): ActionResult<T> {
+  if (error instanceof z.ZodError) {
+    return { success: false, message: error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  if (error instanceof AppError) {
+    return { success: false, message: friendlyMessage(error.code) };
+  }
+  console.error(`${logLabel}: erro inesperado`, error);
+  return { success: false, message: "Não foi possível completar a operação. Tente novamente." };
+}
+
+export async function upsertMetaMarketingSettingsAction(
+  input: unknown,
+): Promise<ActionResult<MetaMarketingIntegrationSettings>> {
+  try {
+    const settings = await upsertMetaMarketingIntegrationSettings(input);
+    return { success: true, data: settings };
+  } catch (error) {
+    return mapError(error, "upsertMetaMarketingSettingsAction");
+  }
+}
+
+// Busca contas disponíveis na Meta (client real) e importa (upsert) as
+// que ainda não existem localmente — não vincula a nenhum cliente
+// (docs/specs/03-meta-marketing.md §10, ação explícita e separada do
+// admin). Nunca sincroniza métricas aqui: só descobre/lista contas.
+export async function discoverAdAccountsAction(): Promise<ActionResult<{ discoveredCount: number }>> {
+  try {
+    const { organizationId } = await getTenantContext();
+    const client = await getMetaMarketingClientForOrganization(organizationId);
+    const raw = await client.listAdAccounts();
+    const normalized = raw.map(normalizeAdAccount);
+    await importDiscoveredAdAccounts(normalized);
+    return { success: true, data: { discoveredCount: normalized.length } };
+  } catch (error) {
+    return mapError(error, "discoverAdAccountsAction");
+  }
+}
+
+export async function linkAdAccountToClientAction(
+  input: unknown,
+): Promise<ActionResult<AdAccount>> {
+  try {
+    const data = await linkAdAccountToClient(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "linkAdAccountToClientAction");
+  }
+}
+
+export async function unlinkAdAccountFromClientAction(
+  adAccountId: string,
+): Promise<ActionResult<AdAccount>> {
+  try {
+    const data = await unlinkAdAccountFromClient(adAccountId);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "unlinkAdAccountFromClientAction");
+  }
+}
+
+export async function triggerManualSyncAction(adAccountId: string): Promise<ActionResult<SyncLog>> {
+  try {
+    const data = await runIncrementalSync(adAccountId);
+    if (data.status === "FAILED") {
+      return { success: false, message: data.error ?? "A sincronização falhou.", data };
+    }
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "triggerManualSyncAction");
+  }
+}

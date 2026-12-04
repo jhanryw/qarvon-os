@@ -1,0 +1,90 @@
+"use server";
+
+import { z } from "zod";
+import { AppError, type AppErrorCode } from "@/lib/errors";
+import {
+  addBudgetPeriodAdjustment,
+  closeBudgetPeriod,
+  createBudgetPeriod,
+  createOptimizationLog,
+  updateOptimizationLogNotes,
+} from "@/lib/meta-marketing/mutations";
+import type { OptimizationLog } from "@/lib/meta-marketing/queries";
+import type { BudgetPeriod } from "@/lib/meta-marketing/types";
+
+interface ActionResult<T = undefined> {
+  success: boolean;
+  message?: string;
+  data?: T;
+}
+
+function friendlyMessage(code: AppErrorCode): string {
+  switch (code) {
+    case "BUDGET_PERIOD_OVERLAP":
+      return "Já existe um período de verba ativo cobrindo uma das contas selecionadas nesse intervalo.";
+    case "VALIDATION_ERROR":
+      return "Verifique os dados informados.";
+    case "NOT_FOUND":
+      return "Registro não encontrado.";
+    case "NO_ACCESS":
+      return "Você não tem permissão para esta ação.";
+    default:
+      return "Não foi possível completar a operação. Tente novamente.";
+  }
+}
+
+function mapError<T>(error: unknown, logLabel: string): ActionResult<T> {
+  if (error instanceof z.ZodError) {
+    return { success: false, message: error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  if (error instanceof AppError) {
+    return { success: false, message: friendlyMessage(error.code) };
+  }
+  console.error(`${logLabel}: erro inesperado`, error);
+  return { success: false, message: "Não foi possível completar a operação. Tente novamente." };
+}
+
+export async function createBudgetPeriodAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
+  try {
+    const data = await createBudgetPeriod(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "createBudgetPeriodAction");
+  }
+}
+
+export async function addBudgetPeriodAdjustmentAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
+  try {
+    const data = await addBudgetPeriodAdjustment(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "addBudgetPeriodAdjustmentAction");
+  }
+}
+
+export async function closeBudgetPeriodAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
+  try {
+    const data = await closeBudgetPeriod(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "closeBudgetPeriodAction");
+  }
+}
+
+export async function createOptimizationLogAction(input: unknown): Promise<ActionResult<OptimizationLog>> {
+  try {
+    const data = await createOptimizationLog(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "createOptimizationLogAction");
+  }
+}
+
+export async function updateOptimizationLogNotesAction(input: unknown): Promise<ActionResult<OptimizationLog>> {
+  try {
+    const data = await updateOptimizationLogNotes(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "updateOptimizationLogNotesAction");
+  }
+}
