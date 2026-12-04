@@ -14,7 +14,8 @@ import {
   linkAdAccountToClient,
   unlinkAdAccountFromClient,
 } from "@/lib/meta-marketing/mutations";
-import { runIncrementalSync } from "@/lib/meta-marketing/sync";
+import { listSyncLogForAccount } from "@/lib/meta-marketing/queries";
+import { runHistoricalImport, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import type { AdAccount, SyncLog } from "@/lib/meta-marketing/types";
 
 interface ActionResult<T = undefined> {
@@ -116,5 +117,44 @@ export async function triggerManualSyncAction(adAccountId: string): Promise<Acti
     return { success: true, data };
   } catch (error) {
     return mapError(error, "triggerManualSyncAction");
+  }
+}
+
+// Só retorna quando TODOS os chunks terminam (CLAUDE.md §13/§17 — sem
+// infraestrutura de fila/job assíncrono para ~8 clientes). A UI acompanha
+// o progresso ENQUANTO esta Server Action está em voo consultando
+// getSyncLogStatusAction(syncLogId) por polling — o syncLogId é conhecido
+// de antemão porque startSync() grava a linha RUNNING antes de processar
+// qualquer chunk.
+export async function runHistoricalImportAction(
+  adAccountId: string,
+  options: { months?: number } = {},
+): Promise<ActionResult<{ syncLog: SyncLog; chunkErrors: string[] }>> {
+  try {
+    const data = await runHistoricalImport(adAccountId, options);
+    if (data.chunkErrors.length > 0) {
+      return {
+        success: false,
+        message: `Importação concluída com ${data.chunkErrors.length} intervalo(s) com falha.`,
+        data,
+      };
+    }
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "runHistoricalImportAction");
+  }
+}
+
+// Consultada pela UI por polling (a cada poucos segundos) enquanto
+// runHistoricalImportAction está em voo, para mostrar
+// chunks_completed/chunks_total da sincronização RUNNING mais recente
+// desta conta — nunca precisa de um syncLogId (desconhecido do client
+// até a Server Action terminar), só o adAccountId que o botão já tem.
+export async function getLatestSyncLogAction(adAccountId: string): Promise<ActionResult<SyncLog | null>> {
+  try {
+    const [latest] = await listSyncLogForAccount(adAccountId, 1);
+    return { success: true, data: latest ?? null };
+  } catch (error) {
+    return mapError(error, "getLatestSyncLogAction");
   }
 }

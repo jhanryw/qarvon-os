@@ -251,7 +251,18 @@ export async function listBudgetPeriods(
 
 export type OptimizationLog = import("@/types/database").Tables<"optimization_logs">;
 
-export async function listOptimizationLogsForClient(clientId: string): Promise<OptimizationLog[]> {
+export interface OptimizationLogWithResponsible extends OptimizationLog {
+  responsibleName: string | null;
+}
+
+// Junta responsible_profile_id com profiles.name em TypeScript (duas
+// consultas), não via embed do PostgREST — mesmo padrão já usado em
+// listAllAdAccountsDueForSync (lib/meta-marketing/sync.ts) para juntar
+// organizations.timezone, evitando depender de tipos de embed gerados
+// contra uma instância Supabase real que esta sessão não tem.
+// responsibleName null só pode significar "profile removido depois do
+// registro" (a coluna é NOT NULL) — nunca "sem responsável".
+export async function listOptimizationLogsForClient(clientId: string): Promise<OptimizationLogWithResponsible[]> {
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
@@ -265,7 +276,23 @@ export async function listOptimizationLogsForClient(clientId: string): Promise<O
   if (error) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar histórico de otimizações.", error);
   }
-  return data;
+  if (data.length === 0) return [];
+
+  const profileIds = Array.from(new Set(data.map((log) => log.responsible_profile_id)));
+  const { data: profiles, error: profilesError } = await supabase
+    .from("profiles")
+    .select("id, name")
+    .in("id", profileIds);
+  if (profilesError) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao consultar responsáveis pelo histórico de otimizações.",
+      profilesError,
+    );
+  }
+  const nameById = new Map((profiles ?? []).map((profile) => [profile.id, profile.name]));
+
+  return data.map((log) => ({ ...log, responsibleName: nameById.get(log.responsible_profile_id) ?? null }));
 }
 
 export async function listAdAccountIdsForBudgetPeriod(budgetPeriodId: string): Promise<string[]> {

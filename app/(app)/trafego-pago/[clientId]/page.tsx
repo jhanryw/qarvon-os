@@ -16,6 +16,7 @@ import {
 } from "@/lib/meta-marketing/queries";
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
 import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
+import { recordMetaMarketingAlerts } from "@/lib/meta-marketing/mutations";
 import { AppError } from "@/lib/errors";
 import { FiltersBar } from "@/app/(app)/trafego-pago/[clientId]/filters-bar";
 import { MetricsSection } from "@/app/(app)/trafego-pago/[clientId]/metrics-section";
@@ -186,6 +187,16 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
 
   const optimizationLogs = await listOptimizationLogsForClient(clientId);
   const alerts = dedupeAlerts([...syncAlerts, ...budgetAlerts]);
+
+  // Persistência/dedup entre execuções (docs/specs/03-meta-marketing.md
+  // §8) — nunca bloqueia nem quebra o carregamento da página: o dashboard
+  // já está correto com `alerts` calculado acima independente desta
+  // escrita ter sucesso.
+  try {
+    await recordMetaMarketingAlerts(clientId, alerts);
+  } catch (error) {
+    console.error("ClientTrafficDashboardPage: falha ao persistir alertas", error);
+  }
 
   return (
     <div className="space-y-6">

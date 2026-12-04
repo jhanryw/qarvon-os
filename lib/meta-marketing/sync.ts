@@ -54,6 +54,25 @@ export const ATTRIBUTION_LOOKBACK_DAYS = 28;
 export const INSIGHTS_RETENTION_DAYS = 1123;
 export const HISTORICAL_CHUNK_DAYS = 90;
 
+// organizationId/organizationTimezone já resolvidos, vindos de uma fonte
+// confiável. Dois chamadores existem: o caminho interativo (nenhum
+// `trusted` passado — resolve da sessão via getTenantContext) e o
+// endpoint de sincronização agendada (app/api/jobs/meta-marketing-sync),
+// que não tem sessão de usuário e já varreu as contas de TODAS as
+// organizações — nesse caso, `trusted` vem do próprio registro de
+// ad_accounts/organizations lido com o admin client, nunca de um valor
+// enviado na requisição HTTP (a requisição só carrega o segredo do job).
+export interface TrustedSyncContext {
+  organizationId: string;
+  organizationTimezone: string;
+}
+
+async function resolveSyncContext(trusted?: TrustedSyncContext): Promise<TrustedSyncContext> {
+  if (trusted) return trusted;
+  const { organizationId, organization } = await getTenantContext();
+  return { organizationId, organizationTimezone: organization.timezone };
+}
+
 async function assertAdAccountUsable(
   supabase: SupabaseServerClient,
   organizationId: string,
@@ -106,8 +125,8 @@ async function releaseStaleRunningLock(
   }
 }
 
-export async function startSync(adAccountId: string): Promise<SyncLog> {
-  const { organizationId } = await getTenantContext();
+export async function startSync(adAccountId: string, trusted?: TrustedSyncContext): Promise<SyncLog> {
+  const { organizationId } = await resolveSyncContext(trusted);
   const supabase = createAdminClient();
 
   await assertAdAccountUsable(supabase, organizationId, adAccountId);
@@ -138,8 +157,12 @@ export async function startSync(adAccountId: string): Promise<SyncLog> {
 
 export type FinishSyncInput = { status: "SUCCESS" } | { status: "FAILED"; error: string };
 
-export async function finishSync(syncLogId: string, input: FinishSyncInput): Promise<SyncLog> {
-  const { organizationId } = await getTenantContext();
+export async function finishSync(
+  syncLogId: string,
+  input: FinishSyncInput,
+  trusted?: TrustedSyncContext,
+): Promise<SyncLog> {
+  const { organizationId } = await resolveSyncContext(trusted);
   const supabase = createAdminClient();
 
   const { data, error } = await supabase
@@ -410,6 +433,25 @@ function addDays(date: string, days: number): string {
   return isoDate(d);
 }
 
+// Progresso da importação histórica (chunks_total/chunks_completed) —
+// gravado na MESMA linha de sync_log a cada chunk concluído, para que a
+// UI acompanhe por polling enquanto a Server Action ainda está em
+// execução (ela só retorna quando TODOS os chunks terminam). Ver
+// migration 20261204120000.
+async function updateHistoricalImportProgress(
+  supabase: SupabaseServerClient,
+  syncLogId: string,
+  progress: { chunksTotal: number; chunksCompleted: number },
+): Promise<void> {
+  const { error } = await supabase
+    .from("sync_log")
+    .update({ chunks_total: progress.chunksTotal, chunks_completed: progress.chunksCompleted })
+    .eq("id", syncLogId);
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar progresso da importação histórica.", error);
+  }
+}
+
 async function touchLastSyncedAt(
   supabase: SupabaseServerClient,
   organizationId: string,
@@ -431,11 +473,12 @@ async function touchLastSyncedAt(
 // histórico auditável). Nunca lança: qualquer falha fica registrada em
 // sync_log como FAILED, nunca propagada como exceção não tratada — quem
 // chamou decide se trata isso como erro de UI ou só exibe o histórico.
-export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> {
-  const { organizationId, organization } = await getTenantContext();
+export async function runIncrementalSync(adAccountId: string, trusted?: TrustedSyncContext): Promise<SyncLog> {
+  const context = await resolveSyncContext(trusted);
+  const { organizationId, organizationTimezone } = context;
   const supabase = createAdminClient();
 
-  const syncLog = await startSync(adAccountId);
+  const syncLog = await startSync(adAccountId, context);
   try {
     const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
     const client = await getMetaMarketingClientForOrganization(organizationId);
@@ -444,19 +487,19 @@ export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> 
 
     // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do
     // servidor — ver lib/meta-marketing/dates.ts.
-    const today = dateInTimezone(organization.timezone);
+    const today = dateInTimezone(organizationTimezone);
     const lastSynced = adAccount.last_synced_at
-      ? dateInTimezone(organization.timezone, new Date(adAccount.last_synced_at))
+      ? dateInTimezone(organizationTimezone, new Date(adAccount.last_synced_at))
       : today;
     const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
     await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
 
     await touchLastSyncedAt(supabase, organizationId, adAccountId);
 
-    return await finishSync(syncLog.id, { status: "SUCCESS" });
+    return await finishSync(syncLog.id, { status: "SUCCESS" }, context);
   } catch (error) {
     const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na sincronização.");
-    return await finishSync(syncLog.id, { status: "FAILED", error: appError.message });
+    return await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
   }
 }
 
@@ -468,11 +511,13 @@ export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> 
 export async function runHistoricalImport(
   adAccountId: string,
   options: { months?: number } = {},
+  trusted?: TrustedSyncContext,
 ): Promise<{ syncLog: SyncLog; chunkErrors: string[] }> {
-  const { organizationId, organization } = await getTenantContext();
+  const context = await resolveSyncContext(trusted);
+  const { organizationId, organizationTimezone } = context;
   const supabase = createAdminClient();
 
-  const syncLog = await startSync(adAccountId);
+  const syncLog = await startSync(adAccountId, context);
   const chunkErrors: string[] = [];
   try {
     const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
@@ -482,9 +527,13 @@ export async function runHistoricalImport(
 
     const requestedDays = Math.min((options.months ?? 12) * 31, INSIGHTS_RETENTION_DAYS);
     // "Hoje" no fuso da organização (CLAUDE.md §8) — ver runIncrementalSync.
-    const today = dateInTimezone(organization.timezone);
+    const today = dateInTimezone(organizationTimezone);
     let chunkEnd = today;
     let remainingDays = requestedDays;
+
+    const chunksTotal = Math.ceil(requestedDays / HISTORICAL_CHUNK_DAYS);
+    let chunksCompleted = 0;
+    await updateHistoricalImportProgress(supabase, syncLog.id, { chunksTotal, chunksCompleted });
 
     while (remainingDays > 0) {
       const chunkDays = Math.min(HISTORICAL_CHUNK_DAYS, remainingDays);
@@ -495,20 +544,26 @@ export async function runHistoricalImport(
         const appError = error instanceof AppError ? error : toAppError(error, "Falha ao importar um intervalo histórico.");
         chunkErrors.push(`${chunkStart}..${chunkEnd}: ${appError.message}`);
       }
+      chunksCompleted += 1;
+      await updateHistoricalImportProgress(supabase, syncLog.id, { chunksTotal, chunksCompleted });
       chunkEnd = addDays(chunkStart, -1);
       remainingDays -= chunkDays;
     }
 
     await touchLastSyncedAt(supabase, organizationId, adAccountId);
 
-    const finished = await finishSync(syncLog.id, {
-      status: chunkErrors.length === 0 ? "SUCCESS" : "FAILED",
-      ...(chunkErrors.length === 0 ? {} : { error: `${chunkErrors.length} intervalo(s) falharam: ${chunkErrors.join(" | ")}` }),
-    } as FinishSyncInput);
+    const finished = await finishSync(
+      syncLog.id,
+      {
+        status: chunkErrors.length === 0 ? "SUCCESS" : "FAILED",
+        ...(chunkErrors.length === 0 ? {} : { error: `${chunkErrors.length} intervalo(s) falharam: ${chunkErrors.join(" | ")}` }),
+      } as FinishSyncInput,
+      context,
+    );
     return { syncLog: finished, chunkErrors };
   } catch (error) {
     const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na importação histórica.");
-    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message });
+    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
     return { syncLog: finished, chunkErrors };
   }
 }
@@ -536,4 +591,54 @@ export async function listAdAccountsDueForSync(intervalMinutes: number): Promise
     throw new AppError("DATABASE_ERROR", "Falha ao consultar contas pendentes de sincronização.", error);
   }
   return data ?? [];
+}
+
+export interface DueSyncAccount {
+  adAccount: AdAccount;
+  organizationTimezone: string;
+}
+
+// Mesma varredura acima, mas entre TODAS as organizações — usada
+// exclusivamente pelo endpoint de sincronização agendada
+// (app/api/jobs/meta-marketing-sync), que roda sem sessão de usuário
+// (nenhum organizationId de getTenantContext disponível). Sempre com
+// admin client: quem decide disparar isto é o próprio endpoint, já
+// autenticado pelo segredo do job, nunca um organization_id recebido na
+// requisição.
+export async function listAllAdAccountsDueForSync(intervalMinutes: number): Promise<DueSyncAccount[]> {
+  const supabase = createAdminClient();
+  const threshold = new Date(Date.now() - intervalMinutes * 60_000).toISOString();
+
+  const { data: accounts, error } = await supabase
+    .from("ad_accounts")
+    .select("*")
+    .not("client_id", "is", null)
+    .or(`last_synced_at.is.null,last_synced_at.lt.${threshold}`);
+  if (error) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao consultar contas pendentes de sincronização (todas as organizações).",
+      error,
+    );
+  }
+  if (!accounts || accounts.length === 0) return [];
+
+  const organizationIds = Array.from(new Set(accounts.map((account) => account.organization_id)));
+  const { data: organizations, error: organizationsError } = await supabase
+    .from("organizations")
+    .select("id, timezone")
+    .in("id", organizationIds);
+  if (organizationsError) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Falha ao consultar fuso horário das organizações para sincronização agendada.",
+      organizationsError,
+    );
+  }
+  const timezoneByOrganizationId = new Map((organizations ?? []).map((org) => [org.id, org.timezone]));
+
+  return accounts.map((account) => ({
+    adAccount: account,
+    organizationTimezone: timezoneByOrganizationId.get(account.organization_id) ?? "America/Sao_Paulo",
+  }));
 }

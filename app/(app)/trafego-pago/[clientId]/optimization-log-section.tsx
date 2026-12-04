@@ -11,12 +11,12 @@ import {
   createOptimizationLogAction,
   updateOptimizationLogNotesAction,
 } from "@/app/(app)/trafego-pago/[clientId]/actions";
-import type { OptimizationLog } from "@/lib/meta-marketing/queries";
+import type { OptimizationLogWithResponsible } from "@/lib/meta-marketing/queries";
 
 interface OptimizationLogSectionProps {
   clientId: string;
   campaigns: { id: string; name: string }[];
-  logs: OptimizationLog[];
+  logs: OptimizationLogWithResponsible[];
 }
 
 function formatDate(value: string): string {
@@ -25,9 +25,7 @@ function formatDate(value: string): string {
 
 // Histórico manual de otimizações (docs/specs/03-meta-marketing.md §8,
 // segunda metade) — nunca altera campanhas de verdade, só registra o que
-// um humano já fez diretamente no Meta Ads Manager. Sem exibir "quem
-// registrou" (exigiria juntar com profiles, não implementado nesta
-// sessão — pendência registrada em docs/PROGRESS.md, não aproximado).
+// um humano já fez diretamente no Meta Ads Manager.
 export function OptimizationLogSection({ clientId, campaigns, logs }: OptimizationLogSectionProps) {
   const router = useRouter();
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -140,6 +138,7 @@ export function OptimizationLogSection({ clientId, campaigns, logs }: Optimizati
             <li key={log.id} className="rounded-md border border-border-subtle p-3">
               <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
                 {formatDate(log.occurred_at)}
+                {log.responsibleName ? ` · ${log.responsibleName}` : ""}
               </p>
               <p className="mt-1 text-sm text-foreground">{log.change_description}</p>
               {log.reason && <p className="mt-1 text-sm text-foreground-secondary">Motivo: {log.reason}</p>}

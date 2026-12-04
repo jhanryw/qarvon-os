@@ -1,0 +1,109 @@
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { extractBearerToken } from "@/lib/integrations/leads/auth";
+import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
+
+// Agendamento periódico da sincronização Meta Marketing
+// (docs/specs/03-meta-marketing.md §4 — "~1x/hora, configurável"). Este
+// endpoint NÃO é um agendador: é o que um agendador EXTERNO chama
+// periodicamente (CLAUDE.md — "não implemente infraestrutura externa sem
+// autorização"). Compatível com qualquer um que consiga fazer uma
+// requisição HTTP POST com um header Authorization — ex.: o recurso
+// "Cron Jobs" do EasyPanel apontando para esta URL, ou um `curl` disparado
+// por cron dentro do próprio container Docker. Configuração necessária e
+// exemplos em docs/DEPLOY_CHECKLIST.md.
+//
+// Autenticado por segredo estático (META_MARKETING_SYNC_SECRET), nunca por
+// sessão — não existe usuário logado neste contexto. Por isso varre contas
+// de TODAS as organizações (listAllAdAccountsDueForSync, admin client):
+// quem conseguiu chamar este endpoint já é confiável por definição (só
+// quem tem o segredo o invoca), nunca um organization_id vindo da
+// requisição.
+const DEFAULT_INTERVAL_MINUTES = 60;
+
+function isValidSecret(received: string, expected: string): boolean {
+  const receivedBuffer = Buffer.from(received);
+  const expectedBuffer = Buffer.from(expected);
+  // Comprimentos diferentes: nunca passa para timingSafeEqual (lançaria).
+  // Não é uma fuga de timing relevante aqui (comprimento de um segredo
+  // fixo de ambiente não é informação sensível por si só).
+  if (receivedBuffer.length !== expectedBuffer.length) return false;
+  return timingSafeEqual(receivedBuffer, expectedBuffer);
+}
+
+function resolveIntervalMinutes(): number {
+  const raw = process.env.META_MARKETING_SYNC_INTERVAL_MINUTES;
+  if (!raw) return DEFAULT_INTERVAL_MINUTES;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_INTERVAL_MINUTES;
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.META_MARKETING_SYNC_SECRET;
+  if (!secret) {
+    console.error("POST /api/jobs/meta-marketing-sync: META_MARKETING_SYNC_SECRET não configurado");
+    return NextResponse.json({ success: false, error: "INTERNAL_ERROR" }, { status: 500 });
+  }
+
+  const token = extractBearerToken(request.headers.get("authorization"));
+  if (!token || !isValidSecret(token, secret)) {
+    return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
+  const intervalMinutes = resolveIntervalMinutes();
+
+  let due;
+  try {
+    due = await listAllAdAccountsDueForSync(intervalMinutes);
+  } catch (error) {
+    console.error("POST /api/jobs/meta-marketing-sync: falha ao listar contas pendentes", error);
+    return NextResponse.json({ success: false, error: "INTERNAL_ERROR" }, { status: 500 });
+  }
+
+  // Concorrência (revisão de segurança — duas invocações deste endpoint
+  // sobrepostas, ex.: o agendador externo disparou de novo antes da
+  // anterior terminar porque uma sincronização demorou mais que o
+  // intervalo configurado): a proteção real NÃO é aqui, é o índice único
+  // parcial `sync_log_one_running_per_ad_account` (migration
+  // 20261204101000) mais a recuperação de lock travado
+  // (STALE_SYNC_LOCK_TIMEOUT_MINUTES, lib/meta-marketing/sync.ts). As duas
+  // invocações podem listar a MESMA conta como pendente (last_synced_at só
+  // é atualizado ao final de startSync), mas só uma consegue inserir a
+  // linha RUNNING — a outra recebe SYNC_ALREADY_RUNNING imediatamente,
+  // ANTES de qualquer chamada à Marketing API (startSync é a primeira
+  // operação de runIncrementalSync), nunca duplicando trabalho real nem
+  // corrompendo sync_log. Por isso cada conta é isolada em seu próprio
+  // try/catch: essa falha (e qualquer outra) nunca pode interromper a
+  // varredura das demais contas de outras organizações.
+  const results = await Promise.all(
+    due.map(async ({ adAccount, organizationTimezone }) => {
+      try {
+        const syncLog = await runIncrementalSync(adAccount.id, {
+          organizationId: adAccount.organization_id,
+          organizationTimezone,
+        });
+        return {
+          adAccountId: adAccount.id,
+          organizationId: adAccount.organization_id,
+          status: syncLog.status,
+          error: syncLog.error,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Falha desconhecida.";
+        return {
+          adAccountId: adAccount.id,
+          organizationId: adAccount.organization_id,
+          status: "FAILED" as const,
+          error: message,
+        };
+      }
+    }),
+  );
+
+  return NextResponse.json({
+    success: true,
+    intervalMinutes,
+    checked: due.length,
+    results,
+  });
+}

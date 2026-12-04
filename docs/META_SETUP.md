@@ -113,11 +113,14 @@ nesta sessão — pendência registrada em `docs/PROGRESS.md`, pode ser
 executado manualmente via um script/console administrativo enquanto não
 houver UI dedicada).
 
-## 8. Execução periódica (fora do escopo desta sessão)
+## 8. Execução periódica
 
-`listAdAccountsDueForSync` (`lib/meta-marketing/sync.ts`) já decide quais
-contas estão vencidas para sincronização incremental (~1h, configurável
-pelo chamador), mas não há cron/fila conectada a ela nesta sessão —
-CLAUDE.md §3/§14, não construir infraestrutura de agendamento sem
-necessidade comprovada para a escala atual (~8 clientes). Até isso
-existir, a sincronização é sempre manual (botão "Sincronizar agora").
+`POST /api/jobs/meta-marketing-sync` (autenticado por
+`META_MARKETING_SYNC_SECRET`, varre todas as organizações via
+`listAllAdAccountsDueForSync`) é o endpoint que um agendador externo (ex.:
+"Cron Jobs" do EasyPanel) chama periodicamente — ~1h por padrão,
+configurável via `META_MARKETING_SYNC_INTERVAL_MINUTES`. O endpoint em si
+não agenda nada: ver `docs/DEPLOY_CHECKLIST.md` para o passo a passo
+completo de configuração no EasyPanel. Até essa configuração existir, a
+sincronização continua funcionando normalmente de forma manual (botão
+"Sincronizar agora").

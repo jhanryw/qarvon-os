@@ -9,19 +9,22 @@ tarefa recomendada.
 
 ## Última etapa concluída
 
-**Fase 2 — Meta Marketing API: cliente real, sincronização evoluída,
-verba, dashboard individual, relatórios, alertas e UI completa (Etapa D,
-continuação)** — 2026-12-04.
+**Fase 2 — Meta Marketing API: auditoria técnica, automação da
+sincronização periódica, importação histórica com progresso, alertas
+persistidos e identificação do responsável no histórico de otimizações
+(Etapa D, auditoria + automação)** — 2026-12-04.
 
 ## Etapa atual
 
 Nenhuma — fim do escopo coberto nesta sessão (Fases 0-1 completas, Fase 2
-com a UI completa do módulo de tráfego pago implementada e testada, só
-faltando conectar a credenciais reais da Meta e a uma instância Supabase
-real). Próximas fases (Produção, evolução de CRM, Agenda, Contratos,
-Financeiro) têm só requisitos registrados em `docs/specs/04-08`, conforme
-pedido no briefing original (não implementar fases futuras sem
-solicitação — `CLAUDE.md` §1/§3).
+com o módulo de tráfego pago implementado, testado e com automação de
+sincronização periódica pronta para configurar, só faltando conectar a
+credenciais reais da Meta e a uma instância Supabase real — ver
+"Pendências reais" e `docs/DEPLOY_CHECKLIST.md`). Próximas fases
+(Produção, evolução de CRM, Agenda, Contratos, Financeiro) têm só
+requisitos registrados em `docs/specs/04-08`, conforme pedido no
+briefing original (não implementar fases futuras sem solicitação —
+`CLAUDE.md` §1/§3).
 
 ## Funcionalidades implementadas nesta sessão (até agora)
 
@@ -268,26 +271,87 @@ conexão, primeira sincronização.
   `docs/{REFERENCES,DECISIONS,DATABASE}.md`,
   `app/(app)/configuracoes/{settings-subnav.tsx,integracoes/meta/page.tsx}`.
 
+## Etapa D (auditoria + automação) — o que foi feito
+
+Auditoria técnica do código produzido na Etapa D (continuação) + fecho
+das pendências de automação então registradas — sem Supabase real
+disponível ainda, mesma metodologia (fixtures/mocks isolados).
+
+**1. Auditoria técnica** (commit `78cd1c2`): corrigida dupla contagem em
+`pickActionValue` (somava candidatos de `action_type` da mesma métrica
+em vez de usar só o primeiro presente — `docs/DECISIONS.md` "Etapa D
+(auditoria + automação)" item 1), isolamento entre organizações nos
+caminhos sem sessão de usuário (passados a usar `createAdminClient()`
+explicitamente, nunca o client de sessão), recuperação automática de
+lock de sincronização travado (`STALE_SYNC_LOCK_TIMEOUT_MINUTES`),
+uniformidade de moeda num mesmo período de verba
+(`QARVON_BUDGET_PERIOD_MIXED_CURRENCY`) e cálculo de data no fuso da
+organização (`dateInTimezone`) em vez de UTC implícito.
+
+**2. Endpoint de sincronização periódica**
+(`app/api/jobs/meta-marketing-sync/route.ts`, novo): autenticado por
+segredo estático (`META_MARKETING_SYNC_SECRET`, `timingSafeEqual`),
+varre todas as organizações (`listAllAdAccountsDueForSync`, admin
+client) e chama `runIncrementalSync` por conta vencida, cada uma isolada
+em seu próprio try/catch. Revisão de segurança confirmou que o lock de
+concorrência existente (`sync_log`, índice único parcial) já protege
+contra invocações sobrepostas do próprio endpoint, sem necessidade de
+lock adicional. O endpoint sozinho não aciona nada periodicamente — ver
+`docs/DEPLOY_CHECKLIST.md` §11 para a configuração real no EasyPanel
+("Cron Jobs" + `curl` com o segredo).
+
+**3. Importação histórica com acompanhamento de progresso**
+(`sync.ts`: colunas novas `chunks_total`/`chunks_completed` em
+`sync_log`; `ad-accounts-panel.tsx`): UI dedicada (antes só existia a
+função, sem botão), progresso acompanhado por polling da última linha
+de `sync_log` para a conta, não por um identificador devolvido
+antecipadamente pela Server Action (`docs/DECISIONS.md` item 7).
+
+**4. Persistência e deduplicação de alertas** (`meta_marketing_alerts`,
+nova tabela + RPC `record_meta_marketing_alerts`): no máximo um alerta
+`ACTIVE` por `(organização, cliente, tipo, context_key)`, com
+auto-resolução quando o alerta deixa de ser avaliado numa passada
+seguinte — histórico agora auditável em vez de recalculado do zero a
+cada renderização (`CLAUDE.md` §6).
+
+**5. Identificação do responsável no histórico de otimizações**
+(`lib/meta-marketing/queries.ts`: `OptimizationLogWithResponsible`;
+`optimization-log-section.tsx`): `responsible_profile_id` já existia e
+já era populado — faltava só exibir o nome, via segunda consulta +
+`Map` (mesmo padrão de `listAllAdAccountsDueForSync`), sem precisar de
+nenhuma migration nova.
+
+**6. `docs/DEPLOY_CHECKLIST.md`** (novo): checklist completo para a
+PRIMEIRA implantação real — nova instância Supabase, variáveis de
+ambiente, ordem das 59 migrations, bootstrap da organização/usuários,
+testes SQL/RLS, configuração no Meta for Developers, primeira
+sincronização, conferência manual contra o Meta Ads Manager,
+configuração dos jobs periódicos no EasyPanel (Cron Jobs) e deploy —
+nenhum item executado nesta sessão (sem infraestrutura real disponível).
+
+### Arquivos principais desta etapa
+
+- Novos: `app/api/jobs/meta-marketing-sync/{route,route.test}.ts`,
+  `supabase/migrations/20261204120000_add_sync_log_progress_columns.sql`,
+  `supabase/migrations/20261204130000_create_meta_marketing_alerts.sql`,
+  `docs/DEPLOY_CHECKLIST.md`.
+- Editados: `lib/meta-marketing/{sync,mutations,queries}.ts` (+
+  `*.test.ts`), `types/database.ts`, `app/(app)/configuracoes/
+  integracoes/meta-marketing/{actions,ad-accounts-panel}.tsx`,
+  `app/(app)/trafego-pago/[clientId]/page.tsx`,
+  `app/(app)/trafego-pago/[clientId]/optimization-log-section.tsx`,
+  `.env.example`, `docs/META_SETUP.md` (§8).
+
 ## Pendências reais
 
 - Mapeamento de campos/`action_types` da Marketing API ainda não foi
   validado contra uma chamada real (sem app Meta for Developers
   configurado de fato — `docs/META_SETUP.md` já documenta como fazer
   isso quando houver credenciais).
-- Execução periódica da sincronização (cron/fila chamando
-  `listAdAccountsDueForSync`): não implementada — decisão consciente de
-  escopo para a escala atual (~8 clientes), sincronização é sempre manual
-  por enquanto.
-- Botão de importação histórica (`runHistoricalImport`, já implementado e
-  testado) não tem UI — só a sincronização incremental tem botão
-  ("Sincronizar agora").
-- Persistência/deduplicação de alertas entre execuções: `dedupeAlerts`
-  só colapsa duplicatas dentro de uma mesma renderização da página — não
-  existe tabela de histórico de alertas já disparados/reconhecidos
-  (exigiria decisão de design própria, não aproximada silenciosamente).
-- Histórico de otimizações não exibe "quem registrou" (nome do
-  responsável) — exigiria juntar `optimization_logs` com `profiles`, não
-  implementado nesta sessão.
+- O endpoint de sincronização periódica existe e foi revisado, mas
+  **não foi configurado para rodar de fato** — nenhum agendador real
+  (EasyPanel Cron Jobs) existe ainda; ver `docs/DEPLOY_CHECKLIST.md`
+  §11 para o passo a passo exato quando a instância existir.
 - Saldo financeiro real da conta na Meta (distinto da verba
   planejada/consumida) não é sincronizado — `evaluateLowBalanceAlert`
   existe e está testado, mas nunca é chamado com um valor real ainda.
@@ -317,28 +381,34 @@ conexão, primeira sincronização.
   disponível, usando fixtures/mocks isolados). Consequência observada:
   nenhuma migration/RLS/pgTAP e nenhuma página do grupo `(app)` (exigem
   sessão autenticada) puderam ser verificadas contra uma instância ou
-  sessão reais nesta sessão — incluindo as duas rotas novas desta
-  continuação (`/configuracoes/integracoes/meta-marketing` e
-  `/trafego-pago/[clientId]`), que só foram validadas por
+  sessão reais nesta sessão — incluindo as rotas do módulo de tráfego
+  pago e o endpoint de job, que só foram validados por
   typecheck/lint/testes unitários e `npm run build` (produção, rotas
-  registradas corretamente).
+  registradas corretamente). Passo a passo completo para quando a
+  instância existir: `docs/DEPLOY_CHECKLIST.md`.
 - App Meta for Developers para a Marketing API não existe ainda —
   bloqueia qualquer chamada HTTP real (`docs/META_SETUP.md` documenta o
   passo a passo para quando existir).
+- Agendador real (EasyPanel Cron Jobs ou equivalente) para o endpoint
+  `/api/jobs/meta-marketing-sync` ainda não foi configurado — o endpoint
+  existe e foi revisado, mas sozinho não aciona nada periodicamente
+  (`docs/DEPLOY_CHECKLIST.md` §11).
 
 ## Próxima tarefa recomendada
 
-Quando a nova instância Supabase existir: rodar todas as migrations
-(`supabase/migrations/20261204100000..110300`) e os testes pgTAP
-(`supabase/tests/database/*.sql`) contra ela, regenerar `types/database.ts`
-com `supabase gen types` (conferir contra o regen manual desta sessão) e
-então validar visualmente, com sessão autenticada de verdade, as duas
-telas novas desta continuação
-(`/configuracoes/integracoes/meta-marketing`, `/trafego-pago/[clientId]`)
-em light/dark mode. Em paralelo ou depois: seguir `docs/META_SETUP.md`
-para criar o app Meta for Developers real, validar o mapeamento de
-campos/`action_types` contra uma resposta real da API, e então rodar a
-primeira sincronização de verdade. Fases 3+ (Produção, CRM evolution,
+Seguir `docs/DEPLOY_CHECKLIST.md` do início: provisionar a nova
+instância Supabase, aplicar as 59 migrations em ordem, rodar os testes
+pgTAP (`supabase/tests/database/*.sql`) e a validação manual de RLS
+contra ela, regenerar `types/database.ts` com `supabase gen types`
+(conferir contra o regen manual desta sessão), fazer o bootstrap da
+organização e dos três usuários, e então validar visualmente, com
+sessão autenticada de verdade, as telas do módulo de tráfego pago em
+light/dark mode. Em paralelo ou depois: seguir `docs/META_SETUP.md` para
+criar o app Meta for Developers real, validar o mapeamento de
+campos/`action_types` contra uma resposta real da API (conferindo contra
+o Meta Ads Manager — `docs/DEPLOY_CHECKLIST.md` §10), rodar a primeira
+sincronização de verdade e então configurar o Cron Job no EasyPanel
+(`docs/DEPLOY_CHECKLIST.md` §11-12). Fases 3+ (Produção, CRM evolution,
 Agenda, Contratos, Financeiro) só têm requisitos registrados em
 `docs/specs/04-08` — aguardando solicitação explícita antes de
 implementar.

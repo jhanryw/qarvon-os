@@ -1134,6 +1134,8 @@ export type Database = {
       sync_log: {
         Row: {
           ad_account_id: string
+          chunks_completed: number | null
+          chunks_total: number | null
           created_at: string
           error: string | null
           finished_at: string | null
@@ -1144,6 +1146,8 @@ export type Database = {
         }
         Insert: {
           ad_account_id: string
+          chunks_completed?: number | null
+          chunks_total?: number | null
           created_at?: string
           error?: string | null
           finished_at?: string | null
@@ -1154,6 +1158,8 @@ export type Database = {
         }
         Update: {
           ad_account_id?: string
+          chunks_completed?: number | null
+          chunks_total?: number | null
           created_at?: string
           error?: string | null
           finished_at?: string | null
@@ -1360,6 +1366,53 @@ export type Database = {
           },
         ]
       }
+      meta_marketing_alerts: {
+        Row: {
+          id: string
+          organization_id: string
+          client_id: string
+          type: string
+          context_key: string
+          severity: string
+          message: string
+          first_seen_at: string
+          last_seen_at: string
+          resolved_at: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          client_id: string
+          type: string
+          context_key: string
+          severity: string
+          message: string
+          first_seen_at?: string
+          last_seen_at?: string
+          resolved_at?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          client_id?: string
+          type?: string
+          context_key?: string
+          severity?: string
+          message?: string
+          first_seen_at?: string
+          last_seen_at?: string
+          resolved_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_marketing_alerts_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1486,6 +1539,10 @@ export type Database = {
       close_budget_period: {
         Args: { p_budget_period_id: string }
         Returns: Database["public"]["Tables"]["budget_periods"]["Row"]
+      }
+      record_meta_marketing_alerts: {
+        Args: { p_client_id: string; p_alerts: Json }
+        Returns: undefined
       }
     }
     Enums: {

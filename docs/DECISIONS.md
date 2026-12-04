@@ -155,14 +155,11 @@ antes das decisões abaixo.
    usuário, `effective_status` reflete o estado real (considera
    esgotamento de verba, revisão, agendamento) — mais útil para um
    dashboard operacional (`docs/specs/03-meta-marketing.md` §6).
-6. **Métricas de conversão (`leads`, `conversations_started`,
-   `purchases`, `add_to_cart`) somam uma lista de `action_type`
-   candidatos, não um valor único.** O mesmo resultado de negócio pode
-   aparecer sob `action_type` diferentes dependendo do objetivo/
-   posicionamento da campanha (confirmado em `docs/REFERENCES.md`,
-   itens 2 e 3) — `lib/meta-marketing/action-types.ts` documenta a lista
-   usada por métrica, revisável quando houver dados reais de uma conta
-   conectada.
+6. ~~Métricas de conversão somam uma lista de `action_type` candidatos~~
+   — **CORRIGIDO na auditoria técnica** (ver "Etapa D (auditoria +
+   automação)" abaixo, item 1): usa o PRIMEIRO candidato presente, nunca
+   soma. A redação original estava errada — candidatos da mesma métrica
+   são facetas alternativas do mesmo evento, não categorias aditivas.
 7. **Importação histórica limitada a 1123 dias (~37 meses) por conta,
    dividida em janelas de 90 dias por chamada.** A própria API rejeita
    `time_range` além de 37 meses (documentado no connector Airbyte); 90
@@ -185,3 +182,112 @@ antes das decisões abaixo.
    conta") precisa de um estado intermediário (conta importada, ainda não
    vinculada) e de poder desvincular sem apagar `ad_metrics_daily` já
    sincronizado para aquela conta.
+
+## Etapa D (auditoria + automação)
+
+Correções da auditoria técnica (commit `78cd1c2`) e decisões da
+automação da sincronização periódica/alertas/histórico desta etapa.
+
+1. **`pickActionValue` passou a usar o PRIMEIRO `action_type` candidato
+   presente na resposta, nunca a soma de vários.** A decisão original
+   (item 6 acima, Etapa D continuação) estava errada: candidatos da
+   mesma lista (ex.: `purchase`/`omni_purchase`/
+   `offsite_conversion.fb_pixel_purchase`) podem aparecer simultaneamente
+   no mesmo `actions[]` representando o MESMO evento em granularidades
+   diferentes — somá-los contava o mesmo resultado mais de uma vez.
+   Também removido `onsite_conversion.messaging_first_reply` da lista de
+   "conversa iniciada": é um evento de ciclo de vida diferente (resposta
+   à conversa, não o início dela). Ainda não validado contra uma resposta
+   real da API (`docs/PROGRESS.md` — pendência real).
+2. **Toda leitura/escrita de `sync.ts`/`mutations.ts` usada por caminhos
+   sem sessão de usuário (varredura cron, qualquer fluxo que cruze
+   organizações) usa `createAdminClient()` (service role), nunca o client
+   de sessão.** O client de sessão aplica RLS por `auth.uid()` — correto
+   para a UI interativa (um usuário só vê/edita sua própria organização),
+   mas incompatível com uma varredura que precisa, pela própria natureza
+   do job, ler/gravar em todas as organizações sem um usuário autenticado
+   no contexto. `organization_id` nesse caminho nunca vem da requisição:
+   vem de `ad_accounts.organization_id`, já persistido (`CLAUDE.md` §4/§5).
+3. **`TrustedSyncContext` (`organizationId` + `organizationTimezone`)
+   como parâmetro opcional final de `startSync`/`finishSync`/
+   `runIncrementalSync`/`runHistoricalImport`, em vez de duas versões
+   paralelas das mesmas funções.** Quando omitido, resolve via
+   `getTenantContext()` (sessão) — comportamento interativo inalterado.
+   O endpoint de job (sem sessão) passa o contexto explicitamente,
+   resolvido por `listAllAdAccountsDueForSync` (admin client, todas as
+   organizações). Evita duplicar a lógica de sincronização entre os dois
+   caminhos (`CLAUDE.md` §9).
+4. **Lock de concorrência do `sync_log` (índice único parcial, só uma
+   linha `RUNNING` por `ad_account_id`) mais recuperação de lock
+   travado (`STALE_SYNC_LOCK_TIMEOUT_MINUTES = 30`) já são suficientes
+   para o endpoint de job chamado por um agendador externo — nenhum lock
+   adicional foi construído.** Duas invocações sobrepostas do endpoint
+   (ex.: agendador disparou de novo antes da sincronização anterior
+   terminar) podem listar a mesma conta como pendente, mas só uma
+   consegue inserir a linha `RUNNING`; a outra recebe
+   `SYNC_ALREADY_RUNNING` imediatamente, antes de qualquer chamada à
+   Marketing API (`startSync` é a primeira operação). Construir um lock
+   próprio no endpoint seria complexidade redundante (`CLAUDE.md` §17).
+5. **Autenticação do endpoint `POST /api/jobs/meta-marketing-sync` é um
+   segredo estático (`META_MARKETING_SYNC_SECRET`), comparado com
+   `timingSafeEqual`, não uma sessão de usuário.** Não existe usuário
+   logado no contexto de um agendador externo — exigir sessão forçaria
+   gravar uma credencial de usuário real no agendador, pior prática que
+   um segredo dedicado de infraestrutura, de escopo único (só este
+   endpoint). Variáveis de ambiente server-only, nunca expostas ao
+   frontend nem logadas (`CLAUDE.md` §5) — ver `docs/SECURITY.md`.
+6. **O endpoint varre TODAS as organizações (`listAllAdAccountsDueForSync`,
+   admin client) em vez de receber `organizationId` como parâmetro da
+   requisição.** Quem consegue chamar o endpoint já é confiável por
+   definição (só quem tem o segredo o invoca) — um `organizationId` vindo
+   da requisição seria um parâmetro não confiável sem função real
+   (`CLAUDE.md` §4: nunca confiar `organization_id` do frontend/entrada
+   externa quando o isolamento real já vem de outra fonte).
+7. **Importação histórica: progresso acompanhado por polling da última
+   linha de `sync_log` (colunas novas `chunks_total`/`chunks_completed`),
+   não por um `syncLogId` devolvido antecipadamente pela Server Action.**
+   A Server Action (`runHistoricalImportAction`) dispara a importação e
+   retorna de imediato (evita timeout de requisição numa importação de
+   até 37 meses em janelas de 90 dias); a UI então consulta
+   periodicamente `getLatestSyncLogAction` para aquela conta — mais
+   simples que inventar um canal de progresso dedicado (`CLAUDE.md` §17).
+8. **Alertas persistidos em `meta_marketing_alerts`, com no máximo uma
+   linha `ACTIVE` por `(organization_id, client_id, type, context_key)`
+   (índice único parcial) e auto-resolução via RPC** (`record_meta_marketing_alerts`,
+   `security definer`, escreve só por essa via — sem policy direta de
+   INSERT/UPDATE para `authenticated`): a cada chamada, qualquer alerta
+   `ACTIVE` existente cuja chave não está entre os avaliados na passada
+   atual é marcado `RESOLVED` automaticamente (`<> ALL(v_keys)` —
+   vacuamente verdadeiro quando `v_keys` é vazio, resolvendo tudo
+   corretamente quando não há mais nenhum alerta). Sem isso, o mesmo
+   alerta reapareceria em toda renderização da página sem histórico de
+   quando foi de fato resolvido (`CLAUDE.md` §6 — histórico auditável).
+9. **`create_budget_period` passou a validar que todas as contas de um
+   mesmo período têm a MESMA `currency` (`QARVON_BUDGET_PERIOD_MIXED_CURRENCY`,
+   nova em `lib/errors.ts`), em vez de gravar a verba numa moeda só da
+   primeira conta encontrada.** Um período com contas em moedas
+   diferentes somaria valores incompatíveis em todo cálculo de
+   `computeBudgetSummary` sem aviso (`CLAUDE.md` §8 — nunca misturar
+   regimes incompatíveis) — a função agora rejeita a combinação na
+   criação, nunca aproxima silenciosamente.
+10. **`runIncrementalSync`/`runHistoricalImport` usam `dateInTimezone`
+   (fuso da própria organização, `organizations.timezone`) para decidir
+   "qual é hoje"/"qual foi o último dia sincronizado", nunca
+   `new Date().toISOString().slice(0,10)` (UTC implícito).** Calcular a
+   data no fuso errado desalinha a janela de sincronização em relação ao
+   dia que o usuário vê no dashboard, perto da virada do dia
+   (`CLAUDE.md` §8 — evitar cálculo temporal incorreto/no frontend).
+   `listAllAdAccountsDueForSync` resolve o fuso de cada organização por
+   uma segunda consulta + `Map`, mesmo padrão do item 11 abaixo.
+
+11. **Histórico de otimizações mostra o nome do responsável via uma
+   segunda consulta + `Map` em memória (`profiles` por
+   `responsible_profile_id`), não um embedded select do PostgREST
+   (`.select("*, profiles(...)")`).** Mesmo padrão já usado por
+   `listAllAdAccountsDueForSync` para o fuso da organização — não há
+   precedente de embedded select neste código-base, e introduzir um
+   exigiria regenerar tipos contra uma instância real para validar a
+   forma do retorno (indisponível nesta sessão). RLS de `profiles`
+   (`profiles_select_same_organization`) já garante que qualquer usuário
+   autenticado só lê profiles da própria organização, tornando a segunda
+   consulta segura sem filtro adicional.

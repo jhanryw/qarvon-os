@@ -11,7 +11,9 @@ const { getMetaMarketingClientForOrganization } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/meta-marketing/integration", () => ({ getMetaMarketingClientForOrganization }));
 
-const { startSync, finishSync, runIncrementalSync } = await import("@/lib/meta-marketing/sync");
+const { startSync, finishSync, runIncrementalSync, runHistoricalImport, listAllAdAccountsDueForSync } = await import(
+  "@/lib/meta-marketing/sync"
+);
 
 type FakeResponse = { data: unknown; error: unknown };
 
@@ -32,6 +34,7 @@ function fakeSupabase(responses: FakeResponse[]) {
     lt: () => chain,
     not: () => chain,
     or: () => chain,
+    in: () => chain,
     insert: () => chain,
     update: () => chain,
     upsert: () => chain,
@@ -210,6 +213,90 @@ describe("runIncrementalSync", () => {
   });
 });
 
+describe("runHistoricalImport", () => {
+  it("importa um único chunk (months: 1) e grava chunks_total/chunks_completed a cada etapa", async () => {
+    getMetaMarketingClientForOrganization.mockResolvedValue(fakeMetaClient());
+
+    const updateCalls: unknown[] = [];
+    const responses: FakeResponse[] = [
+      { data: { id: AD_ACCOUNT_ID }, error: null }, // startSync -> assertAdAccountUsable
+      { data: null, error: null }, // startSync -> releaseStaleRunningLock
+      { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null }, // startSync -> insert sync_log
+      { data: AD_ACCOUNT_ROW, error: null }, // assertAdAccountUsable (2ª vez, dentro do try)
+      { data: null, error: null }, // updateHistoricalImportProgress (0/1)
+      { data: [], error: null }, // metaIdMap campaigns
+      { data: [], error: null }, // metaIdMap ad_sets
+      { data: [], error: null }, // metaIdMap ads
+      { data: null, error: null }, // updateHistoricalImportProgress (1/1)
+      { data: null, error: null }, // touchLastSyncedAt
+      { data: { id: SYNC_LOG_ID, status: "SUCCESS" }, error: null }, // finishSync
+    ];
+    let cursor = 0;
+    const next = () => Promise.resolve(responses[cursor++] ?? { data: null, error: null });
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      lt: () => chain,
+      not: () => chain,
+      or: () => chain,
+      in: () => chain,
+      insert: () => chain,
+      update: (payload: unknown) => {
+        updateCalls.push(payload);
+        return chain;
+      },
+      upsert: () => chain,
+      order: () => chain,
+      limit: () => chain,
+      maybeSingle: next,
+      single: next,
+      then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => next().then(resolve, reject),
+    };
+    createAdminClient.mockReturnValue({ from: () => chain });
+
+    const result = await runHistoricalImport(AD_ACCOUNT_ID, { months: 1 });
+
+    expect(result.syncLog.status).toBe("SUCCESS");
+    expect(result.chunkErrors).toEqual([]);
+
+    const progressUpdates = updateCalls.filter(
+      (payload): payload is { chunks_total: number; chunks_completed: number } =>
+        typeof payload === "object" && payload !== null && "chunks_total" in payload,
+    );
+    expect(progressUpdates).toEqual([
+      { chunks_total: 1, chunks_completed: 0 },
+      { chunks_total: 1, chunks_completed: 1 },
+    ]);
+  });
+
+  it("marca como FAILED e registra o erro do chunk (nunca lança) quando um intervalo falha", async () => {
+    getMetaMarketingClientForOrganization.mockResolvedValue(
+      fakeMetaClient({ getInsights: vi.fn().mockRejectedValue(new Error("Meta API indisponível")) }),
+    );
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // startSync -> assertAdAccountUsable
+        { data: null, error: null }, // startSync -> releaseStaleRunningLock
+        { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null }, // startSync -> insert sync_log
+        { data: AD_ACCOUNT_ROW, error: null }, // assertAdAccountUsable (2ª vez)
+        { data: null, error: null }, // updateHistoricalImportProgress (0/1)
+        { data: [], error: null }, // metaIdMap campaigns
+        { data: [], error: null }, // metaIdMap ad_sets
+        { data: [], error: null }, // metaIdMap ads
+        { data: null, error: null }, // updateHistoricalImportProgress (1/1)
+        { data: null, error: null }, // touchLastSyncedAt
+        { data: { id: SYNC_LOG_ID, status: "FAILED", error: "1 intervalo(s) falharam" }, error: null }, // finishSync
+      ]),
+    );
+
+    const result = await runHistoricalImport(AD_ACCOUNT_ID, { months: 1 });
+
+    expect(result.syncLog.status).toBe("FAILED");
+    expect(result.chunkErrors).toHaveLength(1);
+    expect(result.chunkErrors[0]).toContain("Falha ao importar um intervalo histórico.");
+  });
+});
+
 describe("finishSync", () => {
   it("marca como SUCCESS sem mensagem de erro", async () => {
     createAdminClient.mockReturnValue(
@@ -226,5 +313,51 @@ describe("finishSync", () => {
     await expect(
       finishSync(SYNC_LOG_ID, { status: "FAILED", error: "timeout" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+// Usada só pelo endpoint de sincronização agendada (sem sessão de
+// usuário) — nunca passa por getTenantContext, por isso não usa TENANT.
+describe("listAllAdAccountsDueForSync", () => {
+  it("retorna lista vazia sem consultar organizações quando nenhuma conta está pendente", async () => {
+    createAdminClient.mockReturnValue(fakeSupabase([{ data: [], error: null }]));
+
+    const result = await listAllAdAccountsDueForSync(60);
+    expect(result).toEqual([]);
+  });
+
+  it("junta cada conta pendente ao fuso horário da própria organização", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        {
+          data: [
+            { id: "acc-1", organization_id: "org-1" },
+            { id: "acc-2", organization_id: "org-2" },
+          ],
+          error: null,
+        },
+        {
+          data: [
+            { id: "org-1", timezone: "America/Sao_Paulo" },
+            { id: "org-2", timezone: "America/Fortaleza" },
+          ],
+          error: null,
+        },
+      ]),
+    );
+
+    const result = await listAllAdAccountsDueForSync(60);
+    expect(result).toEqual([
+      { adAccount: { id: "acc-1", organization_id: "org-1" }, organizationTimezone: "America/Sao_Paulo" },
+      { adAccount: { id: "acc-2", organization_id: "org-2" }, organizationTimezone: "America/Fortaleza" },
+    ]);
+  });
+
+  it("propaga falha de banco ao consultar contas pendentes", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([{ data: null, error: { code: "08000", message: "connection error" } }]),
+    );
+
+    await expect(listAllAdAccountsDueForSync(60)).rejects.toMatchObject({ code: "DATABASE_ERROR" });
   });
 });

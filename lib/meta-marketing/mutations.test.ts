@@ -11,6 +11,7 @@ const {
   unlinkAdAccountFromClient,
   createBudgetPeriod,
   addBudgetPeriodAdjustment,
+  recordMetaMarketingAlerts,
 } = await import("@/lib/meta-marketing/mutations");
 
 type FakeResponse = { data: unknown; error: unknown };
@@ -170,5 +171,27 @@ describe("addBudgetPeriodAdjustment", () => {
     await expect(
       addBudgetPeriodAdjustment({ budgetPeriodId: AD_ACCOUNT_ID, amount: 500 }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("recordMetaMarketingAlerts", () => {
+  it("mapeia os alertas para o formato esperado pela RPC (snake_case)", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    createClient.mockResolvedValue({ from: () => ({}), rpc });
+
+    await recordMetaMarketingAlerts(CLIENT_ID, [
+      { type: "SYNC_FAILED", severity: "CRITICAL", message: "falhou", contextKey: "SYNC_FAILED" },
+    ]);
+
+    expect(rpc).toHaveBeenCalledWith("record_meta_marketing_alerts", {
+      p_client_id: CLIENT_ID,
+      p_alerts: [{ type: "SYNC_FAILED", context_key: "SYNC_FAILED", severity: "CRITICAL", message: "falhou" }],
+    });
+  });
+
+  it("propaga erro mapeado quando a RPC falha", async () => {
+    createClient.mockResolvedValue(fakeSupabase([], { data: null, error: { message: "erro qualquer" } }));
+
+    await expect(recordMetaMarketingAlerts(CLIENT_ID, [])).rejects.toThrow();
   });
 });
