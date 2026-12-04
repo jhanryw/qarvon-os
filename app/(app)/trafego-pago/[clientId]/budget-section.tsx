@@ -22,7 +22,7 @@ interface BudgetSummaryEntry {
 
 interface BudgetSectionProps {
   clientId: string;
-  adAccounts: { id: string; name: string }[];
+  adAccounts: { id: string; name: string; currency: string }[];
   budgetSummaries: BudgetSummaryEntry[];
   closedPeriods: BudgetPeriod[];
 }
@@ -133,6 +133,9 @@ export function BudgetSection({ clientId, adAccounts, budgetSummaries, closedPer
         <form onSubmit={handleCreate} className="mb-6 space-y-3 rounded-md border border-border-subtle p-3">
           <div>
             <Label>Contas de anúncio cobertas por este período</Label>
+            <p className="mb-1 text-xs text-foreground-muted">
+              Todas as contas selecionadas precisam ter a mesma moeda.
+            </p>
             <div className="flex flex-wrap gap-3">
               {adAccounts.map((account) => (
                 <label key={account.id} className="flex items-center gap-1.5 text-sm text-foreground-secondary">
@@ -141,7 +144,7 @@ export function BudgetSection({ clientId, adAccounts, budgetSummaries, closedPer
                     checked={selectedAccountIds.includes(account.id)}
                     onChange={() => toggleAccount(account.id)}
                   />
-                  {account.name}
+                  {account.name} ({account.currency})
                 </label>
               ))}
             </div>
@@ -183,15 +186,15 @@ export function BudgetSection({ clientId, adAccounts, budgetSummaries, closedPer
               <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
                 <p>
                   <span className="text-foreground-muted">Verba total: </span>
-                  {formatBRCurrency(summary.totalBudget, "BRL")}
+                  {formatBRCurrency(summary.totalBudget, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">Consumido: </span>
-                  {formatBRCurrency(summary.consumedInvestment, "BRL")}
+                  {formatBRCurrency(summary.consumedInvestment, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">Saldo: </span>
-                  {formatBRCurrency(summary.remainingBudget, "BRL")}
+                  {formatBRCurrency(summary.remainingBudget, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">% consumido: </span>
@@ -199,15 +202,15 @@ export function BudgetSection({ clientId, adAccounts, budgetSummaries, closedPer
                 </p>
                 <p>
                   <span className="text-foreground-muted">Média diária: </span>
-                  {summary.dailyAverageSpend === null ? "—" : formatBRCurrency(summary.dailyAverageSpend, "BRL")}
+                  {summary.dailyAverageSpend === null ? "—" : formatBRCurrency(summary.dailyAverageSpend, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">Projeção total: </span>
-                  {summary.projectedTotalSpend === null ? "—" : formatBRCurrency(summary.projectedTotalSpend, "BRL")}
+                  {summary.projectedTotalSpend === null ? "—" : formatBRCurrency(summary.projectedTotalSpend, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">Verba diária restante: </span>
-                  {summary.dailyRemainingBudget === null ? "—" : formatBRCurrency(summary.dailyRemainingBudget, "BRL")}
+                  {summary.dailyRemainingBudget === null ? "—" : formatBRCurrency(summary.dailyRemainingBudget, period.currency)}
                 </p>
                 <p>
                   <span className="text-foreground-muted">Dias: </span>
@@ -255,7 +258,7 @@ export function BudgetSection({ clientId, adAccounts, budgetSummaries, closedPer
                       {formatDate(period.starts_at)} – {formatDate(period.ends_at)}
                     </td>
                     <td className="px-3 py-2 text-foreground-secondary">
-                      {formatBRCurrency(period.planned_amount + period.extra_adjustments, "BRL")}
+                      {formatBRCurrency(period.planned_amount + period.extra_adjustments, period.currency)}
                     </td>
                   </tr>
                 ))}

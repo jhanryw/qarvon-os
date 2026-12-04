@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
+import { getTenantContext } from "@/lib/auth/tenant-context";
 import { getClientById } from "@/lib/clients/queries";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import {
   getAggregatedMetricsForEntity,
   listAdAccountIdsForBudgetPeriod,
@@ -78,7 +80,11 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   const selectedAccount =
     adAccounts.find((account) => account.id === query.accountId) ?? adAccounts[0] ?? null;
 
-  const today = isoDate(new Date());
+  // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do
+  // servidor — ver lib/meta-marketing/dates.ts. Afeta a janela padrão do
+  // filtro e quantos dias de um período de verba já "decorreram".
+  const { organization } = await getTenantContext();
+  const today = dateInTimezone(organization.timezone);
   const until = query.until ?? today;
   const since = query.since ?? addDays(until, -27);
 
@@ -237,7 +243,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       <Card>
         <BudgetSection
           clientId={clientId}
-          adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name }))}
+          adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name, currency: account.currency }))}
           budgetSummaries={budgetSummaries}
           closedPeriods={budgetPeriods.filter((period) => period.status !== "ACTIVE")}
         />

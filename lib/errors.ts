@@ -17,6 +17,7 @@ export type AppErrorCode =
   | "META_RATE_LIMITED"
   | "META_API_ERROR"
   | "BUDGET_PERIOD_OVERLAP"
+  | "BUDGET_PERIOD_MIXED_CURRENCY"
   | "DATABASE_ERROR";
 
 // Erro de aplicação com código estável para a UI decidir como reagir.
@@ -57,6 +58,7 @@ const QARVON_ERROR_CODE_MAP: Record<string, AppErrorCode> = {
   QARVON_META_MARKETING_CREDENTIALS_REQUIRED: "VALIDATION_ERROR",
   QARVON_BUDGET_PERIOD_OVERLAP: "BUDGET_PERIOD_OVERLAP",
   QARVON_BUDGET_PERIOD_NOT_FOUND: "NOT_FOUND",
+  QARVON_BUDGET_PERIOD_MIXED_CURRENCY: "BUDGET_PERIOD_MIXED_CURRENCY",
 };
 
 export function mapQarvonError(
@@ -69,3 +71,4 @@ export function mapQarvonError(
   }
   return new AppError("DATABASE_ERROR", fallbackMessage, error);
 }
+

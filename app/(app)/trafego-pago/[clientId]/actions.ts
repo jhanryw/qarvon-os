@@ -22,6 +22,8 @@ function friendlyMessage(code: AppErrorCode): string {
   switch (code) {
     case "BUDGET_PERIOD_OVERLAP":
       return "Já existe um período de verba ativo cobrindo uma das contas selecionadas nesse intervalo.";
+    case "BUDGET_PERIOD_MIXED_CURRENCY":
+      return "As contas selecionadas têm moedas diferentes — um período de verba só pode cobrir contas da mesma moeda.";
     case "VALIDATION_ERROR":
       return "Verifique os dados informados.";
     case "NOT_FOUND":

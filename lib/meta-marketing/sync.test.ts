@@ -3,8 +3,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const { getTenantContext } = vi.hoisted(() => ({ getTenantContext: vi.fn() }));
 vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 
-const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient }));
+const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 
 const { getMetaMarketingClientForOrganization } = vi.hoisted(() => ({
   getMetaMarketingClientForOrganization: vi.fn(),
@@ -29,6 +29,7 @@ function fakeSupabase(responses: FakeResponse[]) {
   const chain = {
     select: () => chain,
     eq: () => chain,
+    lt: () => chain,
     not: () => chain,
     or: () => chain,
     insert: () => chain,
@@ -47,27 +48,28 @@ function fakeSupabase(responses: FakeResponse[]) {
   return { from: () => chain };
 }
 
-const TENANT = { organizationId: "org-1" };
+const TENANT = { organizationId: "org-1", organization: { timezone: "America/Sao_Paulo" } };
 const AD_ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
 const SYNC_LOG_ID = "22222222-2222-4222-8222-222222222222";
 
 beforeEach(() => {
   getTenantContext.mockReset();
-  createClient.mockReset();
+  createAdminClient.mockReset();
   getTenantContext.mockResolvedValue(TENANT);
 });
 
 describe("startSync", () => {
   it("rejeita conta de anúncio de outra organização como NOT_FOUND", async () => {
-    createClient.mockResolvedValue(fakeSupabase([{ data: null, error: null }]));
+    createAdminClient.mockReturnValue(fakeSupabase([{ data: null, error: null }]));
 
     await expect(startSync(AD_ACCOUNT_ID)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("inicia a sincronização com status RUNNING", async () => {
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
-        { data: { id: AD_ACCOUNT_ID }, error: null },
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // assertAdAccountUsable
+        { data: null, error: null }, // releaseStaleRunningLock (nada travado)
         { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null },
       ]),
     );
@@ -76,10 +78,35 @@ describe("startSync", () => {
     expect(result).toEqual({ id: SYNC_LOG_ID, status: "RUNNING" });
   });
 
+  it("libera automaticamente um lock RUNNING travado (processo interrompido) antes de iniciar uma nova sincronização", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // assertAdAccountUsable
+        { data: null, error: null }, // releaseStaleRunningLock: UPDATE encontra e resolve o lock travado
+        { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null }, // insert sync_log tem sucesso agora
+      ]),
+    );
+
+    const result = await startSync(AD_ACCOUNT_ID);
+    expect(result).toEqual({ id: SYNC_LOG_ID, status: "RUNNING" });
+  });
+
+  it("propaga falha de banco ao tentar liberar um lock travado, sem tentar iniciar uma nova sincronização", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // assertAdAccountUsable
+        { data: null, error: { code: "08000", message: "connection error" } }, // releaseStaleRunningLock falha
+      ]),
+    );
+
+    await expect(startSync(AD_ACCOUNT_ID)).rejects.toMatchObject({ code: "DATABASE_ERROR" });
+  });
+
   it("traduz violação do lock de concorrência (23505) em SYNC_ALREADY_RUNNING", async () => {
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
         { data: { id: AD_ACCOUNT_ID }, error: null },
+        { data: null, error: null }, // releaseStaleRunningLock (lock ainda recente, nada liberado)
         { data: null, error: { code: "23505", message: "duplicate key" } },
       ]),
     );
@@ -90,9 +117,10 @@ describe("startSync", () => {
   });
 
   it("distingue outros erros de banco (DATABASE_ERROR) da violação de lock", async () => {
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
         { data: { id: AD_ACCOUNT_ID }, error: null },
+        { data: null, error: null }, // releaseStaleRunningLock
         { data: null, error: { code: "08000", message: "connection error" } },
       ]),
     );
@@ -127,9 +155,10 @@ const AD_ACCOUNT_ROW = {
 describe("runIncrementalSync", () => {
   it("sincroniza com sucesso quando não há entidades/métricas novas (caminho feliz)", async () => {
     getMetaMarketingClientForOrganization.mockResolvedValue(fakeMetaClient());
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
         { data: { id: AD_ACCOUNT_ID }, error: null }, // startSync -> assertAdAccountUsable
+        { data: null, error: null }, // startSync -> releaseStaleRunningLock
         { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null }, // startSync -> insert sync_log
         { data: AD_ACCOUNT_ROW, error: null }, // assertAdAccountUsable (2ª vez, dentro do try)
         { data: [], error: null }, // metaIdMap campaigns
@@ -149,9 +178,10 @@ describe("runIncrementalSync", () => {
     getMetaMarketingClientForOrganization.mockRejectedValue(
       new AppError("META_NOT_CONFIGURED", "A integração com a Meta Marketing API não está ativa para esta organização."),
     );
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
         { data: { id: AD_ACCOUNT_ID }, error: null }, // startSync
+        { data: null, error: null }, // startSync -> releaseStaleRunningLock
         { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null },
         { data: AD_ACCOUNT_ROW, error: null }, // assertAdAccountUsable (2ª vez)
         {
@@ -167,9 +197,10 @@ describe("runIncrementalSync", () => {
   });
 
   it("rejeita como SYNC_ALREADY_RUNNING sem tentar sincronizar quando já há uma sincronização em andamento", async () => {
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([
         { data: { id: AD_ACCOUNT_ID }, error: null },
+        { data: null, error: null }, // releaseStaleRunningLock
         { data: null, error: { code: "23505", message: "duplicate key" } },
       ]),
     );
@@ -181,7 +212,7 @@ describe("runIncrementalSync", () => {
 
 describe("finishSync", () => {
   it("marca como SUCCESS sem mensagem de erro", async () => {
-    createClient.mockResolvedValue(
+    createAdminClient.mockReturnValue(
       fakeSupabase([{ data: { id: SYNC_LOG_ID, status: "SUCCESS" }, error: null }]),
     );
 
@@ -190,7 +221,7 @@ describe("finishSync", () => {
   });
 
   it("rejeita como NOT_FOUND quando a sincronização não existe ou já foi concluída", async () => {
-    createClient.mockResolvedValue(fakeSupabase([{ data: null, error: null }]));
+    createAdminClient.mockReturnValue(fakeSupabase([{ data: null, error: null }]));
 
     await expect(
       finishSync(SYNC_LOG_ID, { status: "FAILED", error: "timeout" }),

@@ -126,6 +126,22 @@ describe("createBudgetPeriod", () => {
     ).rejects.toMatchObject({ code: "BUDGET_PERIOD_OVERLAP" });
   });
 
+  it("traduz o marcador de moeda mista em BUDGET_PERIOD_MIXED_CURRENCY", async () => {
+    createClient.mockResolvedValue(
+      fakeSupabase([], { data: null, error: { message: "QARVON_BUDGET_PERIOD_MIXED_CURRENCY" } }),
+    );
+
+    await expect(
+      createBudgetPeriod({
+        clientId: CLIENT_ID,
+        adAccountIds: [AD_ACCOUNT_ID, "44444444-4444-4444-8444-444444444444"],
+        startsAt: "2026-01-01",
+        endsAt: "2026-02-01",
+        plannedAmount: 1000,
+      }),
+    ).rejects.toMatchObject({ code: "BUDGET_PERIOD_MIXED_CURRENCY" });
+  });
+
   it("cria o período quando não há sobreposição", async () => {
     const createdPeriod = {
       id: "33333333-3333-4333-8333-333333333333",

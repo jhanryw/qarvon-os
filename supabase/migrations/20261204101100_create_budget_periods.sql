@@ -11,6 +11,13 @@ create table public.budget_periods (
 
   starts_at date not null,
   ends_at date not null,
+  -- Moeda do período, sempre derivada (nunca informada livremente pelo
+  -- client) das contas de anúncio vinculadas — todas precisam ter a
+  -- MESMA moeda, ou somar planned_amount/extra_adjustments e o spend
+  -- agregado das contas misturaria valores de moedas diferentes como se
+  -- fossem o mesmo número (auditoria — docs/DECISIONS.md, tratamento de
+  -- moedas). Validado em create_budget_period (20261204110200).
+  currency text not null default 'BRL',
   planned_amount numeric(14, 2) not null,
   extra_adjustments numeric(14, 2) not null default 0,
   status text not null default 'ACTIVE' check (status in ('ACTIVE', 'CLOSED')),

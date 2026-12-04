@@ -3,7 +3,7 @@ import {
   CONVERSATION_ACTION_TYPES,
   LEAD_ACTION_TYPES,
   PURCHASE_ACTION_TYPES,
-  sumActionValue,
+  pickActionValue,
   type GraphAction,
 } from "@/lib/meta-marketing/action-types";
 import type { MetricEntityType } from "@/lib/meta-marketing/types";
@@ -186,11 +186,11 @@ export function normalizeInsightRow(raw: RawInsightRow): NormalizedMetricRow {
     clicks: raw.clicks != null ? Number(raw.clicks) : null,
     reach: raw.reach != null ? Number(raw.reach) : null,
     frequency: raw.frequency != null ? Number(raw.frequency) : null,
-    leads: sumActionValue(raw.actions, LEAD_ACTION_TYPES),
-    conversationsStarted: sumActionValue(raw.actions, CONVERSATION_ACTION_TYPES),
-    purchases: sumActionValue(raw.actions, PURCHASE_ACTION_TYPES),
-    conversionValue: sumActionValue(raw.action_values, PURCHASE_ACTION_TYPES),
-    addToCart: sumActionValue(raw.actions, ADD_TO_CART_ACTION_TYPES),
+    leads: pickActionValue(raw.actions, LEAD_ACTION_TYPES),
+    conversationsStarted: pickActionValue(raw.actions, CONVERSATION_ACTION_TYPES),
+    purchases: pickActionValue(raw.actions, PURCHASE_ACTION_TYPES),
+    conversionValue: pickActionValue(raw.action_values, PURCHASE_ACTION_TYPES),
+    addToCart: pickActionValue(raw.actions, ADD_TO_CART_ACTION_TYPES),
   };
 }
 

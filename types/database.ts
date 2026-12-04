@@ -1176,6 +1176,7 @@ export type Database = {
         Row: {
           client_id: string
           created_at: string
+          currency: string
           ends_at: string
           extra_adjustments: number
           id: string
@@ -1188,6 +1189,7 @@ export type Database = {
         Insert: {
           client_id: string
           created_at?: string
+          currency?: string
           ends_at: string
           extra_adjustments?: number
           id?: string
@@ -1200,6 +1202,7 @@ export type Database = {
         Update: {
           client_id?: string
           created_at?: string
+          currency?: string
           ends_at?: string
           extra_adjustments?: number
           id?: string

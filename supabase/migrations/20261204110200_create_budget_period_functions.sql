@@ -26,6 +26,8 @@ declare
   v_profile_active boolean;
   v_ad_account_id uuid;
   v_overlap_count integer;
+  v_currency text;
+  v_account_currency text;
   v_row public.budget_periods;
 begin
   v_organization_id := public.current_profile_organization_id();
@@ -53,11 +55,21 @@ begin
   end if;
 
   foreach v_ad_account_id in array p_ad_account_ids loop
-    if not exists (
-      select 1 from public.ad_accounts
-      where id = v_ad_account_id and organization_id = v_organization_id and client_id = p_client_id
-    ) then
+    select currency into v_account_currency
+      from public.ad_accounts
+      where id = v_ad_account_id and organization_id = v_organization_id and client_id = p_client_id;
+
+    if v_account_currency is null then
       perform public.raise_qarvon_error('QARVON_INVALID_INPUT');
+    end if;
+
+    -- Todas as contas do período precisam ter a MESMA moeda — nunca somar
+    -- planned_amount/spend de contas em moedas diferentes como se fosse
+    -- um único valor (auditoria, docs/DECISIONS.md).
+    if v_currency is null then
+      v_currency := v_account_currency;
+    elsif v_currency <> v_account_currency then
+      perform public.raise_qarvon_error('QARVON_BUDGET_PERIOD_MIXED_CURRENCY');
     end if;
 
     -- Sobreposição: qualquer período ACTIVE já vinculado a esta conta cujo
@@ -76,8 +88,8 @@ begin
     end if;
   end loop;
 
-  insert into public.budget_periods (organization_id, client_id, starts_at, ends_at, planned_amount)
-  values (v_organization_id, p_client_id, p_starts_at, p_ends_at, p_planned_amount)
+  insert into public.budget_periods (organization_id, client_id, starts_at, ends_at, currency, planned_amount)
+  values (v_organization_id, p_client_id, p_starts_at, p_ends_at, v_currency, p_planned_amount)
   returning * into v_row;
 
   foreach v_ad_account_id in array p_ad_account_ids loop

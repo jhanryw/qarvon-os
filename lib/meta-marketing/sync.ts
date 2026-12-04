@@ -1,6 +1,7 @@
-import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { getMetaMarketingClientForOrganization } from "@/lib/meta-marketing/integration";
 import { toAppError } from "@/lib/meta-marketing/errors";
 import { MetaMarketingClient } from "@/lib/meta-marketing/client";
@@ -13,7 +14,17 @@ import {
 } from "@/lib/meta-marketing/normalize";
 import type { AdAccount, MetricEntityType, SyncLog } from "@/lib/meta-marketing/types";
 
-type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseClient>>;
+// createAdminClient() aqui é obrigatório e correto, pelo mesmo motivo
+// documentado em lib/integrations/meta/dispatch.ts: campaigns/ad_sets/ads/
+// ad_metrics_daily/sync_log só têm política RLS de SELECT para
+// "authenticated" (migration 20261204101200) — todo INSERT/UPDATE/UPSERT
+// deste módulo seria rejeitado pelo Postgres sob RLS real com o client de
+// sessão. Isolamento por organização continua garantido manualmente: toda
+// função abaixo recebe organizationId de uma fonte confiável
+// (getTenantContext() nos pontos de entrada chamados interativamente) e
+// filtra toda query por ele explicitamente — nunca confiado vindo do
+// client sem essa filtragem (CLAUDE.md §4/§5).
+type SupabaseServerClient = ReturnType<typeof createAdminClient>;
 
 // Esqueleto de sincronização (docs/specs/03-meta-marketing.md §4).
 //
@@ -23,6 +34,15 @@ type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseClient>>;
 // a verificação abaixo só existe para devolver um erro amigável em vez de
 // deixar a constraint do banco estourar como DATABASE_ERROR genérico.
 const UNIQUE_VIOLATION = "23505";
+
+// Recuperação de lock travado (auditoria — docs/DECISIONS.md): sem isso,
+// um processo interrompido de forma anormal (crash, OOM, restart de
+// deploy) no meio de uma sincronização deixa a linha RUNNING para sempre,
+// bloqueando toda sincronização futura daquela conta (manual ou agendada)
+// até uma intervenção manual no banco. Nenhuma sincronização real desta
+// fundação deveria levar perto disso — limite generoso, não um timeout de
+// execução normal.
+export const STALE_SYNC_LOCK_TIMEOUT_MINUTES = 30;
 
 // Janela de atribuição: a cada sync incremental, resincroniza os últimos N
 // dias já sincronizados (não só o dia seguinte ao último) porque dados de
@@ -55,11 +75,43 @@ async function assertAdAccountUsable(
   return data;
 }
 
+// Marca como FAILED qualquer linha RUNNING desta conta mais antiga que
+// `STALE_SYNC_LOCK_TIMEOUT_MINUTES` — nunca toca uma linha RUNNING
+// recente (isso continua sendo um lock válido, rejeitado normalmente pela
+// constraint única). Seguro sob concorrência: duas chamadas resolvendo a
+// mesma linha travada fazem o mesmo UPDATE idempotente; só uma delas
+// consegue inserir a nova linha RUNNING depois (a constraint única
+// decide, não esta função).
+async function releaseStaleRunningLock(
+  supabase: SupabaseServerClient,
+  organizationId: string,
+  adAccountId: string,
+): Promise<void> {
+  const staleThreshold = new Date(Date.now() - STALE_SYNC_LOCK_TIMEOUT_MINUTES * 60_000).toISOString();
+
+  const { error } = await supabase
+    .from("sync_log")
+    .update({
+      status: "FAILED",
+      finished_at: new Date().toISOString(),
+      error: `Sincronização interrompida inesperadamente (sem conclusão após ${STALE_SYNC_LOCK_TIMEOUT_MINUTES} minutos) — lock liberado automaticamente.`,
+    })
+    .eq("organization_id", organizationId)
+    .eq("ad_account_id", adAccountId)
+    .eq("status", "RUNNING")
+    .lt("started_at", staleThreshold);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao tentar liberar lock de sincronização expirado.", error);
+  }
+}
+
 export async function startSync(adAccountId: string): Promise<SyncLog> {
   const { organizationId } = await getTenantContext();
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
 
   await assertAdAccountUsable(supabase, organizationId, adAccountId);
+  await releaseStaleRunningLock(supabase, organizationId, adAccountId);
 
   const { data, error } = await supabase
     .from("sync_log")
@@ -88,7 +140,7 @@ export type FinishSyncInput = { status: "SUCCESS" } | { status: "FAILED"; error:
 
 export async function finishSync(syncLogId: string, input: FinishSyncInput): Promise<SyncLog> {
   const { organizationId } = await getTenantContext();
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
 
   const { data, error } = await supabase
     .from("sync_log")
@@ -380,8 +432,8 @@ async function touchLastSyncedAt(
 // sync_log como FAILED, nunca propagada como exceção não tratada — quem
 // chamou decide se trata isso como erro de UI ou só exibe o histórico.
 export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> {
-  const { organizationId } = await getTenantContext();
-  const supabase = await createSupabaseClient();
+  const { organizationId, organization } = await getTenantContext();
+  const supabase = createAdminClient();
 
   const syncLog = await startSync(adAccountId);
   try {
@@ -390,8 +442,12 @@ export async function runIncrementalSync(adAccountId: string): Promise<SyncLog> 
 
     await syncAdAccountEntities(supabase, organizationId, adAccount, client);
 
-    const today = isoDate(new Date());
-    const lastSynced = adAccount.last_synced_at ? isoDate(new Date(adAccount.last_synced_at)) : today;
+    // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do
+    // servidor — ver lib/meta-marketing/dates.ts.
+    const today = dateInTimezone(organization.timezone);
+    const lastSynced = adAccount.last_synced_at
+      ? dateInTimezone(organization.timezone, new Date(adAccount.last_synced_at))
+      : today;
     const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
     await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
 
@@ -413,8 +469,8 @@ export async function runHistoricalImport(
   adAccountId: string,
   options: { months?: number } = {},
 ): Promise<{ syncLog: SyncLog; chunkErrors: string[] }> {
-  const { organizationId } = await getTenantContext();
-  const supabase = await createSupabaseClient();
+  const { organizationId, organization } = await getTenantContext();
+  const supabase = createAdminClient();
 
   const syncLog = await startSync(adAccountId);
   const chunkErrors: string[] = [];
@@ -425,7 +481,8 @@ export async function runHistoricalImport(
     await syncAdAccountEntities(supabase, organizationId, adAccount, client);
 
     const requestedDays = Math.min((options.months ?? 12) * 31, INSIGHTS_RETENTION_DAYS);
-    const today = isoDate(new Date());
+    // "Hoje" no fuso da organização (CLAUDE.md §8) — ver runIncrementalSync.
+    const today = dateInTimezone(organization.timezone);
     let chunkEnd = today;
     let remainingDays = requestedDays;
 
@@ -465,7 +522,7 @@ export async function runHistoricalImport(
 // permanecer pura/testável).
 export async function listAdAccountsDueForSync(intervalMinutes: number): Promise<AdAccount[]> {
   const { organizationId } = await getTenantContext();
-  const supabase = await createSupabaseClient();
+  const supabase = createAdminClient();
 
   const threshold = new Date(Date.now() - intervalMinutes * 60_000).toISOString();
   const { data, error } = await supabase
