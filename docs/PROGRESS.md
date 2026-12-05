@@ -775,12 +775,14 @@ mais efeito prático). Validado por teste real (autorizado pelo usuário,
   funciona (opção "Infelizmente não é o meu momento" visível, não
   testada para não gerar lead desqualificado real).
 - Etapa final redireciona para
-  `https://qarvon-calcom.uxxkgy.easypanel.host/qarvon/<slug>` — **ou
-  seja, já existe uma instância Cal.com self-hosted real rodando no
-  EasyPanel para a Qarvon**, relevante diretamente para a Fase 5. O
-  redirect de teste caiu em **404** (link `/qarvon/30min` não configurado
-  ou domínio incorreto nessa instância) — bug real de infraestrutura,
-  fora do Qarvon OS, que vale reportar a quem administra o EasyPanel.
+  `https://qarvon-calcom.uxxkgy.easypanel.host/qarvon/<slug>`. O 404 não
+  é bug de infraestrutura: o usuário confirmou que apagou essa instância
+  Cal.com self-hosted do EasyPanel (consumo alto de CPU, optou por não
+  mantê-la) — o link do form ficou órfão como consequência esperada
+  dessa remoção, não como um erro a reportar. Relevante para a Fase 5:
+  não há Cal.com self-hosted disponível para reaproveitar; qualquer
+  solução de agenda precisa ser leve o bastante para uma agência de 3
+  pessoas, sem reintroduzir esse custo de infraestrutura.
 - **Não encontrei o lead de teste em `/crm` deste Qarvon OS depois do
   envio** (segue "2 leads cadastrados", só os de teste do fechamento).
   Isso significa uma de duas coisas, que não consigo distinguir sem mais
@@ -821,3 +823,36 @@ campos/`action_types` contra uma resposta real da API (conferindo contra
 o Meta Ads Manager — `docs/DEPLOY_CHECKLIST.md` §10), rodar a primeira
 sincronização de verdade e então configurar o Cron Job no EasyPanel
 (`docs/DEPLOY_CHECKLIST.md` §11-12).
+
+## Avaliação de reaproveitamento — cal.com / when / freecal (Fase 5 prep, 2026-12-04)
+
+Avaliação pedida antes de iniciar Fase 5, sem clonar projetos inteiros:
+
+- **cal.com** (`calcom/cal.com`): licença **AGPLv3** no core desde
+  mudança de MIT para AGPLv3 (blog oficial), com a pasta `/ee`
+  (Enterprise Edition) sob licença comercial própria — não pode ser
+  usada para hospedar uma instância própria sem licença paga. Stack
+  própria é Next.js + Prisma + um monorepo grande (apps/packages
+  separados, múltiplas integrações). **Reaproveitamento concreto de
+  componente isolado não é viável**: a lógica de disponibilidade/booking
+  está acoplada ao resto do monorepo (auth, billing, integrações),
+  extrair só o necessário equivale a reimplementar. Confirma a decisão
+  já tomada de não reinstalar Cal.com self-hosted (também pesa o custo
+  de CPU que motivou o usuário a apagar a instância anterior).
+- **omrajguru/when**: busca não localizou este repositório (nenhum
+  resultado correspondente). Não é possível avaliar licença/arquitetura
+  sem acesso direto ao repositório — se o usuário tiver a URL exata ou
+  um fork, preciso dela para avaliar.
+- **mustafahourani/freecal**: mesma situação — busca não localizou o
+  repositório. Sem acesso direto não há como confirmar licença ou
+  possibilidade de reaproveitamento.
+
+**Conclusão**: nenhum dos três projetos oferece um componente pronto e
+licenciado para reaproveitar sem clonar um monorepo inteiro (cal.com) ou
+sem conseguir sequer localizar o código-fonte (when/freecal). Decisão:
+**Fase 5 será implementada com lógica própria** (tabelas de
+disponibilidade, geração de slots, integração Google Calendar/Meet via
+OAuth), mantendo a infraestrutura leve — sem reintroduzir um serviço
+self-hosted pesado — consistente com a reação do usuário ao custo de CPU
+do Cal.com anterior. Se o usuário tiver as URLs corretas de `when` e
+`freecal`, a avaliação pode ser refeita antes de iniciar a Fase 5.
