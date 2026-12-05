@@ -1,0 +1,163 @@
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import {
+  getReceivedRevenue,
+  getCompetenceRevenue,
+  getCompetenceExpenses,
+  getOverdueReceivables,
+  getCashBalance,
+  getDre,
+  getMrr,
+  getArr,
+  getClientProfitability,
+  summarizeRevenueByCategory,
+  type PeriodRange,
+  type DreResult,
+  type ClientProfitability,
+  type RevenueByCategory,
+} from "@/lib/finance/metrics";
+import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
+import { getDashboardOverview } from "@/lib/dashboard/queries";
+import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
+import { getAgendaRangeData } from "@/lib/scheduling/queries";
+import { listContractsNeedingAttention, type ContractAttentionItem } from "@/lib/contracts/queries";
+
+// Dashboard gerencial (Fase 8, docs/ROADMAP.md) — agrega indicadores já
+// calculados pelos módulos existentes (Financeiro, CRM, Produção, Agenda,
+// Contratos, Tráfego pago). Não cria nenhuma consulta paralela às já
+// existentes (instrução explícita do usuário): cada indicador aqui é um
+// resultado de uma função já usada por sua própria página.
+
+export interface ManagerialFinancialIndicators {
+  mrr: number;
+  arr: number;
+  competenceRevenue: number;
+  receivedRevenue: number;
+  // "Receita contratada futura" não tem definição em docs/METRICS.md —
+  // não implementado (CLAUDE.md §7, não aproximar silenciosamente).
+  // Aguardando decisão do usuário sobre a metodologia (docs/DECISIONS.md).
+  futureContractedRevenueAvailable: false;
+  competenceExpenses: number;
+  operatingResult: number;
+  overdueReceivables: number;
+  cashBalance: number;
+  clientProfitability: ClientProfitability[];
+  revenueByCategory: RevenueByCategory[];
+  dre: DreResult;
+}
+
+export interface ManagerialCommercialIndicators {
+  leadsReceived: number;
+  // "Propostas em aberto" não existe como status no schema (pipeline_stage_type
+  // só tem OPEN/WON/LOST) — usamos a métrica já definida em docs/METRICS.md
+  // §5 ("Propostas" registradas no período selecionado), não um status "aberto"
+  // inventado.
+  proposalsInPeriod: number;
+  dealsCount: number;
+  conversionRate: number | null;
+  averageTicket: number | null;
+  openOpportunitiesValue: number;
+  openOpportunitiesCount: number;
+}
+
+export interface ManagerialOperationalIndicators {
+  activeClientsCount: number;
+  overdueTasksCount: number;
+  upcomingDeliveriesCount: number;
+  upcomingRecordingsCount: number;
+  upcomingMeetingsCount: number;
+  contractsNeedingAttention: ContractAttentionItem[];
+  // "Clientes sem alinhamento recente" depende do registro de reuniões de
+  // alinhamento por cliente (Fase 8 — Central do cliente), ainda não
+  // implementado nesta entrega — CLAUDE.md §7, não aproximar com zero.
+  clientsWithoutRecentAlignmentAvailable: false;
+  activeTrafficAlertsCount: number;
+}
+
+export interface ManagerialDashboardData {
+  period: PeriodRange;
+  financial: ManagerialFinancialIndicators;
+  commercial: ManagerialCommercialIndicators;
+  operational: ManagerialOperationalIndicators;
+}
+
+export async function getManagerialDashboard(period: PeriodRange): Promise<ManagerialDashboardData> {
+  await getTenantContext();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [
+    receivedRevenue,
+    competenceRevenue,
+    competenceExpenses,
+    overdueReceivables,
+    cashBalance,
+    dre,
+    mrr,
+    arr,
+    clientProfitability,
+    crm,
+    overview,
+    productionTasks,
+    agenda,
+    contractsNeedingAttention,
+  ] = await Promise.all([
+    getReceivedRevenue(period),
+    getCompetenceRevenue(period),
+    getCompetenceExpenses(period),
+    getOverdueReceivables(today),
+    getCashBalance(today),
+    getDre(period),
+    getMrr(),
+    getArr(),
+    getClientProfitability(period),
+    getCrmDashboardData(period),
+    getDashboardOverview(),
+    listProductionTasks(),
+    getAgendaRangeData(period.from, period.to),
+    listContractsNeedingAttention(),
+  ]);
+
+  const taskIndicators = computeProductionTaskIndicators(
+    productionTasks.map((t) => ({ productionDeadline: t.productionDeadline, isFinalStage: t.isFinalStage })),
+  );
+
+  const upcomingRecordingsCount = agenda.productionOverlay.filter((item) => item.kind === "CAPTURE").length;
+  const upcomingDeliveriesCount = agenda.productionOverlay.filter((item) => item.kind === "DEADLINE").length;
+  const upcomingMeetingsCount = agenda.appointments.filter((a) => a.status !== "CANCELLED").length;
+
+  return {
+    period,
+    financial: {
+      mrr,
+      arr,
+      competenceRevenue,
+      receivedRevenue,
+      futureContractedRevenueAvailable: false,
+      competenceExpenses,
+      operatingResult: dre.operatingResult,
+      overdueReceivables,
+      cashBalance,
+      clientProfitability,
+      revenueByCategory: summarizeRevenueByCategory(dre),
+      dre,
+    },
+    commercial: {
+      leadsReceived: crm.leadsReceived,
+      proposalsInPeriod: crm.proposalsCount,
+      dealsCount: crm.dealsCount,
+      conversionRate: crm.cohortConversionRate,
+      averageTicket: crm.averageTicket,
+      openOpportunitiesValue: overview.openPipeline.totalEstimatedValue,
+      openOpportunitiesCount: overview.openPipeline.count,
+    },
+    operational: {
+      activeClientsCount: overview.activeClientsCount,
+      overdueTasksCount: taskIndicators.overdue,
+      upcomingDeliveriesCount,
+      upcomingRecordingsCount,
+      upcomingMeetingsCount,
+      contractsNeedingAttention,
+      clientsWithoutRecentAlignmentAvailable: false,
+      activeTrafficAlertsCount: overview.activeTrafficAlertsCount,
+    },
+  };
+}

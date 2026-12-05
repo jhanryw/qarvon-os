@@ -1604,5 +1604,38 @@ migrations pendentes (`20261207110000`, `20261207110100`,
 pré-requisito ("após minha confirmação das migrations corretivas").
 Nenhum teste automatizado novo foi adicionado para
 `receivable_category_splits`/rateio nesta entrega (a suíte existente
-continua passando sem alteração de contagem). Fase 8 (dashboard
-gerencial e central do cliente) ainda não iniciada.
+continua passando sem alteração de contagem).
+
+## Fase 8 — Dashboard gerencial (`/dashboard`)
+
+Página principal transformada em dashboard gerencial com filtro de
+período (hoje/7/30/60/90/personalizado) e indicadores financeiros,
+comerciais e operacionais, cada um linkando para seu módulo.
+
+- `lib/dashboard-gerencial/queries.ts` (`getManagerialDashboard`) só
+  agrega resultados de funções já existentes — `getDre`, `getMrr`,
+  `getArr`, `getClientProfitability`, `summarizeRevenueByCategory`
+  (Financeiro), `getCrmDashboardData` (Comercial), `getDashboardOverview`
+  (clientes ativos, oportunidades abertas, alertas de tráfego),
+  `listProductionTasks` + `computeProductionTaskIndicators` (tarefas
+  atrasadas), `getAgendaRangeData` (reuniões/gravações/entregas
+  próximas) e `listContractsNeedingAttention` (contratos a vencer) — sem
+  nenhuma consulta nova/paralela, por instrução explícita do usuário.
+- `lib/dashboard-gerencial/actions.ts` + `managerial-dashboard.tsx`
+  (client component) seguem o mesmo padrão de `finance-dashboard.tsx`.
+- **Indicadores explicitamente não implementados, com aviso na UI (nunca
+  como zero)**: "Receita contratada futura" (sem metodologia definida —
+  ver `docs/DECISIONS.md` #44) e "Clientes sem alinhamento recente"
+  (depende do registro de reuniões de alinhamento por cliente, que é a
+  próxima entrega — Central do cliente).
+- "Propostas em aberto" do briefing foi implementado como "Propostas no
+  período" (métrica já definida em `docs/METRICS.md` §5 — contagem no
+  período, não um status "aberto" que não existe no schema de leads/
+  pipeline) — decisão de nomenclatura, não de dado novo.
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅.
+
+**Pendências**: Central do cliente (Fase 8) ainda não iniciada —
+quando implementada, "Clientes sem alinhamento recente" deve ser
+adicionado ao dashboard gerencial sem duplicar a consulta de
+alinhamentos.

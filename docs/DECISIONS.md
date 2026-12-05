@@ -588,7 +588,14 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    `generateReceivablesFromActiveContracts`), e são imutáveis depois —
    sem policy de update/delete em `receivable_category_splits` — então
    mudar a categoria padrão de um serviço ou o rateio de um contrato
-   nunca altera retroativamente a DRE já gerada (CLAUDE.md §6). Contrato
+   nunca altera retroativamente a DRE já gerada (CLAUDE.md §6).
+   **Pendente**: "Receita contratada futura" (indicador pedido no
+   dashboard gerencial, Fase 8) não tem metodologia definida em
+   `docs/METRICS.md` — não implementado para não aproximar
+   silenciosamente (CLAUDE.md §7); aguardando o usuário definir se é
+   MRR projetado pelos meses restantes de cada contrato ACTIVE, soma de
+   `contracts.total_value` de contratos ONE_TIME ainda não faturados, ou
+   outra definição. Contrato
    sem rateio salvo, ou com rateio que não cobre o valor total da conta,
    gera um split pendente (`category_id = null`) em vez de assumir uma
    categoria — `getDre()` (`lib/finance/metrics.ts`) soma esses valores
