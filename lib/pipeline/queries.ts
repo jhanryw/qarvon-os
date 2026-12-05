@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
-import { AppError } from "@/lib/errors";
+import { AppError, logSupabaseError } from "@/lib/errors";
 import type { Tables } from "@/types/database";
 
 export type Pipeline = Tables<"pipelines">;
@@ -22,6 +22,7 @@ async function resolveNames(
     .eq("organization_id", organizationId)
     .in("id", ids);
   if (error) {
+    logSupabaseError(`pipeline.resolveNames:${table}`, error);
     throw new AppError("DATABASE_ERROR", `Falha ao consultar ${table}.`, error);
   }
   return new Map(data.map((row) => [row.id, row.name]));
@@ -44,6 +45,7 @@ export async function getDefaultPipeline(): Promise<Pipeline> {
     .maybeSingle();
 
   if (error) {
+    logSupabaseError("pipeline.getDefaultPipeline", error);
     throw new AppError("DATABASE_ERROR", "Falha ao consultar pipeline.", error);
   }
   if (!data) {
@@ -85,6 +87,7 @@ export async function listPipelineStages(
     .order("position", { ascending: true });
 
   if (error) {
+    logSupabaseError("pipeline.listPipelineStages:pipeline_stages", error);
     throw new AppError("DATABASE_ERROR", "Falha ao consultar estágios.", error);
   }
 
@@ -94,6 +97,7 @@ export async function listPipelineStages(
     .eq("organization_id", organizationId)
     .eq("pipeline_id", pipelineId);
   if (leadsError) {
+    logSupabaseError("pipeline.listPipelineStages:leads", leadsError);
     throw new AppError("DATABASE_ERROR", "Falha ao contar leads por estágio.", leadsError);
   }
 
@@ -125,6 +129,7 @@ export async function countLeadsInStage(stageId: string): Promise<number> {
     .eq("stage_id", stageId);
 
   if (error) {
+    logSupabaseError("pipeline.countLeadsInStage", error);
     throw new AppError(
       "DATABASE_ERROR",
       "Falha ao contar leads do estágio.",
@@ -152,6 +157,7 @@ export async function listLostReasons(
 
   const { data, error } = await query;
   if (error) {
+    logSupabaseError("pipeline.listLostReasons", error);
     throw new AppError(
       "DATABASE_ERROR",
       "Falha ao consultar motivos de perda.",
@@ -223,6 +229,7 @@ export async function getPipelineBoard(): Promise<PipelineBoard> {
     .eq("active", true)
     .order("position", { ascending: true });
   if (stagesError) {
+    logSupabaseError("pipeline.getPipelineBoard:pipeline_stages", stagesError);
     throw new AppError("DATABASE_ERROR", "Falha ao consultar estágios.", stagesError);
   }
 
@@ -239,6 +246,7 @@ export async function getPipelineBoard(): Promise<PipelineBoard> {
     .eq("pipeline_id", pipeline.id)
     .order("created_at", { ascending: false });
   if (leadsError) {
+    logSupabaseError("pipeline.getPipelineBoard:leads", leadsError);
     throw new AppError(
       "DATABASE_ERROR",
       "Falha ao consultar leads do pipeline.",
@@ -273,6 +281,7 @@ export async function getPipelineBoard(): Promise<PipelineBoard> {
     resolveNames(supabase, organizationId, "lead_sources", sourceIds),
   ]);
   if (dealsResult.error) {
+    logSupabaseError("pipeline.getPipelineBoard:deals", dealsResult.error);
     throw new AppError("DATABASE_ERROR", "Falha ao consultar negócios fechados.", dealsResult.error);
   }
 

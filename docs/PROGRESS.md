@@ -394,21 +394,170 @@ nenhum item executado nesta sessão (sem infraestrutura real disponível).
   existe e foi revisado, mas sozinho não aciona nada periodicamente
   (`docs/DEPLOY_CHECKLIST.md` §11).
 
+## Revisão visual e auditoria funcional (Supabase self-hosted real, 2026-12-04)
+
+Supabase self-hosted (EasyPanel) já está no ar, as 60 migrations
+existentes foram confirmadas aplicadas (checadas por leitura via
+PostgREST — `clients`, `client_services`, `meta_marketing_alerts` etc.
+respondem 200; nenhuma reaplicada). `.env.local` configurado pelo
+usuário. Sessão autenticada real usada para validar cada módulo abaixo
+(nenhuma fixture/mock/página de QA).
+
+Identidade visual trocada (Linear → Qarvon: grafite `#171717` + verde
+`#1FC2A9`/`#107C65`, Tailwind, tipografia Apple-system, ícones
+`lucide-react` reais na sidebar). Modo escuro removido temporariamente
+(`docs/DECISIONS.md` #13) — só modo claro nesta etapa. Componentes
+compartilhados (`components/ui/*`, subnavs do CRM/Configurações)
+migrados dos tokens antigos/hardcoded para os novos.
+
+Classificação por módulo:
+
+- **Visão geral (dashboard)** — Funcional com banco real (nova
+  implementação, `lib/dashboard/queries.ts` + `app/(app)/dashboard/page.tsx`):
+  clientes ativos, clientes por serviço contratado, contas de anúncio
+  conectadas, verba planejada (períodos ativos, agrupada por moeda),
+  pipeline comercial aberto, alertas de tráfego ativos, atalhos.
+  Investimento de mídia realizado e verba restante **não** estão aqui —
+  exigem juntar `budget_period_accounts` + `ad_metrics_daily`, ainda não
+  construído (mesma pendência já registrada para `/trafego-pago`) —
+  informado explicitamente na própria página, não aproximado.
+- **Clientes** — Funcional com banco real: listagem, busca, filtro por
+  status, cadastro, edição, detalhe, cadastro de serviço contratado
+  (testado ao vivo: criação de serviço "Gestão de tráfego pago"
+  persistiu e refletiu no dashboard). Vínculo de conta de anúncio:
+  dependente de integração externa (Meta) — não testável sem conta Meta
+  configurada.
+- **Tráfego pago** — Implementada, mas sem nenhuma conta Meta conectada
+  ainda nesta organização: estados vazios corretos ("Nenhuma conta de
+  anúncio sincronizada", "Nenhum período de verba ativo"). Nenhuma
+  chamada real à Marketing API foi (nem poderia ser) validada —
+  dependente de integração externa (`docs/META_SETUP.md`).
+- **Comercial (CRM/Pipeline)** — Funcional com banco real: Kanban exibe
+  todas as etapas cadastradas (scroll horizontal), contagem e soma "em
+  aberto" por etapa corretas, zero leads cadastrados ainda.
+- **Configurações → Pipeline** — Funcional com banco real: criação de
+  etapa testada ao vivo (6 novas etapas), reordenar/desativar/excluir
+  presentes na UI.
+- **Configurações → Integrações Meta (Conversions e Marketing API)** —
+  Dependente de integração externa, não exercitada nesta sessão (sem
+  credenciais Meta).
+- **Financeiro** — Placeholder (fase futura, fora de escopo desta
+  sessão por instrução explícita).
+
+Achado separado (não corrigido, só registrado): `SUPABASE_SERVICE_ROLE_KEY`
+em `.env.local` retorna 401 no REST (a `ANON_KEY` funciona). Não bloqueia
+nenhum fluxo validado acima (todos usam sessão do usuário), mas pode
+afetar rotinas server-side que dependam dela. Revisar a chave no
+EasyPanel/Kong.
+
+Pendente (não feito nesta etapa, escopo explicitamente ampliaria demais):
+reescrever cores hardcoded (`neutral-*`) nas páginas de CRM/Leads,
+Configurações→Meta e Financeiro para os tokens novos — hoje legíveis em
+modo claro, só inconsistentes com a nova paleta.
+
+typecheck/lint/testes (444 passando)/build: todos verdes após as
+mudanças acima.
+
+## Fase 3 — Módulo de Produção
+
+Avaliação de reaproveitamento (antes de implementar): `dnd-kit` já é
+dependência do projeto e já resolve drag-and-drop no Kanban do CRM —
+reaproveitado integralmente para o Kanban e para o calendário editorial
+(dia = droppable, card = draggable), sem nova dependência. FullCalendar,
+Kibo UI e Plane foram avaliados e descartados: nenhum está instalado,
+todos trariam seu próprio sistema visual a reconciliar com os tokens
+Qarvon, e o calendário necessário (grid mensal com um valor por dia,
+arrastar para outro dia) é simples o suficiente para não justificar a
+dependência nova (CLAUDE.md §13/§17). Decisão registrada em
+`docs/DECISIONS.md`.
+
+Entregue nesta etapa (banco + aplicação, todos os 11 itens solicitados):
+
+1. **Edição completa de tarefas existentes** — `TaskEditForm`
+   (`app/(app)/producao/[clientId]/task-edit-form.tsx`), aberto a partir
+   do drawer (`TaskDrawer`). Todos os campos exceto `stage_id` (que só
+   muda pela RPC `move_production_task_to_stage`, para preservar o
+   histórico).
+2. **Exclusão/arquivamento** — soft delete via coluna `archived_at`
+   (migration `20261205110100`). Nunca `DELETE` — tarefas arquivadas
+   saem do Kanban/calendário/consolidado mas continuam consultáveis;
+   botão "Arquivar"/"Restaurar" no drawer.
+3. **CRUD de etapas do Kanban** — `/configuracoes/producao`, RPCs
+   `create_production_stage`/`update_production_stage`/
+   `reorder_production_stages`/`delete_production_stage`
+   (migration `20261205110000`, mesmo padrão de
+   `pipeline_stage_management_functions.sql`). Reordenação por
+   drag-and-drop (`dnd-kit/sortable`); exclusão de etapa com tarefas
+   exige escolher etapa de destino (migra tarefas + grava histórico,
+   nunca apaga); sempre resta ao menos uma etapa ativa.
+4. **Visão consolidada entre clientes** — `/producao/todas`, lendo
+   `listProductionTasks()` (mesma fonte `production_tasks`, sem
+   estrutura paralela ao Kanban).
+5. **"Minhas tarefas"** — `/producao/minhas-tarefas`, mesma listagem
+   filtrada por `responsible_profile_id = profile autenticado`.
+6. **Filtros** — cliente, responsável, prioridade, etapa e prazo
+   (`?cliente=&responsavel=&prioridade=&etapa=&prazo=`), aplicados no
+   servidor (`listProductionTasks`), não no cliente.
+7-8. **Calendário editorial + mover entre datas** — `/producao/calendario`,
+   grid mensal por `publish_date` dos mesmos `production_tasks`;
+   arrastar um card para outro dia chama `moveProductionTaskDateAction`
+   (atualização direta de campo, não é mudança de etapa).
+9. **Agenda de gravações** — `/producao/gravacoes`, lista agrupada por
+   dia a partir de `capture_date` dos mesmos `production_tasks` — campo
+   deliberadamente separado do calendário editorial (publicação) para
+   não confundir "quando grava" com "quando publica" (decisão
+   registrada em `docs/DECISIONS.md`).
+10. **Recorrência** — já existia no nível da RPC (`move_production_task_to_stage`
+    autogera a próxima ocorrência ao mover para a última etapa ativa);
+    pendente de validação ao vivo nesta etapa (ver bloqueio abaixo).
+11. **Indicadores** — pendentes/atrasadas/concluídas
+    (`computeProductionTaskIndicators`, testado com Vitest em
+    `lib/production/indicators.test.ts`): concluída = etapa de maior
+    posição do board; atrasada = prazo de produção já vencido e não
+    está na etapa final; pendente = o restante.
+
+**Migrations novas desta etapa, ainda não executadas pelo usuário —
+ordem de execução:**
+1. `supabase/migrations/20261205110000_create_production_stage_management_functions.sql`
+2. `supabase/migrations/20261205110100_add_production_tasks_archived_at.sql`
+
+(Vêm depois das já aplicadas `20261205090000` a `20261205090500`,
+incluindo a corretiva `20261205090250`.)
+
+**Bloqueio para validação ao vivo:** com as migrations acima ainda não
+aplicadas, `production_tasks.archived_at` não existe no banco real —
+confirmado ao vivo (`GET /producao/[clientId]` retornou erro Postgres
+`42703: column production_tasks.archived_at does not exist`). Isso
+afeta arquivamento, CRUD de etapas e, por tabela ter sido alterada,
+qualquer leitura de `production_tasks` feita por este código (Kanban,
+consolidado, Minhas tarefas, calendário, agenda, indicadores) até as
+migrations serem aplicadas. typecheck/lint/testes (455 passando)/build
+estão verdes — a validação ao vivo completa (criar card com
+recorrência, arrastar no calendário, excluir etapa com reatribuição)
+fica para depois que o usuário confirmar a execução das duas migrations
+acima.
+
 ## Próxima tarefa recomendada
 
-Seguir `docs/DEPLOY_CHECKLIST.md` do início: provisionar a nova
-instância Supabase, aplicar as 59 migrations em ordem, rodar os testes
-pgTAP (`supabase/tests/database/*.sql`) e a validação manual de RLS
-contra ela, regenerar `types/database.ts` com `supabase gen types`
-(conferir contra o regen manual desta sessão), fazer o bootstrap da
-organização e dos três usuários, e então validar visualmente, com
-sessão autenticada de verdade, as telas do módulo de tráfego pago em
-light/dark mode. Em paralelo ou depois: seguir `docs/META_SETUP.md` para
-criar o app Meta for Developers real, validar o mapeamento de
+Supabase self-hosted já em produção e validado (seção acima) — os itens
+de provisionamento abaixo, escritos antes disso, estão superados.
+Fase 3 (módulo de Produção) implementada nesta etapa — ver seção acima.
+Próximo passo: usuário executa as duas migrations novas e confirma;
+então validar ao vivo arquivamento, CRUD de etapas, calendário e
+recorrência contra o Supabase real. Meta Marketing pode ser validado em
+paralelo assim que houver app Meta for Developers real
+(`docs/META_SETUP.md`), com bloqueios documentados aqui, não
+silenciosos.
+
+Histórico (pré-produção, mantido por referência): seguir
+`docs/DEPLOY_CHECKLIST.md` do início: provisionar a nova instância
+Supabase, aplicar as 59 migrations em ordem, rodar os testes pgTAP
+(`supabase/tests/database/*.sql`) e a validação manual de RLS contra
+ela, regenerar `types/database.ts` com `supabase gen types` (conferir
+contra o regen manual desta sessão), fazer o bootstrap da organização e
+dos três usuários. Em paralelo ou depois: seguir `docs/META_SETUP.md`
+para criar o app Meta for Developers real, validar o mapeamento de
 campos/`action_types` contra uma resposta real da API (conferindo contra
 o Meta Ads Manager — `docs/DEPLOY_CHECKLIST.md` §10), rodar a primeira
 sincronização de verdade e então configurar o Cron Job no EasyPanel
-(`docs/DEPLOY_CHECKLIST.md` §11-12). Fases 3+ (Produção, CRM evolution,
-Agenda, Contratos, Financeiro) só têm requisitos registrados em
-`docs/specs/04-08` — aguardando solicitação explícita antes de
-implementar.
+(`docs/DEPLOY_CHECKLIST.md` §11-12).

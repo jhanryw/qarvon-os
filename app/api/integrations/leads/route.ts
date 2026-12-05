@@ -34,6 +34,14 @@ type IntegrationSupabaseClient = CredentialLookupClient & CreateLeadFromIntegrat
 // escopo de uso aqui é uma convenção de código, não algo que o Postgres
 // force sozinho.
 export async function POST(request: Request) {
+  // DIAGNÓSTICO TEMPORÁRIO — investigação de env em runtime (remover depois
+  // de confirmado estável). Só boolean, nunca o valor/tamanho/prefixo.
+  console.log({
+    integrationPepperConfigured:
+      typeof process.env.INTEGRATION_TOKEN_PEPPER === "string" &&
+      process.env.INTEGRATION_TOKEN_PEPPER.length > 0,
+  });
+
   const pepper = process.env.INTEGRATION_TOKEN_PEPPER;
   if (!pepper) {
     console.error(

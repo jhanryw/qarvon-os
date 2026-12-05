@@ -3,9 +3,20 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard,
+  Users,
+  MegaphoneIcon,
+  Clapperboard,
+  Handshake,
+  Wallet,
+  Settings,
+  PanelLeftClose,
+  PanelLeftOpen,
+  LogOut,
+} from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { cn } from "@/lib/utils/cn";
 
 // Estrutura de navegação completa: docs/DESIGN_SYSTEM.md §8 /
@@ -14,6 +25,7 @@ import { cn } from "@/lib/utils/cn";
 interface NavItem {
   href: string;
   label: string;
+  icon: typeof LayoutDashboard;
 }
 
 interface NavGroup {
@@ -24,25 +36,26 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "Área pessoal",
-    items: [{ href: "/dashboard", label: "Visão geral" }],
+    items: [{ href: "/dashboard", label: "Visão geral", icon: LayoutDashboard }],
   },
   {
     label: "Operação",
     items: [
-      { href: "/clientes", label: "Clientes" },
-      { href: "/trafego-pago", label: "Tráfego pago" },
+      { href: "/clientes", label: "Clientes", icon: Users },
+      { href: "/trafego-pago", label: "Tráfego pago", icon: MegaphoneIcon },
+      { href: "/producao", label: "Produção", icon: Clapperboard },
     ],
   },
   {
     label: "Gestão",
     items: [
-      { href: "/crm/pipeline", label: "Comercial" },
-      { href: "/financeiro", label: "Financeiro" },
+      { href: "/crm/pipeline", label: "Comercial", icon: Handshake },
+      { href: "/financeiro", label: "Financeiro", icon: Wallet },
     ],
   },
   {
     label: "Sistema",
-    items: [{ href: "/configuracoes", label: "Configurações" }],
+    items: [{ href: "/configuracoes", label: "Configurações", icon: Settings }],
   },
 ];
 
@@ -66,19 +79,15 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-screen shrink-0 flex-col border-r border-border bg-surface transition-[width]",
+        "flex h-screen shrink-0 flex-col bg-graphite text-white transition-[width]",
         collapsed ? "w-14" : "w-60",
       )}
     >
-      <div className="flex items-center justify-between border-b border-border px-3 py-4">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-4">
         {!collapsed && (
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-foreground">
-              Qarvon OS
-            </p>
-            <p className="truncate text-xs text-foreground-muted">
-              {organizationName}
-            </p>
+            <p className="truncate text-sm font-semibold text-white">Qarvon OS</p>
+            <p className="truncate text-xs text-white/50">{organizationName}</p>
           </div>
         )}
         <button
@@ -86,20 +95,13 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
           title={collapsed ? "Expandir menu" : "Recolher menu"}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-foreground-secondary hover:bg-surface-hover"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
         >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            aria-hidden="true"
-          >
-            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-            <path d={collapsed ? "M6.5 2.5v11" : "M10.5 2.5v11"} />
-          </svg>
+          {collapsed ? (
+            <PanelLeftOpen size={16} aria-hidden="true" />
+          ) : (
+            <PanelLeftClose size={16} aria-hidden="true" />
+          )}
         </button>
       </div>
 
@@ -107,7 +109,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
             {!collapsed && (
-              <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-foreground-muted">
+              <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-white/40">
                 {group.label}
               </p>
             )}
@@ -115,6 +117,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
               {group.items.map((item) => {
                 const active =
                   pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const Icon = item.icon;
                 return (
                   <Link
                     key={item.href}
@@ -122,20 +125,13 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
                     title={collapsed ? item.label : undefined}
                     className={cn(
                       "flex items-center rounded-md px-2 py-1.5 text-sm font-medium transition-colors",
-                      collapsed ? "justify-center" : "gap-2",
+                      collapsed ? "justify-center" : "gap-2.5",
                       active
-                        ? "bg-accent-subtle text-accent"
-                        : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
+                        ? "bg-accent/15 text-accent"
+                        : "text-white/70 hover:bg-white/10 hover:text-white",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded text-xs font-semibold",
-                        active ? "bg-accent text-accent-foreground" : "bg-surface-hover",
-                      )}
-                    >
-                      {item.label.charAt(0)}
-                    </span>
+                    <Icon size={16} className="shrink-0" aria-hidden="true" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </Link>
                 );
@@ -145,27 +141,21 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
         ))}
       </nav>
 
-      <div className="border-t border-border px-3 py-3">
-        <div
-          className={cn(
-            "flex items-center",
-            collapsed ? "flex-col gap-2" : "justify-between gap-2",
-          )}
-        >
-          {!collapsed && (
-            <p className="min-w-0 truncate text-xs text-foreground-muted">
-              {userName}
-            </p>
-          )}
-          <ThemeToggle />
-        </div>
-        <form action={signOut} className={collapsed ? "mt-2" : "mt-2"}>
+      <div className="border-t border-white/10 px-3 py-3">
+        {!collapsed && (
+          <p className="mb-2 min-w-0 truncate text-xs text-white/50">{userName}</p>
+        )}
+        <form action={signOut}>
           <Button
             type="submit"
             variant="secondary"
-            className={cn("w-full", collapsed && "px-0 text-xs")}
+            className={cn(
+              "w-full justify-center gap-2 bg-white/10 text-white hover:bg-white/15",
+              collapsed && "px-0",
+            )}
           >
-            {collapsed ? "Sair" : "Sair"}
+            <LogOut size={14} aria-hidden="true" />
+            {!collapsed && "Sair"}
           </Button>
         </form>
       </div>

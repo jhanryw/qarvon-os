@@ -18,6 +18,7 @@ export type AppErrorCode =
   | "META_API_ERROR"
   | "BUDGET_PERIOD_OVERLAP"
   | "BUDGET_PERIOD_MIXED_CURRENCY"
+  | "STAGE_INACTIVE"
   | "DATABASE_ERROR";
 
 // Erro de aplicação com código estável para a UI decidir como reagir.
@@ -59,6 +60,8 @@ const QARVON_ERROR_CODE_MAP: Record<string, AppErrorCode> = {
   QARVON_BUDGET_PERIOD_OVERLAP: "BUDGET_PERIOD_OVERLAP",
   QARVON_BUDGET_PERIOD_NOT_FOUND: "NOT_FOUND",
   QARVON_BUDGET_PERIOD_MIXED_CURRENCY: "BUDGET_PERIOD_MIXED_CURRENCY",
+  QARVON_PRODUCTION_TASK_NOT_FOUND: "NOT_FOUND",
+  QARVON_STAGE_INACTIVE: "STAGE_INACTIVE",
 };
 
 export function mapQarvonError(
@@ -72,3 +75,28 @@ export function mapQarvonError(
   return new AppError("DATABASE_ERROR", fallbackMessage, error);
 }
 
+interface SupabaseErrorLike {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+  hint?: string | null;
+}
+
+// Loga o erro real do Postgres/PostgREST (code/message/details/hint) ANTES
+// de qualquer AppError escondê-lo atrás de uma mensagem amigável para a UI
+// — chamar sempre no ponto exato onde um `{ data, error }` do Supabase
+// vira um throw, nunca só confiar no `cause` guardado no AppError (que
+// pode nunca ser lido se quem chama só olha `error.message`/`error.code`).
+// Só loga os 4 campos estruturais do erro (nunca o objeto inteiro sem
+// filtrar) — PostgrestError nunca carrega token/secret, mas isso evita
+// vazar acidentalmente algo que uma versão futura do client venha a
+// incluir em outro campo do objeto.
+export function logSupabaseError(operation: string, error: unknown): void {
+  const err = (error ?? {}) as SupabaseErrorLike;
+  console.error(`[supabase:${operation}]`, {
+    code: err.code ?? null,
+    message: err.message ?? String(error),
+    details: err.details ?? null,
+    hint: err.hint ?? null,
+  });
+}

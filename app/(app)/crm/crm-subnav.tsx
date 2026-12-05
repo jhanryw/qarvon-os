@@ -14,7 +14,7 @@ interface CrmSubnavProps {
 // novo) — a lista não foi movida nem removida, só ganhou uma aba irmã.
 export function CrmSubnav({ active }: CrmSubnavProps) {
   return (
-    <div className="mb-6 flex gap-4 border-b border-neutral-200">
+    <div className="mb-6 flex gap-4 border-b border-border">
       {TABS.map((tab) => (
         <Link
           key={tab.key}
@@ -22,8 +22,8 @@ export function CrmSubnav({ active }: CrmSubnavProps) {
           className={cn(
             "border-b-2 px-1 pb-3 text-sm font-medium",
             active === tab.key
-              ? "border-neutral-900 text-neutral-900"
-              : "border-transparent text-neutral-500 hover:text-neutral-700",
+              ? "border-accent text-foreground"
+              : "border-transparent text-foreground-muted hover:text-foreground-secondary",
           )}
         >
           {tab.label}

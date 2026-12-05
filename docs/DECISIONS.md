@@ -291,3 +291,86 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    (`profiles_select_same_organization`) já garante que qualquer usuário
    autenticado só lê profiles da própria organização, tornando a segunda
    consulta segura sem filtro adicional.
+
+12. **Abandonada a referência visual ao Linear; design system passa a usar
+   identidade própria da Qarvon (grafite `#171717` + verde `#1FC2A9`/
+   `#107C65`, Tailwind + shadcn/ui quando aplicável).** Pedido explícito
+   do usuário após revisão visual da aplicação real no Supabase
+   self-hosted — resultado anterior considerado insatisfatório. Tokens
+   atualizados em `app/globals.css` e `docs/DESIGN_SYSTEM.md`.
+13. **Modo escuro removido temporariamente (só modo claro nesta etapa),
+   em vez de corrigido página a página.** A revisão encontrou
+   componentes legados (`components/ui/*`, subnavs) com cor hardcoded
+   (`neutral-*`, `bg-white`) ignorando os tokens globais, resultando em
+   cards brancos/texto escuro sobre fundo escuro no modo escuro real.
+   Corrigir isso com qualidade em todas as páginas no mesmo passo que o
+   redesign completo ampliaria demais o escopo desta etapa
+   (`CLAUDE.md` §3/§17). `ThemeToggle` e o script de inicialização de
+   tema foram removidos; os tokens de cor escura foram descartados do
+   CSS. Reintroduzir dark mode é trabalho futuro explícito, não um bug
+   silenciosamente resolvido.
+14. **Ícones da sidebar passam a ser `lucide-react` (nova dependência),
+   substituindo a inicial do rótulo como "ícone".** Pedido explícito do
+   usuário; não há alternativa madura já presente no projeto
+   (`CLAUDE.md` §13 — biblioteca pequena e de uso amplo no ecossistema
+   shadcn/ui, não um template inteiro).
+15. **Fase 3 (produção) reaproveita `@dnd-kit` já usado no CRM** (mesmo
+   padrão de board/coluna/card otimista com rollback de
+   `lib/pipeline/board-helpers.ts`) — Kibo UI, Plane e FullCalendar foram
+   avaliados e descartados para esta entrega: não há calendário editorial
+   ainda (só Kanban+tarefas foi pedido), e um Kanban novo com `@dnd-kit`
+   reaproveitando o padrão já testado do CRM é menos código do que
+   integrar uma biblioteca externa de board (CLAUDE.md §13/§17).
+16. **Etapas de produção (`production_stages`) são globais por
+   organização, não por cliente**, apesar do spec dizer "cada cliente tem
+   seu próprio Kanban" — interpretado como "o board filtra tarefas por
+   cliente", não "cada cliente tem sua própria lista de etapas"; evita
+   duplicar a mesma configuração de fluxo para cada cliente sem pedido
+   explícito. CRUD de etapas (reordenar/renomear) não foi construído
+   nesta entrega — só o board + tarefas foi pedido; etapas seedadas via
+   migration, editáveis por SQL direto por ora.
+17. **Recorrência (`production_tasks.recurrence_type`) gera a próxima
+   ocorrência automaticamente ao mover a tarefa para a etapa de maior
+   `position` ativa** (dentro de `_move_production_task_to_stage_core`),
+   com `capture_date`/`production_deadline`/`publish_date` deslocadas pelo
+   intervalo da recorrência. O spec (`docs/specs/04-production.md §4`)
+   lista os tipos de tarefa recorrente mas não especifica o gatilho exato
+   — "mover para a última etapa" foi a leitura mais direta de "fluxo...
+   Agendado → Publicado" como conclusão. A nova tarefa aponta
+   `recurrence_source_task_id` sempre para a raiz da série (nunca a
+   ocorrência anterior), permitindo listar a série inteira com um filtro.
+18. **Edição completa da tarefa (todos os campos) e CRUD de etapas do
+   Kanban de produção ficam para uma entrega futura** — esta sessão
+   entregou criação, board com drag-and-drop, comentários e recorrência;
+   edição de campos depois de criada e configuração de etapas não foram
+   pedidas explicitamente agora (CLAUDE.md §3, uma feature por vez).
+   **Superado**: o usuário pediu explicitamente os dois itens na etapa
+   seguinte — ver #19-21.
+19. **CRUD de etapas de produção reaproveita o padrão de
+   `pipeline_stage_management_functions.sql`** (RPCs
+   `create/update/reorder/delete_production_stage`, SECURITY DEFINER,
+   mesma validação de "nunca ficar sem nenhuma etapa ativa"), simplificado
+   por não existir aqui o conceito de `stage_type`/etapas estruturais
+   (Lead Novo/Ganho/Perdido) — qualquer etapa de produção pode ser
+   renomeada, desativada, reordenada ou excluída. Exclusão com tarefas
+   associadas exige etapa de destino (migra + grava histórico, nunca
+   apaga tarefa), mesmo racional de `delete_pipeline_stage`.
+20. **"Exclusão" de tarefa de produção é soft delete (`archived_at`)**,
+   nunca `DELETE` — `production_task_comments` e
+   `production_task_stage_history` referenciam a tarefa por FK composta,
+   então um `DELETE` real quebraria a auditoria de histórico (CLAUDE.md
+   §6, mesmo padrão de clients/leads, que também nunca são apagados de
+   verdade).
+21. **Calendário editorial e agenda de gravações são duas telas sobre a
+   mesma `production_tasks`, usando campos de data diferentes** —
+   `/producao/calendario` lê/escreve `publish_date` (quando o conteúdo
+   vai ao ar) e `/producao/gravacoes` lê `capture_date` (quando grava),
+   evitando que a mesma grade precise mostrar duas datas conflitantes
+   por card. `@dnd-kit` (já dependência, já usado no Kanban) resolve o
+   "arrastar para outro dia" do calendário com `useDraggable`/
+   `useDroppable` simples — FullCalendar, Kibo UI e Plane foram
+   reavaliados para esta entrega e descartados pelo mesmo motivo de #15:
+   nenhum está instalado, todos trariam um sistema visual próprio a
+   reconciliar com os tokens Qarvon, e uma grade mensal com um valor por
+   dia é simples o bastante para não justificar a dependência nova
+   (CLAUDE.md §13/§17).

@@ -7,6 +7,13 @@
       "runtimeArgs": ["run", "dev"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "lp-qarvon-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/jhanry/Downloads/lp-qarvon", "run", "dev", "--", "-p", "3100"],
+      "port": 3100,
+      "autoPort": true
     }
   ]
 }

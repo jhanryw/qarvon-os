@@ -1,7 +1,8 @@
+import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { CrmSubnav } from "@/app/(app)/crm/crm-subnav";
 import { getPipelineBoard, listLostReasons } from "@/lib/pipeline/queries";
-import { AppError } from "@/lib/errors";
+import { AppError, logSupabaseError } from "@/lib/errors";
 import { PipelineBoardClient } from "@/app/(app)/crm/pipeline/pipeline-board";
 import type { PipelineBoard } from "@/lib/pipeline/queries";
 
@@ -17,10 +18,25 @@ export default async function PipelinePage() {
     board = await getPipelineBoard();
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
-    loadErrorMessage =
-      error.code === "NO_DEFAULT_PIPELINE"
-        ? "Nenhum pipeline configurado para esta organização ainda."
-        : "Não foi possível carregar o pipeline agora. Tente novamente em instantes.";
+
+    // Sessão inválida/sem acesso não é "erro de infraestrutura" — achado
+    // ao diagnosticar o erro real em produção: antes desta correção, os
+    // dois casos caíam no mesmo catch-all genérico abaixo, escondendo uma
+    // sessão expirada atrás de uma mensagem que parecia falha de banco.
+    if (error.code === "UNAUTHENTICATED") redirect("/login");
+    if (error.code === "NO_ACCESS") redirect("/sem-acesso");
+
+    if (error.code === "NO_DEFAULT_PIPELINE") {
+      loadErrorMessage = "Nenhum pipeline configurado para esta organização ainda.";
+    } else {
+      // Exceção real nunca escondida: o Postgrest/Postgres error
+      // (code/message/details/hint) já foi logado no ponto exato da falha
+      // (lib/pipeline/queries.ts, via logSupabaseError) — aqui logamos de
+      // novo o nível do AppError (code + cause) para amarrar os dois no
+      // mesmo lugar dos logs do servidor.
+      logSupabaseError("pipeline.page:getPipelineBoard", error.cause ?? { message: error.message });
+      loadErrorMessage = "Não foi possível carregar o pipeline agora. Tente novamente em instantes.";
+    }
   }
 
   const lostReasons = board ? await listLostReasons() : [];

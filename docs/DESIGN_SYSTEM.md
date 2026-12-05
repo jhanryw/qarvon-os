@@ -1,13 +1,14 @@
 # Qarvon OS — Design System
 
-Referência visual: [Linear](https://linear.app) — organização visual,
-densidade, minimalismo. Não copiamos marca, logotipo ou código
-proprietário, só os princípios (`CLAUDE.md` raiz, instruções da sessão).
-Decisão de não adotar shadcn/ui nesta fase: `docs/DECISIONS.md`.
+Referência visual: interface administrativa tradicional/moderna (Tailwind
+CSS + shadcn/ui quando apropriado), identidade visual própria da Qarvon —
+não mais referência ao Linear (decisão revista em `docs/DECISIONS.md`).
 
 Implementação: tokens como CSS custom properties em `app/globals.css`,
 consumidos via `@theme` do Tailwind v4 (CSS-first — sem `tailwind.config`
-separado). Dark mode via atributo `data-theme="dark"` na raiz.
+separado). **Modo escuro removido temporariamente** (só modo claro nesta
+etapa) — decisão registrada em `docs/DECISIONS.md`, a reintroduzir quando
+houver capacidade de garantir qualidade em todas as páginas.
 
 ## 1. Princípios
 
@@ -26,43 +27,46 @@ sem função, bordas muito arredondadas, animação sem propósito funcional.
 
 ## 2. Cor
 
-### Neutros (escala 50→950, usada para texto, fundo, borda)
+### Neutros / identidade (único tema — claro)
 
-| Token | Light | Dark |
+| Token | Valor | Uso |
 |---|---|---|
-| `--color-bg` | `#ffffff` | `#0a0a0b` |
-| `--color-bg-subtle` | `#fafafa` | `#121214` |
-| `--color-surface` | `#ffffff` | `#18181b` |
-| `--color-surface-hover` | `#f4f4f5` | `#1f1f23` |
-| `--color-border` | `#e4e4e7` | `#27272a` |
-| `--color-border-subtle` | `#f0f0f1` | `#1f1f23` |
-| `--color-text` | `#18181b` | `#fafafa` |
-| `--color-text-secondary` | `#52525b` | `#a1a1aa` |
-| `--color-text-muted` | `#a1a1aa` | `#71717a` |
+| `--color-background` | `#f9fafb` | fundo da aplicação |
+| `--color-background-subtle` | `#f3f4f6` | fundo de área de conteúdo |
+| `--color-surface` | `#ffffff` | cards, inputs, painéis |
+| `--color-surface-hover` | `#f4f4f5` | hover em item de lista/menu |
+| `--color-border` | `#e5e7eb` | borda padrão |
+| `--color-border-subtle` | `#eef0f2` | borda discreta |
+| `--color-foreground` | `#171717` | texto principal (grafite) |
+| `--color-foreground-secondary` | `#52525b` | texto secundário |
+| `--color-foreground-muted` | `#8b8b92` | metadado, placeholder |
+| `--color-graphite` | `#171717` | fundo da sidebar |
 
-### Accent (azul — ações, links, estado ativo/selecionado)
+### Accent (verde — identidade Qarvon)
 
-| Token | Light | Dark |
+| Token | Valor | Uso |
 |---|---|---|
-| `--color-accent` | `#3b5fe3` | `#5b7cf0` |
-| `--color-accent-hover` | `#2f4bc4` | `#7792f3` |
-| `--color-accent-subtle` | `#eef1fd` | `#1b2340` |
+| `--color-accent` | `#1fc2a9` | destaques, gráficos, indicadores, estado ativo |
+| `--color-accent-hover` | `#189e88` | hover de elementos em `accent` |
+| `--color-accent-subtle` | `#e6f9f6` | fundo suave (badge, seleção) |
+| `--color-accent-strong` | `#107c65` | botões principais (contraste) |
+| `--color-accent-strong-hover` | `#0c6151` | hover do botão principal |
 
 ### Semântico (estado — usar com moderação, nunca decorativo)
 
-| Token | Light | Dark |
-|---|---|---|
-| `--color-success` | `#15803d` | `#4ade80` |
-| `--color-success-subtle` | `#f0fdf4` | `#14271b` |
-| `--color-warning` | `#b45309` | `#fbbf24` |
-| `--color-warning-subtle` | `#fffbeb` | `#2a2110` |
-| `--color-danger` | `#b91c1c` | `#f87171` |
-| `--color-danger-subtle` | `#fef2f2` | `#2a1515` |
+| Token | Valor |
+|---|---|
+| `--color-success` | `#15803d` |
+| `--color-success-subtle` | `#f0fdf4` |
+| `--color-warning` | `#b45309` |
+| `--color-warning-subtle` | `#fffbeb` |
+| `--color-danger` | `#b91c1c` |
+| `--color-danger-subtle` | `#fef2f2` |
 
 ## 3. Tipografia
 
-Fonte: `system-ui` stack atual (sem instalar fonte nova nesta fase —
-revisitar apenas se houver necessidade visual concreta).
+Fonte: stack de sistema Apple-first, sem fonte externa —
+`-apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif`.
 
 | Token | Tamanho | Uso |
 |---|---|---|

@@ -1,6 +1,12 @@
 # Spec 04 — Produção (Fase 3)
 
-Status: requisitos registrados. Não implementado nesta sessão.
+Status: implementado (2026-12-04) — Kanban por cliente, tarefas,
+comentários, recorrência simples, edição completa de tarefa,
+arquivamento, CRUD de etapas, visão consolidada, "Minhas tarefas",
+filtros, calendário editorial, agenda de gravações e indicadores. Duas
+migrations novas (CRUD de etapas + `archived_at`) ainda não foram
+executadas pelo usuário — validação ao vivo desses itens pendente (ver
+docs/PROGRESS.md).
 
 Cada cliente de social media tem seu próprio Kanban. Fluxo inicial
 sugerido: Planejamento → Roteirização → Aguardando captação → Produção e

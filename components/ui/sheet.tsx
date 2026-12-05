@@ -38,15 +38,15 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex h-full w-full max-w-md flex-col bg-white shadow-xl sm:max-w-lg"
+        className="relative flex h-full w-full max-w-md flex-col bg-surface shadow-xl sm:max-w-lg"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3 sm:px-6">
-          <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
+        <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6">
+          <h2 className="text-base font-semibold text-foreground">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="rounded-md p-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-500"
+            className="rounded-md p-1 text-foreground-muted hover:bg-surface-hover hover:text-foreground focus:outline-none focus:ring-1 focus:ring-accent"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"

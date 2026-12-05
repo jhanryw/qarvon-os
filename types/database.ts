@@ -1413,6 +1413,198 @@ export type Database = {
           },
         ]
       }
+      production_stages: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          position: number
+          active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          name: string
+          position: number
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          name?: string
+          position?: number
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "production_stages_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      production_tasks: {
+        Row: {
+          id: string
+          organization_id: string
+          client_id: string
+          stage_id: string
+          responsible_profile_id: string | null
+          title: string
+          description: string | null
+          script: string | null
+          content_type: string | null
+          priority: Database["public"]["Enums"]["production_task_priority"]
+          production_deadline: string | null
+          capture_date: string | null
+          publish_date: string | null
+          drive_links: string[]
+          recurrence_type: Database["public"]["Enums"]["production_task_recurrence"]
+          recurrence_source_task_id: string | null
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          client_id: string
+          stage_id: string
+          responsible_profile_id?: string | null
+          title: string
+          description?: string | null
+          script?: string | null
+          content_type?: string | null
+          priority?: Database["public"]["Enums"]["production_task_priority"]
+          production_deadline?: string | null
+          capture_date?: string | null
+          publish_date?: string | null
+          drive_links?: string[]
+          recurrence_type?: Database["public"]["Enums"]["production_task_recurrence"]
+          recurrence_source_task_id?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          client_id?: string
+          stage_id?: string
+          responsible_profile_id?: string | null
+          title?: string
+          description?: string | null
+          script?: string | null
+          content_type?: string | null
+          priority?: Database["public"]["Enums"]["production_task_priority"]
+          production_deadline?: string | null
+          capture_date?: string | null
+          publish_date?: string | null
+          drive_links?: string[]
+          recurrence_type?: Database["public"]["Enums"]["production_task_recurrence"]
+          recurrence_source_task_id?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "production_tasks_client_same_organization"
+            columns: ["client_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "production_tasks_stage_same_organization"
+            columns: ["stage_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "production_stages"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      production_task_comments: {
+        Row: {
+          id: string
+          organization_id: string
+          task_id: string
+          author_profile_id: string
+          body: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          task_id: string
+          author_profile_id: string
+          body: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          task_id?: string
+          author_profile_id?: string
+          body?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "production_task_comments_task_same_organization"
+            columns: ["task_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "production_tasks"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      production_task_stage_history: {
+        Row: {
+          id: string
+          organization_id: string
+          task_id: string
+          from_stage_id: string | null
+          to_stage_id: string
+          changed_by: string | null
+          changed_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          task_id: string
+          from_stage_id?: string | null
+          to_stage_id: string
+          changed_by?: string | null
+          changed_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          task_id?: string
+          from_stage_id?: string | null
+          to_stage_id?: string
+          changed_by?: string | null
+          changed_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "production_task_stage_history_task_same_organization"
+            columns: ["task_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "production_tasks"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1422,6 +1614,26 @@ export type Database = {
       move_lead_to_stage: {
         Args: { p_lead_id: string; p_target_stage_id: string }
         Returns: Database["public"]["Tables"]["leads"]["Row"]
+      }
+      move_production_task_to_stage: {
+        Args: { p_task_id: string; p_target_stage_id: string }
+        Returns: Database["public"]["Tables"]["production_tasks"]["Row"]
+      }
+      create_production_stage: {
+        Args: { p_name: string }
+        Returns: Database["public"]["Tables"]["production_stages"]["Row"]
+      }
+      update_production_stage: {
+        Args: { p_stage_id: string; p_name: string | null; p_active: boolean | null }
+        Returns: Database["public"]["Tables"]["production_stages"]["Row"]
+      }
+      reorder_production_stages: {
+        Args: { p_stage_ids: string[] }
+        Returns: undefined
+      }
+      delete_production_stage: {
+        Args: { p_stage_id: string; p_reassign_to_stage_id: string | null }
+        Returns: undefined
       }
       create_lead_with_pipeline: {
         Args: { p_lead: Json }
@@ -1553,6 +1765,8 @@ export type Database = {
       conversion_event_status: "PENDING" | "SENT" | "FAILED"
       client_status: "ACTIVE" | "PAUSED" | "CHURNED"
       client_service_billing_type: "ONE_TIME" | "RECURRING"
+      production_task_priority: "LOW" | "MEDIUM" | "HIGH"
+      production_task_recurrence: "NONE" | "WEEKLY" | "BIWEEKLY" | "MONTHLY"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1687,6 +1901,8 @@ export const Constants = {
       conversion_event_status: ["PENDING", "SENT", "FAILED"],
       client_status: ["ACTIVE", "PAUSED", "CHURNED"],
       client_service_billing_type: ["ONE_TIME", "RECURRING"],
+      production_task_priority: ["LOW", "MEDIUM", "HIGH"],
+      production_task_recurrence: ["NONE", "WEEKLY", "BIWEEKLY", "MONTHLY"],
     },
   },
 } as const
