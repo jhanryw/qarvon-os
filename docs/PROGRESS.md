@@ -985,3 +985,55 @@ Nenhuma migration destrutiva — todas criam tabelas/funções novas, nenhum
 Typecheck, lint, testes (461 passando, incluindo
 `lib/scheduling/availability.test.ts` e `lib/scheduling/timezone.test.ts`
 novos) e build de produção — todos verdes.
+
+## Confirmação de migrations aplicadas (2026-12-05)
+
+Usuário confirmou que todas as 9 migrations da Fase 5
+(`20261206120000` a `20261206120800`), incluindo a versão corrigida de
+`20261206120400_create_appointments.sql` (commit `68dc591`, erro 42830
+resolvido), foram aplicadas com sucesso no Supabase self-hosted (fluxo
+manual: SQL gerado neste repositório, executado pelo usuário direto no
+Supabase). Nenhuma migration pendente de execução nesta fase.
+
+## Validação ao vivo da Fase 5 — Agenda interna (2026-12-05)
+
+**Bug encontrado e corrigido**: `/agenda` quebrava com 500
+(`listClients({ pageSize: 200 })` violava o máximo de 100 de
+`lib/clients/schemas.ts` — mesma classe do bug já corrigido antes em
+`/producao/todas`/`/producao/minhas-tarefas`). Corrigido em
+`app/(app)/agenda/page.tsx`. Busca pontual confirmou que nenhuma outra
+chamada de `listClients`/`listLeads` no repositório excede o limite (100)
+dos respectivos schemas.
+
+**Gap de UI corrigido**: não existia nenhum ponto de entrada para abrir,
+editar ou cancelar um compromisso já criado (`cancelAppointmentAction`
+existia em `lib/scheduling/actions.ts`, mas nada na tela chamava).
+Implementado reaproveitando o padrão de drawer do módulo de Produção
+(`task-drawer.tsx`/`task-edit-form.tsx`):
+
+- `app/(app)/agenda/agenda-day-list.tsx` (novo, client component):
+  extrai a lista de itens do dia (antes renderizada direto em
+  `page.tsx`, server component) para permitir clique — só itens
+  `MEETING` (compromissos reais) são clicáveis; `CAPTURE`/`DEADLINE`
+  (overlay de `production_tasks`, só leitura) continuam não-clicáveis.
+- `app/(app)/agenda/appointment-drawer.tsx` (novo): visualização
+  (título, descrição, cliente, responsável, participantes, data/
+  horário, status, local/link do Meet, origem), edição (reaproveita
+  `updateAppointmentAction`, já existente — conflito de horário
+  continua validado no banco via `APPOINTMENT_CONFLICT`) e cancelamento
+  com confirmação textual explícita antes de chamar
+  `cancelAppointmentAction` — nunca exclui o registro (`status =
+  CANCELLED`, histórico/motivo preservados e exibidos).
+- Decisão: sem drag-and-drop no calendário mensal para mover compromisso
+  (a agenda já é lista por dia, não grade — mesma decisão de
+  simplicidade de `docs/DECISIONS.md` sobre o calendário de produção);
+  mover data/horário é feito pelo formulário de edição do drawer, que já
+  respeita conflito de disponibilidade no mesmo caminho da criação.
+
+**Validado ao vivo** (dados de teste identificáveis, "TESTE QA..."):
+criação de compromisso (persiste após reload), abertura do drawer,
+edição de horário (persiste), cancelamento com motivo (preserva
+histórico, exibido ao reabrir, item aparece riscado na lista — nunca
+excluído).
+
+typecheck/lint/testes (461 passando) — verdes.

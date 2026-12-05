@@ -9,6 +9,8 @@ import { listClients } from "@/lib/clients/queries";
 import { AppError } from "@/lib/errors";
 import { AgendaFilters } from "@/app/(app)/agenda/agenda-filters";
 import { NewAppointmentButton } from "@/app/(app)/agenda/appointment-form";
+import { AgendaDayList, type DayItem } from "@/app/(app)/agenda/agenda-day-list";
+import type { Appointment } from "@/lib/scheduling/types";
 
 const TIMEZONE = "America/Sao_Paulo";
 
@@ -43,7 +45,7 @@ export default async function AgendaPage({
   let agenda: Awaited<ReturnType<typeof getAgendaRangeData>> | null = null;
   const [profiles, clientsResult] = await Promise.all([
     listOrganizationProfiles({ includeInactive: true }),
-    listClients({ pageSize: 200 }),
+    listClients({ pageSize: 100 }),
   ]);
 
   try {
@@ -55,17 +57,8 @@ export default async function AgendaPage({
 
   const profileNameById = new Map(profiles.map((p) => [p.id, p.name]));
   const clientNameById = new Map(clientsResult.clients.map((c) => [c.id, c.trade_name]));
-
-  interface DayItem {
-    kind: "MEETING" | "CAPTURE" | "DEADLINE";
-    id: string;
-    date: string;
-    title: string;
-    timeLabel: string | null;
-    ownerName: string | null;
-    clientName: string | null;
-    cancelled: boolean;
-  }
+  const appointmentsById: Record<string, Appointment> = {};
+  const attendeesByAppointmentPlain: Record<string, string[]> = {};
 
   const byDay = new Map<string, DayItem[]>();
 
@@ -88,10 +81,12 @@ export default async function AgendaPage({
 
       const local = utcToZonedParts(new Date(appointment.starts_at), TIMEZONE);
       const dateKey = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+      appointmentsById[appointment.id] = appointment;
+      attendeesByAppointmentPlain[appointment.id] = agenda.attendeesByAppointment.get(appointment.id) ?? [];
       pushItem(dateKey, {
         kind: "MEETING",
         id: appointment.id,
-        date: dateKey,
+        appointmentId: appointment.id,
         title: appointment.title,
         timeLabel: `${String(local.hour).padStart(2, "0")}:${String(local.minute).padStart(2, "0")}`,
         ownerName: appointment.owner_profile_id ? profileNameById.get(appointment.owner_profile_id) ?? null : null,
@@ -108,7 +103,7 @@ export default async function AgendaPage({
       pushItem(item.date, {
         kind: item.kind,
         id: `${item.kind}-${item.id}`,
-        date: item.date,
+        appointmentId: null,
         title: item.title,
         timeLabel: null,
         ownerName: item.responsible_profile_id ? profileNameById.get(item.responsible_profile_id) ?? null : null,
@@ -119,6 +114,7 @@ export default async function AgendaPage({
   }
 
   const sortedDays = Array.from(byDay.keys()).sort();
+  const byDayPlain: Record<string, DayItem[]> = Object.fromEntries(byDay.entries());
 
   const prevParams = new URLSearchParams(params as Record<string, string>);
   const nextParams = new URLSearchParams(params as Record<string, string>);
@@ -156,48 +152,16 @@ export default async function AgendaPage({
         </Card>
       )}
 
-      <div className="mt-4 space-y-4">
-        {sortedDays.length === 0 && !errorMessage && (
-          <Card>
-            <p className="text-sm text-neutral-400">Nenhum compromisso neste período.</p>
-          </Card>
-        )}
-        {sortedDays.map((day) => (
-          <Card key={day}>
-            <h2 className="mb-3 text-sm font-semibold text-neutral-900">{formatDayLabel(day)}</h2>
-            <ul className="space-y-2">
-              {(byDay.get(day) ?? [])
-                .sort((a, b) => (a.timeLabel ?? "").localeCompare(b.timeLabel ?? ""))
-                .map((item) => (
-                  <li
-                    key={item.id}
-                    className={`flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${
-                      item.cancelled
-                        ? "border-neutral-200 bg-neutral-50 text-neutral-400 line-through"
-                        : item.kind === "MEETING"
-                          ? "border-blue-200 bg-blue-50"
-                          : item.kind === "CAPTURE"
-                            ? "border-purple-200 bg-purple-50"
-                            : "border-amber-200 bg-amber-50"
-                    }`}
-                  >
-                    <span className="w-12 shrink-0 font-medium text-neutral-700">{item.timeLabel ?? "—"}</span>
-                    <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
-                        item.kind === "MEETING" ? "bg-blue-200 text-blue-800" : item.kind === "CAPTURE" ? "bg-purple-200 text-purple-800" : "bg-amber-200 text-amber-800"
-                      }`}
-                    >
-                      {item.kind === "MEETING" ? "Reunião" : item.kind === "CAPTURE" ? "Gravação" : "Entrega"}
-                    </span>
-                    <span className="flex-1 truncate text-neutral-800">{item.title}</span>
-                    {item.clientName && <span className="shrink-0 text-xs text-neutral-500">{item.clientName}</span>}
-                    {item.ownerName && <span className="shrink-0 text-xs text-neutral-400">{item.ownerName}</span>}
-                  </li>
-                ))}
-            </ul>
-          </Card>
-        ))}
-      </div>
+      {!errorMessage && (
+        <AgendaDayList
+          sortedDays={sortedDays}
+          byDay={byDayPlain}
+          appointmentsById={appointmentsById}
+          attendeesByAppointment={attendeesByAppointmentPlain}
+          profiles={profiles}
+          clients={clientsResult.clients}
+        />
+      )}
     </div>
   );
 }
@@ -206,12 +170,4 @@ function shiftDate(date: Date, days: number): string {
   const shifted = new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
   const local = utcToZonedParts(shifted, TIMEZONE);
   return `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
-}
-
-function formatDayLabel(dateKey: string): string {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const weekday = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][
-    new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-  ];
-  return `${weekday}, ${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
 }
