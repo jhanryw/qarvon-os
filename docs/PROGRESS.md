@@ -711,12 +711,51 @@ fechamento de lead, ambos corrigidos na migration (ainda não aplicada)
    seja, fechar qualquer lead com serviço selecionado falha até a nova
    migration ser executada.
 
-**A validação ao vivo do fechamento de lead (seletor de cliente parecido,
-idempotência de correção) ficou bloqueada por este bug** — só pode ser
-concluída depois que o usuário rodar `20261206100000`. Um lead de teste
-("QA Teste Lead Um" / "QA Teste Empresa") ficou parado na etapa "Lead
-Novo" do pipeline real para reteste; pode ser apagado ou reaproveitado
-depois de rodar a migration.
+4. **Segundo bug encontrado ao rodar `20261206100000`** (2026-12-04):
+   `column reference "lead_id" is ambiguous` (Postgres 42702) — a função
+   `returns table (lead_id uuid, ...)` cria uma variável de saída que
+   colidia com `deals.lead_id` nas duas comparações sem qualificar a
+   tabela. Corrigido em nova migration `20261206110000_fix_close_lead_won_ambiguous_lead_id.sql`
+   (a `100000` já estava aplicada, não podia ser editada).
+
+Revisão completa da função contra o schema real (`deals`, `clients`,
+`client_services`, `conversion_events`, `leads`) depois dos dois bugs
+acima não encontrou mais problemas de tipo/ambiguidade.
+
+## Validação ao vivo do fechamento — confirmada (2026-12-04)
+
+Com `20261206100000` e `20261206110000` aplicadas, retestado contra
+dados reais do pipeline:
+
+- Lead "QA Teste Lead Um" (WhatsApp ...0001, empresa "QA Teste Empresa")
+  fechado com MRR 2500 + serviço "Gestão de tráfego pago" → criou
+  cliente novo "QA Teste Empresa" e o `client_service` com
+  `billing_type = RECURRING`, valor R$ 2.500,00 — confirmado em
+  `/clientes/[id]`.
+- Lead "QA Teste Lead Dois" (WhatsApp ...0002, **mesmo nome de
+  empresa**) fechado em seguida: o modal mostrou a sugestão
+  "Encontramos cliente(s) com nome parecido" com a opção "Usar cliente
+  existente: QA Teste Empresa" — **sem marcar nada, a opção padrão é
+  "Não — criar cliente novo"**, e ao confirmar assim, criou um
+  **segundo** cliente "QA Teste Empresa" distinto (WhatsApp diferente),
+  nunca unificando automaticamente dois clientes com nomes iguais. Isto
+  é exatamente a garantia de segurança pedida pelo usuário.
+- **Não verificado ao vivo** (só por revisão de código): escolher
+  explicitamente "Usar cliente existente" no seletor, e reenviar
+  `close_lead_won` para o mesmo lead corrigindo MRR/TCV (idempotência de
+  correção / não-duplicação de `client_services`) — não há hoje um
+  ponto de entrada na UI para reabrir o fechamento de um lead já WON
+  (o dropdown "Mover para..." de uma coluna Ganho não lista a própria
+  etapa). O gate `v_deal_already_existed` foi revisado por código e
+  está correto, mas o caminho de correção real não foi exercitado.
+- QARVON_CLIENT_MATCH_AMBIGUOUS (mais de um cliente com o mesmo
+  WhatsApp) também não foi exercitado ao vivo — exigiria popular dois
+  clientes reais com o mesmo WhatsApp antes do teste, não foi criado
+  propositalmente para não poluir dados reais.
+
+Três leads de teste ("QA Teste Lead Um/Dois", clientes "QA Teste
+Empresa" x2) ficaram nos dados reais, claramente identificáveis — podem
+ser arquivados/excluídos quando quiser.
 
 ## Próxima tarefa recomendada
 
