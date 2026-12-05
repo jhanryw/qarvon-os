@@ -20,6 +20,7 @@ import { getDashboardOverview } from "@/lib/dashboard/queries";
 import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
 import { getAgendaRangeData } from "@/lib/scheduling/queries";
 import { listContractsNeedingAttention, type ContractAttentionItem } from "@/lib/contracts/queries";
+import { listClientsOverdueForFollowUp, type OverdueFollowUpClient } from "@/lib/clients/alignments";
 
 // Dashboard gerencial (Fase 8, docs/ROADMAP.md) — agrega indicadores já
 // calculados pelos módulos existentes (Financeiro, CRM, Produção, Agenda,
@@ -66,10 +67,7 @@ export interface ManagerialOperationalIndicators {
   upcomingRecordingsCount: number;
   upcomingMeetingsCount: number;
   contractsNeedingAttention: ContractAttentionItem[];
-  // "Clientes sem alinhamento recente" depende do registro de reuniões de
-  // alinhamento por cliente (Fase 8 — Central do cliente), ainda não
-  // implementado nesta entrega — CLAUDE.md §7, não aproximar com zero.
-  clientsWithoutRecentAlignmentAvailable: false;
+  clientsOverdueForFollowUp: OverdueFollowUpClient[];
   activeTrafficAlertsCount: number;
 }
 
@@ -99,6 +97,7 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     productionTasks,
     agenda,
     contractsNeedingAttention,
+    clientsOverdueForFollowUp,
   ] = await Promise.all([
     getReceivedRevenue(period),
     getCompetenceRevenue(period),
@@ -114,6 +113,7 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     listProductionTasks(),
     getAgendaRangeData(period.from, period.to),
     listContractsNeedingAttention(),
+    listClientsOverdueForFollowUp(),
   ]);
 
   const taskIndicators = computeProductionTaskIndicators(
@@ -156,7 +156,7 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
       upcomingRecordingsCount,
       upcomingMeetingsCount,
       contractsNeedingAttention,
-      clientsWithoutRecentAlignmentAvailable: false,
+      clientsOverdueForFollowUp,
       activeTrafficAlertsCount: overview.activeTrafficAlertsCount,
     },
   };

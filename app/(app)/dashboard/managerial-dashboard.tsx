@@ -204,13 +204,27 @@ export function ManagerialDashboard() {
                 href="/trafego-pago"
                 tone={data.operational.activeTrafficAlertsCount > 0 ? "warn" : "default"}
               />
+              <Kpi
+                label="Clientes sem alinhamento recente"
+                value={formatNumber(data.operational.clientsOverdueForFollowUp.length)}
+                href="/clientes"
+                tone={data.operational.clientsOverdueForFollowUp.length > 0 ? "warn" : "default"}
+              />
             </div>
-            <Card className="mt-3">
-              <p className="text-xs text-foreground-muted">
-                &quot;Clientes sem alinhamento recente&quot; depende do registro de reuniões de alinhamento por cliente,
-                ainda não implementado — não exibido como zero.
-              </p>
-            </Card>
+            {data.operational.clientsOverdueForFollowUp.length > 0 && (
+              <Card className="mt-3">
+                <h3 className="mb-2 text-xs font-semibold text-foreground">Clientes com acompanhamento atrasado</h3>
+                <ul className="space-y-1 text-sm">
+                  {data.operational.clientsOverdueForFollowUp.map((c) => (
+                    <li key={c.clientId}>
+                      <Link href={`/clientes/${c.clientId}`} className="text-foreground-secondary hover:text-accent">
+                        {c.clientName}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
           </section>
         </div>
       )}

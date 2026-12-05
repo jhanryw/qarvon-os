@@ -1673,11 +1673,18 @@ contratado.
 
 typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅.
 
-**Pendências**: "Clientes sem alinhamento recente" (dashboard
-gerencial) ainda não foi conectado ao novo `computeFollowUpStatus` —
-próxima pequena entrega, sem nova consulta (já existe
-`listClients`/`listClientAlignmentMeetings`, só falta agregar por
-organização). Nenhum teste automatizado novo adicionado para o módulo
-de alinhamento nesta entrega. A ordem das abas e quais aparecem
-condicionalmente pode precisar de ajuste depois de uso real — não é
-uma decisão de arquitetura, só UX.
+Nenhum teste automatizado novo adicionado para o módulo de alinhamento
+nesta entrega. A ordem das abas e quais aparecem condicionalmente pode
+precisar de ajuste depois de uso real — não é uma decisão de
+arquitetura, só UX.
+
+## Fase 8 — "Clientes sem alinhamento recente" no dashboard gerencial
+
+`listClientsOverdueForFollowUp` (`lib/clients/alignments.ts`) consulta
+clientes ativos com frequência configurada e a última
+`client_alignment_meetings` de cada um (reaproveitando a mesma tabela
+da Central do cliente, sem consulta paralela), e aplica
+`computeFollowUpStatus`. Conectado ao dashboard gerencial
+(`lib/dashboard-gerencial/queries.ts`/`managerial-dashboard.tsx`): KPI
+com contagem + lista dos clientes atrasados, cada um linkando para sua
+página. typecheck/lint/test(467)/build ok.

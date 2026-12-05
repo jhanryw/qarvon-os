@@ -201,3 +201,79 @@ export function computeFollowUpStatus(frequencyDays: number | null, lastMeetingA
     dueAt: due.toISOString(),
   };
 }
+
+export interface OverdueFollowUpClient {
+  clientId: string;
+  clientName: string;
+  lastMeetingAt: string | null;
+}
+
+interface FollowUpQueryClient {
+  from(table: "clients"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          not(column: string, operator: string, value: null): Promise<{
+            data: unknown[] | null;
+            error: { message: string } | null;
+          }>;
+        };
+      };
+    };
+  };
+  from(table: "client_alignment_meetings"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        order(column: string, opts: { ascending: boolean }): Promise<{
+          data: unknown[] | null;
+          error: { message: string } | null;
+        }>;
+      };
+    };
+  };
+}
+
+// Clientes ativos com frequência de acompanhamento configurada cuja
+// última reunião de alinhamento (ou ausência de qualquer reunião) já
+// está atrasada — usado pelo dashboard gerencial (Fase 8), sem consulta
+// paralela: reaproveita client_alignment_meetings já usado na Central do
+// cliente.
+export async function listClientsOverdueForFollowUp(): Promise<OverdueFollowUpClient[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as FollowUpQueryClient;
+
+  const { data: clientsData, error: clientsError } = await supabase
+    .from("clients")
+    .select("id, trade_name, follow_up_frequency_days")
+    .eq("organization_id", organizationId)
+    .eq("status", "ACTIVE")
+    .not("follow_up_frequency_days", "is", null);
+  if (clientsError) throw new AppError("DATABASE_ERROR", "Falha ao consultar clientes.", clientsError);
+
+  const clients = (clientsData ?? []) as unknown as Array<{
+    id: string;
+    trade_name: string;
+    follow_up_frequency_days: number;
+  }>;
+  if (clients.length === 0) return [];
+
+  const { data: meetingsData, error: meetingsError } = await supabase
+    .from("client_alignment_meetings")
+    .select("client_id, occurred_at")
+    .eq("organization_id", organizationId)
+    .order("occurred_at", { ascending: false });
+  if (meetingsError) throw new AppError("DATABASE_ERROR", "Falha ao consultar reuniões de alinhamento.", meetingsError);
+
+  const lastMeetingByClient = new Map<string, string>();
+  for (const row of (meetingsData ?? []) as unknown as Array<{ client_id: string; occurred_at: string }>) {
+    if (!lastMeetingByClient.has(row.client_id)) lastMeetingByClient.set(row.client_id, row.occurred_at);
+  }
+
+  return clients
+    .map((client) => {
+      const lastMeetingAt = lastMeetingByClient.get(client.id) ?? null;
+      const status = computeFollowUpStatus(client.follow_up_frequency_days, lastMeetingAt);
+      return status.isOverdue ? { clientId: client.id, clientName: client.trade_name, lastMeetingAt } : null;
+    })
+    .filter((row): row is OverdueFollowUpClient => row !== null);
+}
