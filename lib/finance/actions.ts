@@ -43,6 +43,7 @@ import {
   getCashBalance,
   getDre,
   getMrr,
+  getArr,
   getClientProfitability,
   type PeriodRange,
   type DreResult,
@@ -274,6 +275,7 @@ export interface FinanceDashboardResult extends FinanceActionResult {
     cashBalance: number;
     dre: DreResult;
     mrr: number;
+    arr: number;
     clientProfitability: ClientProfitability[];
   };
 }
@@ -292,6 +294,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       cashBalance,
       dre,
       mrr,
+      arr,
       clientProfitability,
     ] = await Promise.all([
       getReceivedRevenue(period),
@@ -304,6 +307,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       getCashBalance(today),
       getDre(period),
       getMrr(),
+      getArr(),
       getClientProfitability(period),
     ]);
     return {
@@ -319,6 +323,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
         cashBalance,
         dre,
         mrr,
+        arr,
         clientProfitability,
       },
     };

@@ -535,4 +535,38 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    `payables` com `client_id` preenchido; custos de estrutura (sem
    cliente) ficam de fora do cálculo por cliente, visíveis separadamente
    na DRE agregada. Ratear sem um critério definido seria estimar com
-   dado incompleto (`docs/specs/08-finance.md`, CLAUDE.md §7).
+   dado incompleto (`docs/specs/08-finance.md`, CLAUDE.md §7). Renomeado
+   para "margem de contribuição" (não "rentabilidade"/"resultado") por
+   instrução explícita do usuário na validação ao vivo de 2026-12-05,
+   para nunca ser confundido com lucro líquido.
+42. **Índice único parcial não funciona com `.upsert({ onConflict })`
+   do PostgREST** — descoberto na validação ao vivo de 2026-12-05:
+   `receivables_contract_competence_key` e
+   `payables_recurring_template_competence_key` eram índices parciais
+   (`where contract_id is not null` / `where recurring_expense_template_id
+   is not null`), e o Postgres rejeita `ON CONFLICT (colunas)` quando o
+   índice-alvo tem predicado parcial que o upsert não reproduz (erro
+   42P10). Corrigido trocando por índices únicos "cheios" nas mesmas
+   colunas — um índice único comum já trata cada `NULL` como distinto,
+   então o mesmo efeito de deduplicação (nunca duplicar a mesma
+   competência do mesmo contrato/despesa recorrente) é preservado sem
+   quebrar o upsert. **Regra geral para este projeto**: nunca usar
+   índice único *parcial* como alvo de `.upsert({ onConflict })` — se a
+   idempotência depende de uma coluna opcional, usar índice único
+   "cheio" (aproveitando a semântica de NULL do Postgres) em vez de
+   `where coluna is not null`.
+43. **Pendente de decisão — categoria financeira da receita contratual
+   automática**: `generateReceivablesFromActiveContracts` (a mensalidade
+   gerada por "Gerar contas do mês" a partir de um contrato ACTIVE) não
+   define `financial_categories` na linha criada, diferente da despesa
+   recorrente (que herda a categoria do `recurring_expense_templates`).
+   Como a DRE exclui propositalmente lançamento sem categoria (não
+   aproxima — CLAUDE.md §7), a receita contratual real nunca aparece na
+   Receita Bruta da DRE até isso ser resolvido. Não implementado nesta
+   sessão por exigir uma decisão de arquitetura/negócio ainda não
+   definida: de onde vem essa categoria? Opções em aberto — (a) um novo
+   campo `contracts.revenue_category_id` (exige o usuário escolher a
+   categoria ao criar/editar o contrato); (b) uma categoria "padrão"
+   marcada na organização (`financial_categories.is_default`); (c)
+   inferir pelo serviço contratado. Aguardando decisão do usuário antes
+   de implementar (CLAUDE.md §1).

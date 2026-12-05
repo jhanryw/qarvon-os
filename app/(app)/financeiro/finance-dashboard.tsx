@@ -98,6 +98,7 @@ export function FinanceDashboard() {
             <KpiCard label="Receita recebida (caixa)" value={formatMoney(data.receivedRevenue)} />
             <KpiCard label="Despesa paga (caixa)" value={formatMoney(data.paidExpenses)} />
             <KpiCard label="MRR (simplificado)" value={formatMoney(data.mrr)} />
+            <KpiCard label="ARR (simplificado)" value={formatMoney(data.arr)} />
             <KpiCard label="Receita por competência" value={formatMoney(data.competenceRevenue)} />
             <KpiCard label="Despesa por competência" value={formatMoney(data.competenceExpenses)} />
             <KpiCard label="Receita prevista (a receber)" value={formatMoney(data.projectedReceivables)} />
@@ -126,7 +127,7 @@ export function FinanceDashboard() {
           </div>
 
           <div className="mt-6 rounded-md border border-neutral-200 p-4">
-            <h2 className="mb-3 text-sm font-semibold text-foreground">Rentabilidade por cliente (margem direta)</h2>
+            <h2 className="mb-3 text-sm font-semibold text-foreground">Margem de contribuição por cliente</h2>
             {data.clientProfitability.length === 0 ? (
               <p className="text-xs text-foreground-muted">Sem dados no período.</p>
             ) : (
@@ -136,7 +137,7 @@ export function FinanceDashboard() {
                     <th className="pb-1">Cliente</th>
                     <th className="pb-1">Receita</th>
                     <th className="pb-1">Custos diretos</th>
-                    <th className="pb-1">Resultado</th>
+                    <th className="pb-1">Margem de contribuição</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -145,7 +146,7 @@ export function FinanceDashboard() {
                       <td className="py-1">{row.clientName}</td>
                       <td className="py-1">{formatMoney(row.revenue)}</td>
                       <td className="py-1">{formatMoney(row.directCosts)}</td>
-                      <td className="py-1 font-medium">{formatMoney(row.result)}</td>
+                      <td className="py-1 font-medium">{formatMoney(row.contributionMargin)}</td>
                     </tr>
                   ))}
                 </tbody>

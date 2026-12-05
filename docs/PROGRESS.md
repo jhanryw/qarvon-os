@@ -1440,3 +1440,103 @@ acima (e as 5 de Contratos, se ainda não aplicadas).
 emissão fiscal/nota, contabilidade oficial. Verba de mídia dos
 clientes continua fora do financeiro da agência (nenhuma tabela de
 Fase 7 referencia orçamento de anúncios como receita).
+
+## Validação ao vivo — Fases 6 e 7 (2026-12-05)
+
+Após confirmação de que as migrations anteriores estavam aplicadas,
+validação ao vivo (navegador) com dados fictícios identificáveis
+("TESTE QA"). Resultado: núcleo correto; dois bugs reais corrigidos,
+um gap de UI corrigido, duas pendências de produto resolvidas, uma
+decisão de arquitetura sinalizada (não implementada sem autorização).
+
+**Fase 6 — Contratos**: validado de ponta a ponta — criação de modelo,
+edição de cláusulas, preview com dados fictícios, aviso de placeholder
+desconhecido (testado e revertido sem salvar, cláusula jurídica não
+alterada), criação de contrato vinculado a cliente + serviço, geração
+de minuta, exportação em PDF (qualidade visual ok), ativação,
+registro de assinatura (link Drive + data), renovação (novo contrato
+DRAFT vinculado ao anterior via `renewed_from_contract_id`, original
+nunca é alterado), encerramento com motivo (histórico de status
+gravado), contratos visíveis na página do cliente.
+
+**Bug corrigido — `signed_at` com fuso horário incorreto**: a coluna
+era `timestamptz`; o front-end fazia `new Date(signed_at).toLocaleDateString()`,
+e dependendo do timezone do navegador a data exibida ficava um dia
+atrasada da informada no formulário. Corrigido: `signed_at` passa a
+`date` (como `starts_at`/`ends_at`), nova migration
+`20261205140000_fix_contract_signed_at_date_type.sql`. **Requer
+aplicar a migration** — até lá, contratos já assinados mostrarão a
+data errada.
+
+**Fase 7 — Financeiro**: cenário de teste com valores conhecidos
+(conta inicial R$ 10.000, receita R$ 2.500 — paga em duas parcelas de
+R$ 1.000 e R$ 1.500 —, custo direto R$ 800, despesa operacional
+R$ 300). Conferido manualmente contra o sistema: saldo de caixa,
+receita/despesa por caixa e por competência, DRE completo (Receita
+Bruta → Resultado Operacional) e margem de contribuição por cliente —
+todos batem exatamente com o cálculo manual. Pagamento que excederia o
+valor devido foi corretamente rejeitado; cancelamento de conta já
+parcialmente paga é bloqueado; separação caixa vs. competência
+funcionando (mesmo lançamento, dois valores diferentes conforme o
+regime).
+
+**Bug crítico corrigido — idempotência de "Gerar contas do mês"
+estava quebrada**: os índices únicos parciais
+(`receivables_contract_competence_key` / `payables_recurring_template_...`)
+usam `where contract_id is not null` — mas `.upsert(rows, { onConflict })`
+do supabase-js/PostgREST gera `ON CONFLICT (colunas)` sem essa
+cláusula, e o Postgres rejeita com `42P10` ("no unique or exclusion
+constraint matching"). Na prática, toda chamada de geração mensal
+contratual falhava silenciosamente (erro tratado, mas nenhuma conta
+era gerada) — a funcionalidade nunca funcionou. Corrigido trocando os
+índices parciais por índices únicos "cheios" nas mesmas colunas (NULL
+já é tratado como distinto pelo Postgres em índice único comum, então
+lançamentos manuais continuam sem colidir entre si); nova migration
+`20261205150000_fix_contract_payable_idempotency_indexes.sql`.
+**Requer aplicar a migration** — a idempotência (sequencial e
+concorrente) só pôde ser validada na lógica/SQL, não ao vivo, porque
+a migration ainda não estava aplicada quando o bug foi descoberto.
+
+**Correção de produto — relabeling da rentabilidade por cliente**:
+por instrução do usuário, a métrica (que considera só custos diretos)
+deixou de ser chamada "Rentabilidade por cliente" / "Resultado" e
+passou a "Margem de contribuição por cliente" / "Margem de
+contribuição", para nunca ser confundida com lucro líquido. Campo
+`ClientProfitability.result` renomeado para `contributionMargin`.
+
+**Funcionalidade adicionada — ARR**: `getArr()` = MRR simplificado ×
+12 (mesma ressalva do MRR: não é Net MRR/Churn MRR, não projeta
+churn/expansão). Exibido ao lado do MRR no dashboard financeiro.
+Churn MRR, CAC e LTV continuam **não implementados** por falta de
+dado/metodologia suficiente (instrução explícita do usuário).
+
+**Gap de UI corrigido**: os formulários de criação manual de conta a
+receber/pagar não expunham categoria financeira (nem cliente/centro de
+custo, no caso de pagar) — mutations e schema já suportavam, só
+faltava no formulário. Corrigido em `receivables-panel.tsx` e
+`payables-panel.tsx`.
+
+**Decisão sinalizada, não implementada — categoria da receita
+contratual gerada automaticamente**: `generateReceivablesFromActiveContracts`
+nunca define `category_id` na mensalidade contratual (diferente da
+despesa recorrente, que herda a categoria do template). Como
+lançamento sem categoria é propositalmente excluído da DRE
+(CLAUDE.md §7 — nunca aproximar), **a receita contratual real (o caso
+mais comum do negócio) hoje nunca aparece na Receita Bruta da DRE**.
+Não corrigido nesta sessão por exigir uma decisão de arquitetura não
+documentada (de onde vem essa categoria — um campo novo em
+`contracts`? uma categoria padrão da organização?) — ver
+`docs/DECISIONS.md`. Até a decisão, a DRE real subestima a receita
+bruta sempre que houver contratos ativos sem lançamento manual
+equivalente.
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅
+(após as correções acima).
+
+**Pendências desta validação**: aplicar as 2 novas migrations
+(`20261205140000`, `20261205150000`); após aplicadas, revalidar ao
+vivo a geração de contas do mês (idempotência sequencial e, se
+possível, concorrente) e a data de assinatura; decidir a categoria da
+receita contratual (ver acima) — Fases 8 (dashboard gerencial e hub do
+cliente) não iniciadas nesta sessão por ainda não terem sido alcançadas
+dentro do tempo desta validação.

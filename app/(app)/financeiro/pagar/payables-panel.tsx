@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { createPayableAction, registerPayablePaymentAction, cancelPayableAction } from "@/lib/finance/actions";
-import type { PayableWithPaidAmount, FinancialAccount } from "@/lib/finance/queries";
+import type { PayableWithPaidAmount, FinancialAccount, FinancialCategory, CostCenter } from "@/lib/finance/queries";
+import type { Client } from "@/lib/clients/queries";
 
 const STATUS_LABEL: Record<PayableWithPaidAmount["status"], string> = {
   PENDING: "Pendente",
@@ -25,9 +26,15 @@ function isOverdue(p: PayableWithPaidAmount): boolean {
 export function PayablesPanel({
   initialPayables,
   accounts,
+  categories,
+  costCenters,
+  clients,
 }: {
   initialPayables: PayableWithPaidAmount[];
   accounts: FinancialAccount[];
+  categories: FinancialCategory[];
+  costCenters: CostCenter[];
+  clients: Client[];
 }) {
   const [payables, setPayables] = useState(initialPayables);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +42,9 @@ export function PayablesPanel({
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const [supplierName, setSupplierName] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [costCenterId, setCostCenterId] = useState("");
   const [description, setDescription] = useState("");
   const [competenceDate, setCompetenceDate] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -50,7 +60,16 @@ export function PayablesPanel({
 
   async function handleCreate() {
     setError(null);
-    const result = await createPayableAction({ supplierName, description, competenceDate, dueDate, amount: Number(amount) });
+    const result = await createPayableAction({
+      supplierName,
+      clientId: clientId || null,
+      categoryId: categoryId || null,
+      costCenterId: costCenterId || null,
+      description,
+      competenceDate,
+      dueDate,
+      amount: Number(amount),
+    });
     if (result.status === "success") {
       window.location.reload();
     } else {
@@ -98,6 +117,24 @@ export function PayablesPanel({
           <div className="grid grid-cols-2 gap-2">
             <Input placeholder="Fornecedor" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
             <Input placeholder="Descrição" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">Sem categoria</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+            <Select value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)}>
+              <option value="">Sem centro de custo</option>
+              {costCenters.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+            <Select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+              <option value="">Sem cliente (custo indireto)</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.trade_name}</option>
+              ))}
+            </Select>
             <Input type="date" placeholder="Competência" value={competenceDate} onChange={(e) => setCompetenceDate(e.target.value)} />
             <Input type="date" placeholder="Vencimento" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             <Input inputMode="decimal" placeholder="Valor" value={amount} onChange={(e) => setAmount(e.target.value)} />

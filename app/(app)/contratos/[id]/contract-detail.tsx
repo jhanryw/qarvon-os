@@ -238,7 +238,7 @@ export function ContractDetail({
               <a href={contract.signed_file_url} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">
                 Documento assinado
               </a>{" "}
-              · {contract.signed_at ? new Date(contract.signed_at).toLocaleDateString("pt-BR") : "—"}
+              · {contract.signed_at ? new Date(`${contract.signed_at}T00:00:00`).toLocaleDateString("pt-BR") : "—"}
             </p>
           ) : (
             <p className="text-foreground-muted">Não registrada</p>

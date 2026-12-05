@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { listReceivables } from "@/lib/finance/queries";
-import { listFinancialAccounts } from "@/lib/finance/queries";
+import { listReceivables, listFinancialAccounts, listFinancialCategories } from "@/lib/finance/queries";
 import { listClients } from "@/lib/clients/queries";
 import { ReceivablesPanel } from "./receivables-panel";
 
 export default async function ReceivablesPage() {
-  const [receivables, accounts, clientsResult] = await Promise.all([
+  const [receivables, accounts, clientsResult, categories] = await Promise.all([
     listReceivables(),
     listFinancialAccounts({ activeOnly: true }),
     listClients({ pageSize: 100 }),
+    listFinancialCategories({ kind: "REVENUE" }),
   ]);
 
   return (
@@ -21,6 +21,7 @@ export default async function ReceivablesPage() {
         initialReceivables={receivables}
         accounts={accounts}
         clients={clientsResult.clients}
+        categories={categories}
       />
     </div>
   );

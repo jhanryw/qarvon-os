@@ -9,7 +9,7 @@ import {
   registerReceivablePaymentAction,
   cancelReceivableAction,
 } from "@/lib/finance/actions";
-import type { ReceivableWithClient, FinancialAccount } from "@/lib/finance/queries";
+import type { ReceivableWithClient, FinancialAccount, FinancialCategory } from "@/lib/finance/queries";
 import type { Client } from "@/lib/clients/queries";
 
 const STATUS_LABEL: Record<ReceivableWithClient["status"], string> = {
@@ -31,10 +31,12 @@ export function ReceivablesPanel({
   initialReceivables,
   accounts,
   clients,
+  categories,
 }: {
   initialReceivables: ReceivableWithClient[];
   accounts: FinancialAccount[];
   clients: Client[];
+  categories: FinancialCategory[];
 }) {
   const [receivables, setReceivables] = useState(initialReceivables);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export function ReceivablesPanel({
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const [clientId, setClientId] = useState("");
+  const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
   const [competenceDate, setCompetenceDate] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -57,7 +60,14 @@ export function ReceivablesPanel({
 
   async function handleCreate() {
     setError(null);
-    const result = await createReceivableAction({ clientId, description, competenceDate, dueDate, amount: Number(amount) });
+    const result = await createReceivableAction({
+      clientId,
+      categoryId: categoryId || null,
+      description,
+      competenceDate,
+      dueDate,
+      amount: Number(amount),
+    });
     if (result.status === "success") {
       window.location.reload();
     } else {
@@ -110,6 +120,12 @@ export function ReceivablesPanel({
               ))}
             </Select>
             <Input placeholder="Descrição" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">Sem categoria</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
             <Input type="date" placeholder="Competência" value={competenceDate} onChange={(e) => setCompetenceDate(e.target.value)} />
             <Input type="date" placeholder="Vencimento" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             <Input inputMode="decimal" placeholder="Valor" value={amount} onChange={(e) => setAmount(e.target.value)} />

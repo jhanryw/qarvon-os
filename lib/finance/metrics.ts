@@ -272,12 +272,21 @@ export async function getMrr(): Promise<number> {
   return sumAmount(data, "monthly_value");
 }
 
+// ARR = MRR × 12 — derivação direta e não ambígua do MRR simplificado
+// acima (mesmas ressalvas: contratos RECURRING ativos, sem projeção de
+// churn/expansão). Não confundir com receita contratada total do ano
+// (que incluiria contratos ONE_TIME e reajustes futuros).
+export async function getArr(): Promise<number> {
+  const mrr = await getMrr();
+  return mrr * 12;
+}
+
 export interface ClientProfitability {
   clientId: string;
   clientName: string;
   revenue: number;
   directCosts: number;
-  result: number;
+  contributionMargin: number;
 }
 
 // Rentabilidade por cliente: receita por competência do cliente menos
@@ -285,7 +294,8 @@ export interface ClientProfitability {
 // indiretos/estrutura da agência (payables sem client_id) NÃO são
 // rateados aqui — ratear sem um critério de rateio definido seria
 // estimar com dado incompleto (CLAUDE.md §7, docs/specs/08-finance.md).
-// O resultado mostra margem direta por cliente, não lucro líquido real.
+// O resultado é margem de contribuição (só custos diretos), nunca deve
+// ser apresentado como lucro líquido.
 export async function getClientProfitability(period: PeriodRange): Promise<ClientProfitability[]> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
@@ -340,10 +350,10 @@ export async function getClientProfitability(period: PeriodRange): Promise<Clien
         clientName: nameById.get(clientId) ?? "Cliente não encontrado",
         revenue,
         directCosts,
-        result: revenue - directCosts,
+        contributionMargin: revenue - directCosts,
       };
     })
-    .sort((a, b) => b.result - a.result);
+    .sort((a, b) => b.contributionMargin - a.contributionMargin);
 }
 
 function sumAmount(rows: unknown[] | null, field = "amount"): number {
