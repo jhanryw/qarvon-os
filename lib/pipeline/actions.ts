@@ -9,6 +9,7 @@ import {
   deletePipelineStage,
   closeLeadWon,
   closeLeadLost,
+  reactivateLead,
 } from "@/lib/pipeline/mutations";
 import { dispatchWonConversion } from "@/lib/integrations/meta/dispatch";
 import { getTenantContext } from "@/lib/auth/tenant-context";
@@ -39,6 +40,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Informe pelo menos o MRR ou o TCV.";
     case "NO_DEFAULT_PIPELINE":
       return "Nenhum pipeline configurado para esta organização.";
+    case "LEAD_NOT_LOST":
+      return "Este lead não está marcado como perdido.";
     case "NOT_FOUND":
       return "Registro não encontrado.";
     case "VALIDATION_ERROR":
@@ -106,6 +109,15 @@ export async function closeLeadLostAction(input: unknown): Promise<PipelineActio
     return { success: true };
   } catch (error) {
     return toResult(error, "closeLeadLostAction");
+  }
+}
+
+export async function reactivateLeadAction(input: unknown): Promise<PipelineActionResult> {
+  try {
+    await reactivateLead(input);
+    return { success: true };
+  } catch (error) {
+    return toResult(error, "reactivateLeadAction");
   }
 }
 

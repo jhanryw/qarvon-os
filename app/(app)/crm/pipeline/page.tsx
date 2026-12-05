@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { CrmSubnav } from "@/app/(app)/crm/crm-subnav";
 import { getPipelineBoard, listLostReasons } from "@/lib/pipeline/queries";
+import { listServiceTypes } from "@/lib/clients/queries";
 import { AppError, logSupabaseError } from "@/lib/errors";
 import { PipelineBoardClient } from "@/app/(app)/crm/pipeline/pipeline-board";
 import type { PipelineBoard } from "@/lib/pipeline/queries";
@@ -40,6 +41,7 @@ export default async function PipelinePage() {
   }
 
   const lostReasons = board ? await listLostReasons() : [];
+  const serviceTypes = board ? await listServiceTypes({ includeInactive: false }) : [];
 
   return (
     <div>
@@ -57,7 +59,7 @@ export default async function PipelinePage() {
           <p className="text-sm text-red-700">{loadErrorMessage}</p>
         </Card>
       ) : board ? (
-        <PipelineBoardClient board={board} lostReasons={lostReasons} />
+        <PipelineBoardClient board={board} lostReasons={lostReasons} serviceTypes={serviceTypes} />
       ) : null}
     </div>
   );

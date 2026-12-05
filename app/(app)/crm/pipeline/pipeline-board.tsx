@@ -14,13 +14,15 @@ import { PipelineColumn } from "@/app/(app)/crm/pipeline/pipeline-column";
 import { CloseWonModal } from "@/app/(app)/crm/pipeline/close-won-modal";
 import { CloseLostModal } from "@/app/(app)/crm/pipeline/close-lost-modal";
 import { EditLeadDrawer } from "@/app/(app)/crm/edit-lead-drawer";
-import { moveLeadAction } from "@/lib/pipeline/actions";
+import { moveLeadAction, reactivateLeadAction } from "@/lib/pipeline/actions";
 import { applyOptimisticMove, findCardInBoard } from "@/lib/pipeline/board-helpers";
 import type { PipelineBoard, PipelineBoardCard, LostReason } from "@/lib/pipeline/queries";
+import type { ServiceType } from "@/lib/clients/queries";
 
 interface PipelineBoardClientProps {
   board: PipelineBoard;
   lostReasons: LostReason[];
+  serviceTypes: ServiceType[];
 }
 
 interface PendingClose {
@@ -28,7 +30,7 @@ interface PendingClose {
   targetStageId: string;
 }
 
-export function PipelineBoardClient({ board: initialBoard, lostReasons }: PipelineBoardClientProps) {
+export function PipelineBoardClient({ board: initialBoard, lostReasons, serviceTypes }: PipelineBoardClientProps) {
   const router = useRouter();
   const [board, setBoard] = useState(initialBoard);
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
@@ -73,15 +75,24 @@ export function PipelineBoardClient({ board: initialBoard, lostReasons }: Pipeli
       return;
     }
 
-    // OPEN -> OPEN: move visualmente na hora (otimista) e persiste via
-    // move_lead_to_stage. Se o backend falhar, desfaz o board para o
-    // snapshot anterior — nunca deixa a UI divergente do banco.
+    // LOST -> OPEN é reativação (item 11): limpa lost_reason_id/lost_note
+    // além de mover — move_lead_to_stage genérico não faz isso, por isso
+    // reactivate_lead é uma RPC própria (ver pipeline/mutations.ts).
+    const isReactivation = found.column.stage.stage_type === "LOST";
+
+    // OPEN -> OPEN (ou LOST -> OPEN): move visualmente na hora (otimista)
+    // e persiste via move_lead_to_stage/reactivate_lead. Se o backend
+    // falhar, desfaz o board para o snapshot anterior — nunca deixa a UI
+    // divergente do banco.
     const snapshot = board;
     setBoard((prev) => applyOptimisticMove(prev, leadId, targetStageId));
 
     startTransition(async () => {
-      const result = await moveLeadAction({ leadId, targetStageId });
+      const result = isReactivation
+        ? await reactivateLeadAction({ leadId, targetStageId })
+        : await moveLeadAction({ leadId, targetStageId });
       if (result.success) {
+        if (isReactivation) showToast("Lead reativado.", "success");
         router.refresh();
       } else {
         setBoard(snapshot);
@@ -139,6 +150,7 @@ export function PipelineBoardClient({ board: initialBoard, lostReasons }: Pipeli
       <CloseWonModal
         card={pendingWon?.card ?? null}
         targetStageId={pendingWon?.targetStageId ?? null}
+        serviceTypes={serviceTypes}
         onClose={() => setPendingWon(null)}
         onConfirmed={handleWonConfirmed}
         onFailed={(message) => showToast(message, "error")}

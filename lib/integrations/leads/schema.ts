@@ -50,3 +50,21 @@ export const leadIntakeSchema = z
   .strict();
 
 export type LeadIntakeInput = z.infer<typeof leadIntakeSchema>;
+
+// Fase 4, itens 1/3: eventos de formulário que NÃO se tornam um lead
+// completo (progresso salvo, desqualificação, redirecionamento ao
+// agendamento) — captura de funil respeitando privacidade
+// (docs/specs/05-crm.md): só quem qualifica e conclui entra no CRM como
+// lead de verdade. Mesmo endpoint, discriminado por event_type — não um
+// segundo endpoint.
+export const leadFormEventSchema = z
+  .object({
+    event_type: z.enum(["progress", "disqualified", "calendar_redirect"]),
+    session_id: z.string().trim().min(1).max(200),
+    event_id: z.string().trim().min(1).max(200),
+    question_id: z.string().trim().min(1).max(200).optional().nullable(),
+    disqualification_reason: z.string().trim().min(1).max(200).optional().nullable(),
+    contactable: z.boolean().optional().default(false),
+  })
+  .strict();
+export type LeadFormEventInput = z.infer<typeof leadFormEventSchema>;

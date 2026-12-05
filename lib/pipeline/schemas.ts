@@ -41,12 +41,20 @@ export const closeLeadWonSchema = z
     mrr: z.number().finite().nonnegative().optional().nullable(),
     tcv: z.number().finite().nonnegative().optional().nullable(),
     note: z.string().trim().min(1).max(2000).optional().nullable(),
+    clientId: z.string().uuid().optional().nullable(),
+    serviceTypeIds: z.array(z.string().uuid()).optional().nullable(),
   })
   .refine((value) => value.mrr != null || value.tcv != null, {
     message: "Informe pelo menos MRR ou TCV.",
     path: ["mrr"],
   });
 export type CloseLeadWonInput = z.infer<typeof closeLeadWonSchema>;
+
+export const reactivateLeadSchema = z.object({
+  leadId: z.string().uuid(),
+  targetStageId: z.string().uuid(),
+});
+export type ReactivateLeadInput = z.infer<typeof reactivateLeadSchema>;
 
 export const closeLeadLostSchema = z.object({
   leadId: z.string().uuid(),

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { closeLeadWonAction } from "@/lib/pipeline/actions";
 import type { PipelineBoardCard } from "@/lib/pipeline/queries";
+import type { ServiceType } from "@/lib/clients/queries";
 
 export interface CloseWonValues {
   mrr: number | null;
@@ -18,6 +19,7 @@ export interface CloseWonValues {
 interface CloseWonModalProps {
   card: PipelineBoardCard | null;
   targetStageId: string | null;
+  serviceTypes: ServiceType[];
   onClose: () => void;
   onConfirmed: (values: CloseWonValues) => void;
   onFailed: (message: string) => void;
@@ -30,6 +32,7 @@ interface CloseWonModalProps {
 export function CloseWonModal({
   card,
   targetStageId,
+  serviceTypes,
   onClose,
   onConfirmed,
   onFailed,
@@ -37,6 +40,7 @@ export function CloseWonModal({
   const [mrr, setMrr] = useState("");
   const [tcv, setTcv] = useState("");
   const [note, setNote] = useState("");
+  const [selectedServiceTypeIds, setSelectedServiceTypeIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -44,7 +48,14 @@ export function CloseWonModal({
     setMrr("");
     setTcv("");
     setNote("");
+    setSelectedServiceTypeIds([]);
     setError(null);
+  }
+
+  function toggleServiceType(id: string) {
+    setSelectedServiceTypeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
   }
 
   function handleClose() {
@@ -83,6 +94,7 @@ export function CloseWonModal({
         mrr: mrrValue,
         tcv: tcvValue,
         note: note.trim() || null,
+        serviceTypeIds: selectedServiceTypeIds.length > 0 ? selectedServiceTypeIds : null,
       });
 
       if (result.success) {
@@ -132,6 +144,27 @@ export function CloseWonModal({
               onChange={(event) => setTcv(event.target.value)}
             />
           </div>
+
+          {serviceTypes.length > 0 && (
+            <div className="mb-4">
+              <Label>Serviços contratados</Label>
+              <div className="mt-1 space-y-1">
+                {serviceTypes.map((serviceType) => (
+                  <label key={serviceType.id} className="flex items-center gap-2 text-sm text-neutral-700">
+                    <input
+                      type="checkbox"
+                      checked={selectedServiceTypeIds.includes(serviceType.id)}
+                      onChange={() => toggleServiceType(serviceType.id)}
+                    />
+                    {serviceType.name}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-neutral-400">
+                Configura a área operacional do cliente conforme os serviços selecionados.
+              </p>
+            </div>
+          )}
 
           <div className="mb-4">
             <Label htmlFor="close-won-note">Observação (opcional)</Label>

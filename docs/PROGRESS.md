@@ -583,15 +583,102 @@ executada pelo usuário:**
 typecheck/lint/testes (455 passando)/build: verdes depois dos dois
 fixes acima.
 
+## Fase 4 — Comercial e CRM (evolução sobre o CRM existente)
+
+Reaproveitado integralmente o CRM já existente (pipelines/pipeline_stages,
+leads, lead_sources, lost_reasons, deals, lead_stage_history,
+lead_submissions/lead_attribution, integration_credentials,
+create_lead_from_integration, close_lead_won/close_lead_lost,
+`/crm`+`/configuracoes/pipeline`) — nenhum CRM ou tabela paralela criada.
+Repo do formulário (`github.com/jhanryw/form`) analisado seletivamente
+(`docs/N8N_WEBHOOK_SPEC.md`, `src/forms/*`, `src/lib/webhook/payload.ts`)
+para entender o contrato de eventos antes de estender o endpoint.
+
+**Migrations novas (nenhuma edita uma já aplicada, CLAUDE.md §4) — ordem
+de execução:**
+1. `20261206090000_create_lead_form_events.sql`
+2. `20261206090100_create_record_lead_form_event_function.sql`
+3. `20261206090200_create_lead_activities.sql`
+4. `20261206090300_create_proposals.sql`
+5. `20261206090400_close_lead_won_client_conversion.sql` (dropa e recria
+   `close_lead_won` com `p_client_id`/`p_service_type_ids` novos; `deals`
+   ganha coluna `client_id`)
+6. `20261206090500_create_reactivate_lead_function.sql`
+
+**Implementado:**
+- **Item 1/2/3 (formulário→CRM, origem, captura de progresso/
+  desqualificação com privacidade)**: `POST /api/integrations/leads`
+  (mesmo endpoint, não um segundo) agora aceita `event_type`
+  "progress"/"disqualified"/"calendar_redirect" e desvia para a nova RPC
+  `record_lead_form_event` (tabela `lead_form_events`, sem criar lead) —
+  só submissões qualificadas/completas (sem `event_type`, contrato atual
+  da LP) continuam criando lead via `create_lead_from_integration`,
+  inalterado. Origem (`lead_sources`) e atribuição (UTM/fbclid/gclid) já
+  existiam e continuam funcionando sem mudança.
+- **Item 4 (pipeline personalizável)**: já implementado antes desta
+  sessão (`/configuracoes/pipeline`) — nenhuma mudança necessária.
+- **Item 5 (histórico de interações/anotações)**: tabela nova
+  `lead_activities` (CALL/WHATSAPP/MEETING/NOTE/EMAIL/FOLLOW_UP/PROPOSAL),
+  imutável, RLS direta (sem RPC). Painel novo `LeadActivitiesPanel`
+  dentro do drawer de edição do lead (`app/(app)/crm/edit-lead-drawer.tsx`).
+- **Item 6 (próxima ação/follow-up)**: já implementado antes desta sessão
+  (`leads.next_action`/`next_action_at`, filtro e formulário) — nenhuma
+  mudança necessária.
+- **Item 7 (propostas/serviços/valores)**: schema novo (`proposals` +
+  `proposal_items`) criado e com RLS — **UI ainda não construída** (ver
+  pendências).
+- **Item 8/9/10 (conversão WON→cliente sem duplicar, seleção de
+  serviços, configuração da área operacional)**: `close_lead_won`
+  estendido com `p_client_id` (opcional, reaproveita cliente existente) e
+  `p_service_type_ids` (cria linhas em `client_services`, que já é o que
+  Produção/financeiro consultam). Sem `p_client_id`, dedupe automático por
+  WhatsApp ou nome comercial exato — ambíguo ou nenhum match sempre cria
+  cliente novo, nunca escolhe às cegas. Modal "Fechar negócio como Ganho"
+  (`close-won-modal.tsx`) ganhou seleção múltipla de serviços contratados.
+- **Item 11 (motivos de perda e reativação)**: motivos de perda já
+  existiam. Reativação nova: RPC `reactivate_lead` (limpa
+  `lost_reason_id`/`lost_note`, move via o mesmo core transacional de
+  `move_lead_to_stage`). Arrastar ou mover (select "Mover para...") um
+  lead de uma coluna LOST para uma coluna OPEN no Kanban agora chama
+  `reactivate_lead` em vez do move genérico — sem botão novo, reaproveita
+  a interação já existente.
+- **Item 12 (dashboard comercial)**: **não implementado nesta etapa** —
+  ver pendências.
+
+**Validação:** `npm run typecheck` / `npm run lint` / `npm run test` (455
+passando) / `npm run build` — todos verdes. Validação funcional ao vivo
+contra o Supabase real **não foi feita** nesta etapa (as 6 migrations
+acima ainda não foram executadas pelo usuário) — pendente para a próxima
+sessão, depois que as migrations rodarem.
+
+**Pendências reais (Fase 4):**
+- UI de propostas (criar/listar/editar itens de `proposals`/
+  `proposal_items`) — schema pronto, interface ainda não construída.
+- Dashboard comercial (item 12: leads recebidos, qualificados, propostas,
+  fechamentos, taxa de conversão, valores negociados) — não iniciado.
+- Preparação da integração futura com agendamento público (sem
+  implementar Google Calendar nem substituir Cal.com, por instrução
+  explícita) — não iniciado nesta etapa.
+- Confirmação de que a integração Meta CAPI permanece intacta — não
+  reexercitada nesta etapa (nenhuma mudança tocou `lib/integrations/
+  meta/*`, risco de regressão é baixo, mas não foi testada ao vivo de
+  novo).
+- Validação funcional ao vivo de todo o fluxo novo (evento de formulário
+  → `lead_form_events`, conversão WON→cliente com serviços, reativação de
+  lead LOST, histórico de interações) só é possível depois que o usuário
+  rodar as 6 migrations listadas acima.
+
 ## Próxima tarefa recomendada
 
-Fase 3 (módulo de Produção) **encerrada** nesta etapa, com uma migration
-pendente (`20261205120000`, ver acima) que o usuário ainda precisa
-rodar para reordenação de etapas funcionar. Fase 4 (Comercial/CRM)
-iniciada em seguida — ver seção própria abaixo. Meta Marketing pode ser
-validado em paralelo assim que houver app Meta for Developers real
-(`docs/META_SETUP.md`), com bloqueios documentados aqui, não
-silenciosos.
+Fase 3 (módulo de Produção) **encerrada**, com uma migration pendente
+(`20261205120000`) que o usuário ainda precisa rodar para reordenação de
+etapas funcionar. Fase 4 (Comercial/CRM) com os itens 1/2/3/5/6/8/9/10/11
+implementados e validados por typecheck/lint/test/build (ver seção
+acima) — falta rodar as 6 migrations novas, validar ao vivo, e depois
+construir UI de propostas (item 7) e dashboard comercial (item 12). Meta
+Marketing pode ser validado em paralelo assim que houver app Meta for
+Developers real (`docs/META_SETUP.md`), com bloqueios documentados aqui,
+não silenciosos.
 
 Histórico (pré-produção, mantido por referência): seguir
 `docs/DEPLOY_CHECKLIST.md` do início: provisionar a nova instância

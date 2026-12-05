@@ -1,4 +1,4 @@
-import type { LeadIntakeInput } from "@/lib/integrations/leads/schema";
+import type { LeadIntakeInput, LeadFormEventInput } from "@/lib/integrations/leads/schema";
 
 // Tipado localmente pelo mesmo motivo de auth.ts: create_lead_from_integration
 // (migration 20260906090700) ainda não existe em types/database.ts.
@@ -61,6 +61,66 @@ function buildLeadPayload(input: LeadIntakeInput): Record<string, unknown> {
     lead.invests_paid_traffic = input.invests_paid_traffic;
   }
   return lead;
+}
+
+// record_lead_form_event (migration 20261206090100) ainda não existe em
+// types/database.ts — mesmo motivo/padrão de CreateLeadFromIntegrationClient
+// acima.
+export interface RecordLeadFormEventClient {
+  rpc(
+    fn: "record_lead_form_event",
+    args: {
+      p_integration_credential_id: string;
+      p_event_id: string;
+      p_event_type: string;
+      p_external_session_id: string;
+      p_question_id: string | null;
+      p_disqualification_reason: string | null;
+      p_contactable: boolean;
+      p_raw_payload: Record<string, unknown>;
+    },
+  ): Promise<{
+    data: { id: string; event_type: string } | null;
+    error: { message: string } | null;
+  }>;
+}
+
+const EVENT_TYPE_MAP: Record<LeadFormEventInput["event_type"], string> = {
+  progress: "PROGRESS",
+  disqualified: "DISQUALIFIED",
+  calendar_redirect: "CALENDAR_REDIRECT",
+};
+
+export interface RecordLeadFormEventResult {
+  id: string;
+  eventType: string;
+}
+
+export async function recordLeadFormEvent(
+  client: RecordLeadFormEventClient,
+  credentialId: string,
+  input: LeadFormEventInput,
+  rawPayload: unknown,
+): Promise<RecordLeadFormEventResult> {
+  const { data, error } = await client.rpc("record_lead_form_event", {
+    p_integration_credential_id: credentialId,
+    p_event_id: input.event_id,
+    p_event_type: EVENT_TYPE_MAP[input.event_type],
+    p_external_session_id: input.session_id,
+    p_question_id: input.question_id ?? null,
+    p_disqualification_reason: input.disqualification_reason ?? null,
+    p_contactable: input.contactable,
+    p_raw_payload: (rawPayload ?? {}) as Record<string, unknown>,
+  });
+
+  if (error) {
+    throw new LeadIntakeError(error.message, error);
+  }
+  if (!data) {
+    throw new LeadIntakeError("record_lead_form_event não retornou nenhuma linha");
+  }
+
+  return { id: data.id, eventType: data.event_type };
 }
 
 export async function createLeadFromIntegration(

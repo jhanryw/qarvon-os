@@ -5,11 +5,13 @@ import {
   resolveIntegrationCredential,
   type CredentialLookupClient,
 } from "@/lib/integrations/leads/auth";
-import { leadIntakeSchema } from "@/lib/integrations/leads/schema";
+import { leadIntakeSchema, leadFormEventSchema } from "@/lib/integrations/leads/schema";
 import {
   createLeadFromIntegration,
+  recordLeadFormEvent,
   LeadIntakeError,
   type CreateLeadFromIntegrationClient,
+  type RecordLeadFormEventClient,
 } from "@/lib/integrations/leads/service";
 import { dispatchDomainEvent } from "@/lib/events/dispatch";
 
@@ -20,7 +22,9 @@ import { dispatchDomainEvent } from "@/lib/events/dispatch";
 // usadas por auth.ts/service.ts. O cast é seguro (mesmo client real, só uma
 // visão mais estreita dele) e deixa de ser necessário assim que os tipos
 // forem regenerados contra uma instância com as migrations aplicadas.
-type IntegrationSupabaseClient = CredentialLookupClient & CreateLeadFromIntegrationClient;
+type IntegrationSupabaseClient = CredentialLookupClient &
+  CreateLeadFromIntegrationClient &
+  RecordLeadFormEventClient;
 
 // Endpoint server-to-server para a LP pública (e futuras integrações)
 // criarem leads sem sessão humana. Autenticado por Bearer token (hash
@@ -83,6 +87,44 @@ export async function POST(request: Request) {
       },
       { status: 422 },
     );
+  }
+
+  // event_type presente e reconhecido como evento de funil (progress/
+  // disqualified/calendar_redirect) desvia para record_lead_form_event —
+  // nunca cria um lead completo. Ausência de event_type (contrato atual da
+  // LP) ou "qualified" seguem o fluxo de sempre, sem quebra de
+  // compatibilidade.
+  if (
+    typeof rawBody === "object" &&
+    rawBody !== null &&
+    "event_type" in rawBody &&
+    ["progress", "disqualified", "calendar_redirect"].includes(
+      (rawBody as { event_type?: unknown }).event_type as string,
+    )
+  ) {
+    const parsedEvent = leadFormEventSchema.safeParse(rawBody);
+    if (!parsedEvent.success) {
+      return NextResponse.json(
+        { success: false, error: "VALIDATION_ERROR", issues: parsedEvent.error.issues },
+        { status: 422 },
+      );
+    }
+
+    try {
+      const result = await recordLeadFormEvent(
+        supabase,
+        credential.id,
+        parsedEvent.data,
+        rawBody,
+      );
+      return NextResponse.json(
+        { success: true, event_id: result.id, event_type: result.eventType },
+        { status: 200 },
+      );
+    } catch (error) {
+      console.error("POST /api/integrations/leads: falha ao registrar evento de formulário", error);
+      return NextResponse.json({ success: false, error: "INTERNAL_ERROR" }, { status: 500 });
+    }
   }
 
   const parsed = leadIntakeSchema.safeParse(rawBody);

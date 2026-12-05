@@ -396,3 +396,34 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    `setState` condicionalmente no corpo do componente), não com
    `useEffect` — que violaria o lint `react-hooks/set-state-in-effect`
    e ainda causaria um re-render extra.
+
+## Fase 4 — Comercial e CRM
+
+24. **Eventos de formulário em progresso/desqualificados não criam um
+   lead completo** — `lead_form_events` é uma tabela própria, separada de
+   `leads`/`lead_submissions` (cujo `lead_id` é `NOT NULL`, exige um lead
+   já existente). Só uma submissão qualificada e concluída se torna lead
+   de verdade no CRM — motivo de privacidade explícito no briefing e no
+   `N8N_WEBHOOK_SPEC.md` do repo do formulário (não expor motivo de
+   desqualificação como se fosse dado comercial de um lead).
+25. **`event_type` no corpo de `POST /api/integrations/leads`, não um
+   segundo endpoint** — `docs/specs/05-crm.md` exige reaproveitar o
+   endpoint de leads existente. Eventos de funil (progress/disqualified/
+   calendar_redirect) desviam para `record_lead_form_event` dentro do
+   mesmo handler; ausência de `event_type` (contrato atual da LP) segue o
+   fluxo de sempre, sem quebra de compatibilidade.
+26. **`close_lead_won` ganhou parâmetros novos via `drop function` +
+   `create or replace`, não edição da migration já aplicada** — a
+   assinatura nova (`p_client_id`, `p_service_type_ids`) tem mais
+   parâmetros; sem o `drop` explícito da assinatura antiga, as duas
+   coexistiriam como overloads e o PostgREST ficaria ambíguo sobre qual
+   chamar. Dedupe de cliente na conversão WON é automático só quando o
+   match (mesmo WhatsApp ou mesmo nome comercial) é inequívoco — ambíguo
+   ou nenhum sempre cria cliente novo, nunca escolhe às cegas; a UI pode
+   sempre informar `p_client_id` explicitamente.
+27. **Reativação de lead (LOST→OPEN) é uma RPC própria
+   (`reactivate_lead`), não o `move_lead_to_stage` genérico** — mover um
+   lead perdido de volta para um estágio aberto precisa limpar
+   `lost_reason_id`/`lost_note`, o que o move genérico nunca fazia. A UI
+   não ganhou botão novo: o Kanban já detecta a transição LOST→OPEN (via
+   drag ou pelo select "Mover para...") e chama a RPC certa por baixo.
