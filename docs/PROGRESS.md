@@ -1301,3 +1301,61 @@ dependem de
 `createAdminClient()` (booking automático, intake de leads via
 form.qarvon.com) continuam bloqueadas até o usuário trocar essa key no
 EasyPanel e confirmar.
+
+## Fase 6 — Contratos: funcionalidades complementares (2026-12-05)
+
+Completa o módulo de Contratos com o que faltava do pedido original,
+sem alterar o conteúdo jurídico dos modelos extraídos dos contratos de
+referência (só estrutura/código novos).
+
+Nova migration a aplicar, em ordem (depois das 4 da etapa anterior):
+
+15. `20261207090000_contract_history_and_template_versions.sql` —
+    `contracts.terminated_reason`/`renewed_from_contract_id` (self-FK),
+    `contract_status_history` (histórico imutável de toda transição de
+    status, inclusive o motivo de encerramento/rescisão),
+    `contract_template_versions` (snapshot do modelo a cada edição de
+    cláusulas — nunca afeta `contract_versions` já geradas, que são
+    independentes e imutáveis).
+
+Implementado:
+
+- **Modelos de contrato** (`/contratos/modelos`): criar, editar
+  cláusulas (heading/body/posição), duplicar (cópia independente),
+  arquivar/reativar (`active`), ver variáveis disponíveis
+  (`KNOWN_PLACEHOLDER_KEYS`, lista fechada), pré-visualizar o documento
+  com dados fictícios claramente identificados como tal (nunca dado
+  real), e ver as versões anteriores do modelo (preservadas a cada
+  salvamento). Editar um modelo nunca modifica contratos já gerados —
+  `contract_versions` é um snapshot tirado no momento da geração,
+  independente do estado atual do modelo.
+- **Validação de placeholder não preenchido**: `generateContractVersion`
+  agora rejeita a geração (sem salvar nada) se, depois da substituição,
+  sobrar algum `{{...}}` no texto — nunca silenciosamente ignorado
+  (CLAUDE.md §7). O editor de modelo também avisa, na pré-visualização,
+  sobre placeholders não reconhecidos.
+- **Assinatura**: campo de link do documento assinado (Google Drive) +
+  data — nenhum arquivo é enviado ao Supabase, só a referência (mesmo
+  padrão de `clients.drive_links`).
+- **Encerramento/rescisão com motivo**: `terminateContract` (nova
+  função, separada de `updateContractStatus`) grava o motivo em
+  `contracts.terminated_reason` e no histórico.
+- **Renovação = novo contrato vinculado**: `renewContract` cria um novo
+  contrato DRAFT (`renewed_from_contract_id` apontando para o original),
+  copiando cliente/modelo/valores/serviços — o contrato original nunca é
+  alterado. O usuário ajusta a nova minuta antes de ativar.
+- **Alertas de vencimento/renovação**: `/contratos` mostra um aviso com
+  os contratos ACTIVE vencidos ou a vencer em até 30 dias — calculado na
+  consulta (`listContractsNeedingAttention`), sem job/cron (Resend ainda
+  não configurado).
+- **Histórico de alterações de status** visível na página do contrato.
+- **Contratos na página do cliente** (`/clientes/[id]`): lista simples
+  com link para cada contrato.
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅
+(rotas `/contratos`, `/contratos/modelos`, `/contratos/modelos/[id]`
+geradas sem erro). Validação ao vivo (criar/editar modelo, gerar
+minuta, abrir PDF, mudar status, assinar, renovar, isolamento por
+organização) **aguardando a aplicação de todas as 5 migrations de
+Contratos pelo usuário** — combinado explicitamente: eu não valido até
+ele confirmar que rodou as migrations no Supabase self-hosted.

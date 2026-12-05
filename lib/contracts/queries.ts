@@ -56,6 +56,8 @@ export interface Contract {
   termination_fee_percent: string | null;
   signed_file_url: string | null;
   signed_at: string | null;
+  terminated_reason: string | null;
+  renewed_from_contract_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -136,6 +138,30 @@ interface ContractsQueryClient {
           data: Array<{ id: string; trade_name: string }> | null;
           error: { message: string } | null;
         }>;
+      };
+    };
+  };
+  from(table: "contract_status_history"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          order(column: string, opts: { ascending: boolean }): Promise<{
+            data: ContractStatusHistoryEntry[] | null;
+            error: { message: string } | null;
+          }>;
+        };
+      };
+    };
+  };
+  from(table: "contract_template_versions"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          order(column: string, opts: { ascending: boolean }): Promise<{
+            data: ContractTemplateVersionEntry[] | null;
+            error: { message: string } | null;
+          }>;
+        };
       };
     };
   };
@@ -270,4 +296,107 @@ export async function listContractVersions(contractId: string): Promise<Contract
     throw new AppError("DATABASE_ERROR", "Falha ao consultar versões do contrato.", error);
   }
   return data ?? [];
+}
+
+export interface ContractStatusHistoryEntry {
+  id: string;
+  organization_id: string;
+  contract_id: string;
+  from_status: ContractStatus;
+  to_status: ContractStatus;
+  note: string | null;
+  changed_by: string | null;
+  created_at: string;
+}
+
+export async function listContractStatusHistory(contractId: string): Promise<ContractStatusHistoryEntry[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsQueryClient;
+
+  const { data, error } = await supabase
+    .from("contract_status_history")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("contract_id", contractId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar histórico do contrato.", error);
+  }
+  return data ?? [];
+}
+
+export interface ContractTemplateVersionEntry {
+  id: string;
+  organization_id: string;
+  template_id: string;
+  version_number: number;
+  sections_snapshot: Array<{ position: number; heading: string; body: string }>;
+  created_by: string | null;
+  created_at: string;
+}
+
+export async function listContractTemplateVersions(
+  templateId: string,
+): Promise<ContractTemplateVersionEntry[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsQueryClient;
+
+  const { data, error } = await supabase
+    .from("contract_template_versions")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("template_id", templateId)
+    .order("version_number", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar versões do modelo.", error);
+  }
+  return data ?? [];
+}
+
+// Contratos de um cliente — usado na página do cliente (docs/specs/
+// 02-clients.md), não precisa de paginação: volume por cliente é baixo.
+export async function listContractsByClient(clientId: string): Promise<Contract[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsQueryClient;
+
+  const { data, error } = await supabase
+    .from("contracts")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contratos do cliente.", error);
+  }
+  return data ?? [];
+}
+
+const EXPIRATION_ALERT_WINDOW_DAYS = 30;
+
+export interface ContractAttentionItem extends ContractWithClient {
+  attentionReason: "EXPIRING_SOON" | "PAST_END_DATE";
+}
+
+// Alertas de vencimento/renovação (docs/specs/07-contracts.md): contrato
+// ACTIVE cujo ends_at já passou (devia ter sido encerrado/renovado) ou
+// está a até 30 dias de vencer. Calculado na consulta, não armazenado —
+// não depende de job/cron (Resend ainda não configurado, CLAUDE.md §14).
+export async function listContractsNeedingAttention(): Promise<ContractAttentionItem[]> {
+  const contracts = await listContracts();
+  const today = new Date();
+  const windowEnd = new Date(today);
+  windowEnd.setDate(windowEnd.getDate() + EXPIRATION_ALERT_WINDOW_DAYS);
+
+  return contracts
+    .filter((c) => c.status === "ACTIVE" && c.ends_at)
+    .map((c) => {
+      const endsAt = new Date(`${c.ends_at}T00:00:00`);
+      const reason: ContractAttentionItem["attentionReason"] | null =
+        endsAt < today ? "PAST_END_DATE" : endsAt <= windowEnd ? "EXPIRING_SOON" : null;
+      return reason ? { ...c, attentionReason: reason } : null;
+    })
+    .filter((c): c is ContractAttentionItem => c !== null);
 }

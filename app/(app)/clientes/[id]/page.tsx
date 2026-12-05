@@ -1,10 +1,20 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { getClientById, listClientServices, listServiceTypes } from "@/lib/clients/queries";
+import { listContractsByClient } from "@/lib/contracts/queries";
 import { AppError } from "@/lib/errors";
 import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
 import type { Client } from "@/lib/clients/queries";
+import type { ContractStatus } from "@/lib/contracts/queries";
+
+const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = {
+  DRAFT: "Minuta",
+  ACTIVE: "Em vigor",
+  EXPIRED: "Vencido",
+  TERMINATED: "Rescindido",
+};
 
 const STATUS_LABEL: Record<Client["status"], string> = {
   ACTIVE: "Ativo",
@@ -32,9 +42,10 @@ export default async function ClientPage({ params }: ClientPageProps) {
     throw error;
   }
 
-  const [services, serviceTypes] = await Promise.all([
+  const [services, serviceTypes, contracts] = await Promise.all([
     listClientServices(id),
     listServiceTypes({ includeInactive: true }),
+    listContractsByClient(id),
   ]);
 
   // Histórico mínimo, derivado de dados que já existem (cadastro do
@@ -148,6 +159,29 @@ export default async function ClientPage({ params }: ClientPageProps) {
         services={services}
         serviceTypes={serviceTypes}
       />
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold text-foreground">Contratos</h2>
+        <Card>
+          {contracts.length === 0 ? (
+            <p className="text-sm text-foreground-secondary">Nenhum contrato registrado ainda.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {contracts.map((contract) => (
+                <li
+                  key={contract.id}
+                  className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0"
+                >
+                  <Link href={`/contratos/${contract.id}`} className="text-foreground hover:underline">
+                    {contract.title}
+                  </Link>
+                  <span className="text-foreground-muted">{CONTRACT_STATUS_LABEL[contract.status]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </section>
 
       <section>
         <h2 className="mb-3 text-sm font-semibold text-foreground">Acessos</h2>

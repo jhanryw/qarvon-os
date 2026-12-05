@@ -36,7 +36,12 @@ export function ContractsList({ initialContracts }: { initialContracts: Contract
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex justify-end gap-2">
+        <Link href="/contratos/modelos">
+          <Button type="button" variant="secondary">
+            Modelos de contrato
+          </Button>
+        </Link>
         {!isCreating && (
           <Button type="button" onClick={() => setIsCreating(true)}>
             Novo contrato

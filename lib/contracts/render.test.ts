@@ -25,6 +25,8 @@ function baseContract(overrides: Partial<Contract> = {}): Contract {
     termination_fee_percent: null,
     signed_file_url: null,
     signed_at: null,
+    terminated_reason: null,
+    renewed_from_contract_id: null,
     created_by: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

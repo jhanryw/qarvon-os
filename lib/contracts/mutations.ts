@@ -6,10 +6,22 @@ import {
   updateContractSchema,
   updateContractStatusSchema,
   generateContractVersionSchema,
+  terminateContractSchema,
+  recordContractSignatureSchema,
+  renewContractSchema,
+  createContractTemplateSchema,
+  updateContractTemplateSchema,
+  duplicateContractTemplateSchema,
+  saveTemplateSectionsSchema,
 } from "@/lib/contracts/schemas";
 import { getContractTemplateWithSections } from "@/lib/contracts/queries";
-import { renderContractSections } from "@/lib/contracts/render";
-import type { Contract, ContractStatus } from "@/lib/contracts/queries";
+import { renderContractSections, findUnresolvedPlaceholders } from "@/lib/contracts/render";
+import type {
+  Contract,
+  ContractStatus,
+  ContractTemplate,
+  ContractTemplateSection,
+} from "@/lib/contracts/queries";
 
 interface ContractsMutationClient {
   from(table: "clients"): {
@@ -62,6 +74,56 @@ interface ContractsMutationClient {
         eq(column: string, value: string): Promise<{ error: { message: string } | null }>;
       };
     };
+  };
+  from(table: "contract_status_history"): {
+    insert(payload: Record<string, unknown>): Promise<{ error: { message: string } | null }>;
+  };
+  from(table: "contract_templates"): {
+    insert(payload: Record<string, unknown>): {
+      select(columns: string): {
+        single(): Promise<{ data: ContractTemplate | null; error: { message: string } | null }>;
+      };
+    };
+    update(payload: Record<string, unknown>): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          select(columns: string): {
+            single(): Promise<{ data: ContractTemplate | null; error: { message: string } | null }>;
+          };
+        };
+      };
+    };
+  };
+  from(table: "contract_template_sections"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          order(column: string, opts: { ascending: boolean }): Promise<{
+            data: ContractTemplateSection[] | null;
+            error: { message: string } | null;
+          }>;
+        };
+      };
+    };
+    insert(payload: Array<Record<string, unknown>>): Promise<{ error: { message: string } | null }>;
+    delete(): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): Promise<{ error: { message: string } | null }>;
+      };
+    };
+  };
+  from(table: "contract_template_versions"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          order(column: string, opts: { ascending: boolean }): Promise<{
+            data: Array<{ version_number: number }> | null;
+            error: { message: string } | null;
+          }>;
+        };
+      };
+    };
+    insert(payload: Record<string, unknown>): Promise<{ error: { message: string } | null }>;
   };
   from(table: "contract_versions"): {
     select(columns: string): {
@@ -264,16 +326,9 @@ export async function updateContract(input: unknown): Promise<Contract> {
 // Transições válidas: DRAFT -> ACTIVE (ativação, assinatura externa já
 // feita) -> EXPIRED (fim natural do prazo) ou TERMINATED (rescisão). Nunca
 // volta a DRAFT (histórico preservado).
-const VALID_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
-  DRAFT: ["ACTIVE"],
-  ACTIVE: ["EXPIRED", "TERMINATED"],
-  EXPIRED: [],
-  TERMINATED: [],
-};
-
 export async function updateContractStatus(input: unknown): Promise<Contract> {
   const parsed = updateContractStatusSchema.parse(input);
-  const { organizationId } = await getTenantContext();
+  const { organizationId, profile } = await getTenantContext();
   const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
 
   const { data: existing, error: existingError } = await supabase
@@ -288,11 +343,8 @@ export async function updateContractStatus(input: unknown): Promise<Contract> {
   if (!existing) {
     throw new AppError("NOT_FOUND", "Contrato não encontrado.");
   }
-  if (!VALID_TRANSITIONS[existing.status].includes(parsed.status)) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `Não é possível mudar de "${existing.status}" para "${parsed.status}".`,
-    );
+  if (existing.status !== "DRAFT") {
+    throw new AppError("VALIDATION_ERROR", "Só é possível ativar um contrato que está em minuta.");
   }
 
   const { data: updated, error: updateError } = await supabase
@@ -309,6 +361,9 @@ export async function updateContractStatus(input: unknown): Promise<Contract> {
   if (!updated) {
     throw new AppError("DATABASE_ERROR", "Falha ao atualizar status do contrato.");
   }
+
+  await recordStatusHistory(supabase, organizationId, parsed.contractId, existing.status, parsed.status, null, profile.id);
+
   return updated;
 }
 
@@ -354,6 +409,18 @@ export async function generateContractVersion(
 
   const template = await getContractTemplateWithSections(contract.template_id);
   const rendered = renderContractSections(template.sections, contract, client);
+
+  // Nenhum {{...}} pode sobrar no texto final — sobrar é placeholder
+  // desconhecido no modelo, nunca deve virar minuta/PDF silenciosamente
+  // (CLAUDE.md §7).
+  const unresolved = [...new Set(rendered.flatMap((s) => findUnresolvedPlaceholders(s.body)))];
+  if (unresolved.length > 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `O modelo tem placeholder(s) não reconhecido(s): ${unresolved.join(", ")}. Corrija o modelo antes de gerar a minuta.`,
+    );
+  }
+
   // Guardado como JSON (heading/body por cláusula), não texto já formatado:
   // o PDF (lib/contracts/pdf.tsx) precisa da estrutura por cláusula para
   // layout, e achatar aqui perderia essa informação sem ganho nenhum.
@@ -389,4 +456,320 @@ export async function generateContractVersion(
   }
 
   return { versionNumber: version.version_number, renderedContent: version.rendered_content };
+}
+
+async function recordStatusHistory(
+  supabase: ContractsMutationClient,
+  organizationId: string,
+  contractId: string,
+  fromStatus: ContractStatus,
+  toStatus: ContractStatus,
+  note: string | null,
+  changedBy: string | null,
+) {
+  const { error } = await supabase.from("contract_status_history").insert({
+    organization_id: organizationId,
+    contract_id: contractId,
+    from_status: fromStatus,
+    to_status: toStatus,
+    note,
+    changed_by: changedBy,
+  });
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao registrar histórico do contrato.", error);
+  }
+}
+
+// Encerramento/rescisão: além da transição de status (já coberta por
+// updateContractStatus), guarda o motivo — histórico nunca é perdido
+// (CLAUDE.md §6), diferente de updateContract (que só é permitido em
+// DRAFT e não grava motivo, por não ser uma transição de status).
+export async function terminateContract(input: unknown): Promise<Contract> {
+  const parsed = terminateContractSchema.parse(input);
+  const { organizationId, profile } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("contracts")
+    .select("*")
+    .eq("id", parsed.contractId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (existingError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contrato.", existingError);
+  }
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Contrato não encontrado.");
+  }
+  if (existing.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Só é possível encerrar ou rescindir um contrato em vigor.");
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("contracts")
+    .update({ status: parsed.status, terminated_reason: parsed.reason ?? null })
+    .eq("id", parsed.contractId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (updateError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao encerrar o contrato.", updateError);
+  }
+  if (!updated) {
+    throw new AppError("DATABASE_ERROR", "Falha ao encerrar o contrato.");
+  }
+
+  await recordStatusHistory(
+    supabase,
+    organizationId,
+    parsed.contractId,
+    existing.status,
+    parsed.status,
+    parsed.reason ?? null,
+    profile.id,
+  );
+
+  return updated;
+}
+
+// Referência da assinatura (link do documento assinado — Google Drive —
+// e data). Não armazena o arquivo em si no Supabase (CLAUDE.md §13/
+// docs/ARCHITECTURE.md §18.1, mesmo padrão de clients.drive_links):
+// Autentique/assinatura continua manual/externa.
+export async function recordContractSignature(input: unknown): Promise<Contract> {
+  const parsed = recordContractSignatureSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const { data: updated, error } = await supabase
+    .from("contracts")
+    .update({ signed_file_url: parsed.signedFileUrl, signed_at: parsed.signedAt })
+    .eq("id", parsed.contractId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao registrar a assinatura do contrato.", error);
+  }
+  if (!updated) {
+    throw new AppError("NOT_FOUND", "Contrato não encontrado.");
+  }
+  return updated;
+}
+
+// Renovação = novo contrato DRAFT vinculado ao anterior
+// (renewed_from_contract_id), não uma edição do contrato ativo — o
+// contrato original nunca é alterado (histórico/vigência original
+// preservados, CLAUDE.md §6). O usuário ajusta datas/valores da minuta
+// antes de ativar, igual a qualquer contrato novo.
+export async function renewContract(input: unknown): Promise<Contract> {
+  const parsed = renewContractSchema.parse(input);
+  const { organizationId, profile } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("contracts")
+    .select("*")
+    .eq("id", parsed.contractId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (existingError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar contrato.", existingError);
+  }
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Contrato não encontrado.");
+  }
+  if (existing.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Só é possível renovar um contrato em vigor.");
+  }
+
+  const { data: renewal, error: insertError } = await supabase
+    .from("contracts")
+    .insert({
+      organization_id: organizationId,
+      client_id: existing.client_id,
+      proposal_id: existing.proposal_id,
+      template_id: existing.template_id,
+      title: `${existing.title} (renovação)`,
+      status: "DRAFT",
+      billing_type: existing.billing_type,
+      monthly_value: existing.monthly_value,
+      total_value: existing.total_value,
+      billing_day: existing.billing_day,
+      payment_method: existing.payment_method,
+      starts_at: existing.ends_at,
+      ends_at: null,
+      term_months: existing.term_months,
+      auto_renew: existing.auto_renew,
+      renewal_notice_days: existing.renewal_notice_days,
+      termination_notice_days: existing.termination_notice_days,
+      termination_fee_percent: existing.termination_fee_percent,
+      renewed_from_contract_id: existing.id,
+      created_by: profile.id,
+    })
+    .select("*")
+    .single();
+  if (insertError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao criar a renovação do contrato.", insertError);
+  }
+  if (!renewal) {
+    throw new AppError("DATABASE_ERROR", "Falha ao criar a renovação do contrato.");
+  }
+  return renewal;
+}
+
+export async function createContractTemplate(input: unknown): Promise<ContractTemplate> {
+  const parsed = createContractTemplateSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const { data: template, error } = await supabase
+    .from("contract_templates")
+    .insert({
+      organization_id: organizationId,
+      name: parsed.name,
+      description: parsed.description ?? null,
+      active: true,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao criar modelo de contrato.", error);
+  }
+  if (!template) {
+    throw new AppError("DATABASE_ERROR", "Falha ao criar modelo de contrato.");
+  }
+  return template;
+}
+
+export async function updateContractTemplate(input: unknown): Promise<ContractTemplate> {
+  const parsed = updateContractTemplateSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const { data: updated, error } = await supabase
+    .from("contract_templates")
+    .update({ name: parsed.name, description: parsed.description ?? null, active: parsed.active })
+    .eq("id", parsed.templateId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar modelo de contrato.", error);
+  }
+  if (!updated) {
+    throw new AppError("NOT_FOUND", "Modelo de contrato não encontrado.");
+  }
+  return updated;
+}
+
+// Duplicar copia nome+descrição+cláusulas para um modelo novo e
+// independente — editar a cópia nunca afeta o original (nem contratos
+// que já referenciam o original pelo template_id).
+export async function duplicateContractTemplate(input: unknown): Promise<ContractTemplate> {
+  const parsed = duplicateContractTemplateSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const source = await getContractTemplateWithSections(parsed.templateId);
+
+  const { data: copy, error: copyError } = await supabase
+    .from("contract_templates")
+    .insert({
+      organization_id: organizationId,
+      name: parsed.newName,
+      description: source.description,
+      active: true,
+    })
+    .select("*")
+    .single();
+  if (copyError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao duplicar modelo de contrato.", copyError);
+  }
+  if (!copy) {
+    throw new AppError("DATABASE_ERROR", "Falha ao duplicar modelo de contrato.");
+  }
+
+  if (source.sections.length > 0) {
+    const { error: sectionsError } = await supabase.from("contract_template_sections").insert(
+      source.sections.map((section) => ({
+        organization_id: organizationId,
+        template_id: copy.id,
+        position: section.position,
+        heading: section.heading,
+        body: section.body,
+      })),
+    );
+    if (sectionsError) {
+      throw new AppError("DATABASE_ERROR", "Modelo duplicado, mas falhou ao copiar as cláusulas.", sectionsError);
+    }
+  }
+
+  return copy;
+}
+
+// Substitui todas as cláusulas do modelo (delete + insert, mesmo
+// raciocínio de updateProposal) — mas antes de substituir, guarda um
+// snapshot imutável do conjunto anterior em contract_template_versions,
+// preservando a redação anterior para auditoria. Nunca afeta
+// contract_versions já geradas (são independentes, lib/contracts/
+// mutations.ts:generateContractVersion só lê o modelo no momento da
+// geração).
+export async function saveTemplateSections(
+  input: unknown,
+): Promise<ContractTemplateSection[]> {
+  const parsed = saveTemplateSectionsSchema.parse(input);
+  const { organizationId, profile } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
+
+  const current = await getContractTemplateWithSections(parsed.templateId);
+
+  if (current.sections.length > 0) {
+    const { data: lastVersions, error: lastVersionsError } = await supabase
+      .from("contract_template_versions")
+      .select("version_number")
+      .eq("organization_id", organizationId)
+      .eq("template_id", parsed.templateId)
+      .order("version_number", { ascending: false });
+    if (lastVersionsError) {
+      throw new AppError("DATABASE_ERROR", "Falha ao consultar versões anteriores do modelo.", lastVersionsError);
+    }
+    const nextVersionNumber = (lastVersions?.[0]?.version_number ?? 0) + 1;
+
+    const { error: snapshotError } = await supabase.from("contract_template_versions").insert({
+      organization_id: organizationId,
+      template_id: parsed.templateId,
+      version_number: nextVersionNumber,
+      sections_snapshot: current.sections.map((s) => ({ position: s.position, heading: s.heading, body: s.body })),
+      created_by: profile.id,
+    });
+    if (snapshotError) {
+      throw new AppError("DATABASE_ERROR", "Falha ao salvar o snapshot do modelo.", snapshotError);
+    }
+  }
+
+  const { error: deleteError } = await supabase
+    .from("contract_template_sections")
+    .delete()
+    .eq("template_id", parsed.templateId)
+    .eq("organization_id", organizationId);
+  if (deleteError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar as cláusulas do modelo.", deleteError);
+  }
+
+  const { error: insertError } = await supabase.from("contract_template_sections").insert(
+    parsed.sections.map((section) => ({
+      organization_id: organizationId,
+      template_id: parsed.templateId,
+      position: section.position,
+      heading: section.heading,
+      body: section.body,
+    })),
+  );
+  if (insertError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao salvar as novas cláusulas do modelo.", insertError);
+  }
+
+  const { sections } = await getContractTemplateWithSections(parsed.templateId);
+  return sections;
 }

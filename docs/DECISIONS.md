@@ -485,3 +485,21 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    existem só como referência manual ao arquivo assinado externamente;
    nenhuma integração com a API do Autentique foi implementada ou é
    esperada nesta fase.
+
+34. **Modelo de contrato é mutável e versionado por snapshot, nunca
+   congelado** — editar `contract_template_sections` nunca precisa de
+   "lock" porque `contract_versions` (minuta de um contrato específico)
+   já é um snapshot tirado no momento da geração, independente do
+   modelo; `contract_template_versions` existe só para auditoria de
+   quem mudou o quê no modelo em si, não para proteger contratos
+   existentes (que já estão protegidos pelo design anterior).
+35. **Renovação contratual é sempre um novo registro em `contracts`**
+   (`renewed_from_contract_id`), nunca uma edição do contrato vigente —
+   mesmo raciocínio de nunca alterar histórico comercial/financeiro já
+   fechado (CLAUDE.md §6). O usuário decide quando ativar a renovação;
+   o contrato original permanece ACTIVE até ser explicitamente encerrado.
+36. **Alertas de vencimento/renovação são calculados na consulta, não
+   por job agendado** — não há cron/worker configurado no Qarvon OS
+   ainda (Resend também pendente), então um alerta "ao abrir a página"
+   é a opção correta agora; revisitar se um canal de notificação
+   assíncrona (e-mail/WhatsApp) for implementado.

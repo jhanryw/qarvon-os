@@ -6,18 +6,41 @@ import {
   updateContract,
   updateContractStatus,
   generateContractVersion,
+  terminateContract,
+  recordContractSignature,
+  renewContract,
+  createContractTemplate,
+  updateContractTemplate,
+  duplicateContractTemplate,
+  saveTemplateSections,
 } from "@/lib/contracts/mutations";
 import {
   listContracts,
   getContractById,
   listContractTemplates,
+  getContractTemplateWithSections,
   listContractVersions,
+  listContractStatusHistory,
+  listContractTemplateVersions,
+  listContractsByClient,
+  listContractsNeedingAttention,
   type ContractWithClient,
   type ContractTemplate,
+  type ContractTemplateWithSections,
   type ContractVersion,
+  type ContractStatusHistoryEntry,
+  type ContractTemplateVersionEntry,
+  type Contract,
+  type ContractAttentionItem,
 } from "@/lib/contracts/queries";
 import { AppError } from "@/lib/errors";
 import { listClients, listClientServices, type Client, type ClientService } from "@/lib/clients/queries";
+import {
+  renderContractSections,
+  findUnknownPlaceholders,
+  KNOWN_PLACEHOLDER_KEYS,
+  type RenderedSection,
+} from "@/lib/contracts/render";
 
 export interface ContractActionResult {
   status: "success" | "error";
@@ -189,5 +212,271 @@ export async function generateContractVersionAction(
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("generateContractVersionAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível gerar a minuta." };
+  }
+}
+
+export interface MutateContractResult extends ContractActionResult {
+  contract?: Contract;
+}
+
+export async function terminateContractAction(input: unknown): Promise<MutateContractResult> {
+  try {
+    const contract = await terminateContract(input);
+    return { status: "success", contract };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("terminateContractAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível encerrar o contrato." };
+  }
+}
+
+export async function recordContractSignatureAction(input: unknown): Promise<MutateContractResult> {
+  try {
+    const contract = await recordContractSignature(input);
+    return { status: "success", contract };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("recordContractSignatureAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível registrar a assinatura." };
+  }
+}
+
+export interface RenewContractResult extends ContractActionResult {
+  contractId?: string;
+}
+
+export async function renewContractAction(input: unknown): Promise<RenewContractResult> {
+  try {
+    const contract = await renewContract(input);
+    return { status: "success", contractId: contract.id };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("renewContractAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível renovar o contrato." };
+  }
+}
+
+export interface ListContractStatusHistoryResult extends ContractActionResult {
+  history?: ContractStatusHistoryEntry[];
+}
+
+export async function listContractStatusHistoryAction(
+  contractId: string,
+): Promise<ListContractStatusHistoryResult> {
+  try {
+    const history = await listContractStatusHistory(contractId);
+    return { status: "success", history };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("listContractStatusHistoryAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar o histórico do contrato." };
+  }
+}
+
+export interface ListContractsByClientResult extends ContractActionResult {
+  contracts?: Contract[];
+}
+
+export async function listContractsByClientAction(clientId: string): Promise<ListContractsByClientResult> {
+  try {
+    const contracts = await listContractsByClient(clientId);
+    return { status: "success", contracts };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("listContractsByClientAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar os contratos do cliente." };
+  }
+}
+
+export interface ListContractsNeedingAttentionResult extends ContractActionResult {
+  contracts?: ContractAttentionItem[];
+}
+
+export async function listContractsNeedingAttentionAction(): Promise<ListContractsNeedingAttentionResult> {
+  try {
+    const contracts = await listContractsNeedingAttention();
+    return { status: "success", contracts };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("listContractsNeedingAttentionAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar os alertas de contrato." };
+  }
+}
+
+// --- Modelos de contrato (CRUD, duplicar, arquivar, editor de cláusulas) ---
+
+export interface MutateContractTemplateResult extends ContractActionResult {
+  template?: ContractTemplate;
+}
+
+export async function createContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
+  try {
+    const template = await createContractTemplate(input);
+    return { status: "success", template };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("createContractTemplateAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível criar o modelo." };
+  }
+}
+
+export async function updateContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
+  try {
+    const template = await updateContractTemplate(input);
+    return { status: "success", template };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("updateContractTemplateAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível atualizar o modelo." };
+  }
+}
+
+export async function duplicateContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
+  try {
+    const template = await duplicateContractTemplate(input);
+    return { status: "success", template };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("duplicateContractTemplateAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível duplicar o modelo." };
+  }
+}
+
+export interface GetContractTemplateResult extends ContractActionResult {
+  template?: ContractTemplateWithSections;
+}
+
+export async function getContractTemplateAction(templateId: string): Promise<GetContractTemplateResult> {
+  try {
+    const template = await getContractTemplateWithSections(templateId);
+    return { status: "success", template };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("getContractTemplateAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar o modelo." };
+  }
+}
+
+export interface ListAllContractTemplatesResult extends ContractActionResult {
+  templates?: ContractTemplate[];
+}
+
+// Diferente de listContractTemplatesAction (só ativos, para o select do
+// formulário de contrato): aqui lista todos, inclusive arquivados, para
+// a tela de gestão de modelos.
+export async function listAllContractTemplatesAction(): Promise<ListAllContractTemplatesResult> {
+  try {
+    const templates = await listContractTemplates();
+    return { status: "success", templates };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("listAllContractTemplatesAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar os modelos." };
+  }
+}
+
+export interface SaveTemplateSectionsResult extends ContractActionResult {
+  template?: ContractTemplateWithSections;
+}
+
+export async function saveTemplateSectionsAction(input: unknown): Promise<SaveTemplateSectionsResult> {
+  try {
+    const parsedInput = input as { templateId: string };
+    await saveTemplateSections(input);
+    const template = await getContractTemplateWithSections(parsedInput.templateId);
+    return { status: "success", template };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("saveTemplateSectionsAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível salvar as cláusulas do modelo." };
+  }
+}
+
+export interface PreviewTemplateResult extends ContractActionResult {
+  rendered?: RenderedSection[];
+  unknownPlaceholders?: string[];
+}
+
+// Pré-visualização do documento com dados fictícios (identificáveis como
+// tal, nunca dados reais) — não exige contrato nem salva nada, serve
+// para o usuário conferir o texto final antes de usar o modelo. Também
+// aponta placeholders desconhecidos, para o usuário corrigir o modelo
+// antes de gerar uma minuta de verdade (lib/contracts/mutations.ts:
+// generateContractVersion bloqueia a geração se algum sobrar).
+export async function previewContractTemplateAction(input: {
+  sections: Array<{ heading: string; body: string }>;
+}): Promise<PreviewTemplateResult> {
+  try {
+    const unknownPlaceholders = [
+      ...new Set(input.sections.flatMap((s) => findUnknownPlaceholders(s.body))),
+    ];
+
+    const sampleContract = {
+      id: "amostra",
+      organization_id: "amostra",
+      client_id: "amostra",
+      proposal_id: null,
+      template_id: "amostra",
+      title: "Contrato de exemplo (dados fictícios)",
+      status: "DRAFT" as const,
+      billing_type: "RECURRING" as const,
+      monthly_value: "2500.00",
+      total_value: null,
+      billing_day: 10,
+      payment_method: "PIX",
+      starts_at: "2026-01-01",
+      ends_at: "2026-07-01",
+      term_months: 6,
+      auto_renew: true,
+      renewal_notice_days: 30,
+      termination_notice_days: 15,
+      termination_fee_percent: "20",
+      signed_file_url: null,
+      signed_at: null,
+      terminated_reason: null,
+      renewed_from_contract_id: null,
+      created_by: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const sampleClient = {
+      trade_name: "Empresa Exemplo Fictícia LTDA",
+      legal_name: "Empresa Exemplo Fictícia LTDA",
+      tax_id: "00.000.000/0001-00",
+    };
+
+    const rendered = renderContractSections(input.sections, sampleContract, sampleClient);
+    return { status: "success", rendered, unknownPlaceholders };
+  } catch (error) {
+    console.error("previewContractTemplateAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível gerar a pré-visualização." };
+  }
+}
+
+export async function listKnownPlaceholdersAction(): Promise<readonly string[]> {
+  return KNOWN_PLACEHOLDER_KEYS;
+}
+
+export interface ListContractTemplateVersionsResult extends ContractActionResult {
+  versions?: ContractTemplateVersionEntry[];
+}
+
+export async function listContractTemplateVersionsAction(
+  templateId: string,
+): Promise<ListContractTemplateVersionsResult> {
+  try {
+    const versions = await listContractTemplateVersions(templateId);
+    return { status: "success", versions };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("listContractTemplateVersionsAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar as versões anteriores do modelo." };
   }
 }

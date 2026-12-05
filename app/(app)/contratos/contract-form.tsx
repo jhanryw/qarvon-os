@@ -128,6 +128,8 @@ export function ContractForm({ existingContract, existingClientServiceIds, onSav
           termination_fee_percent: payload.terminationFeePercent?.toString() ?? null,
           signed_file_url: existingContract?.signed_file_url ?? null,
           signed_at: existingContract?.signed_at ?? null,
+          terminated_reason: existingContract?.terminated_reason ?? null,
+          renewed_from_contract_id: existingContract?.renewed_from_contract_id ?? null,
           created_by: existingContract?.created_by ?? null,
           created_at: existingContract?.created_at ?? new Date().toISOString(),
           updated_at: new Date().toISOString(),

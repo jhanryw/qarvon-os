@@ -57,6 +57,50 @@ export function applyPlaceholders(body: string, placeholders: Record<string, str
   return body.replace(/\{\{(\w+)\}\}/g, (match, key: string) => placeholders[key] ?? match);
 }
 
+// Lista fechada de placeholders que o sistema sabe preencher (mesmas
+// chaves de buildPlaceholders) — usada tanto para mostrar ao usuário
+// "variáveis disponíveis" ao editar um modelo quanto para detectar, na
+// geração da minuta, um placeholder que não será substituído por nada
+// (cláusula_renovacao, clausula_multa_rescisoria incluídas: são sempre
+// preenchidas, mesmo que com o texto "sem..." — nunca ficam vazias).
+export const KNOWN_PLACEHOLDER_KEYS = [
+  "contratante_razao_social",
+  "contratante_cnpj",
+  "valor_mensal",
+  "valor_mensal_extenso",
+  "dia_vencimento",
+  "forma_pagamento",
+  "aviso_rescisao_dias",
+  "clausula_multa_rescisoria",
+  "data_inicio",
+  "data_fim",
+  "prazo_meses",
+  "clausula_renovacao",
+  "cidade_assinatura",
+  "data_assinatura",
+] as const;
+
+export function findUnknownPlaceholders(body: string): string[] {
+  const matches = body.matchAll(/\{\{(\w+)\}\}/g);
+  const found = new Set<string>();
+  for (const match of matches) {
+    const key = match[1];
+    if (!(KNOWN_PLACEHOLDER_KEYS as readonly string[]).includes(key)) {
+      found.add(key);
+    }
+  }
+  return [...found];
+}
+
+// Depois da substituição, nenhum {{...}} deve sobrar no texto final —
+// sobrar significa um placeholder desconhecido no modelo (erro de
+// digitação ou cláusula nova sem suporte em buildPlaceholders), nunca
+// deve virar minuta/PDF silenciosamente (CLAUDE.md §7, não aproximar).
+export function findUnresolvedPlaceholders(renderedBody: string): string[] {
+  const matches = renderedBody.matchAll(/\{\{(\w+)\}\}/g);
+  return [...new Set([...matches].map((m) => m[1]))];
+}
+
 export interface RenderedSection {
   heading: string;
   body: string;
