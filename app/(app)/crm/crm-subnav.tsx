@@ -4,10 +4,11 @@ import { cn } from "@/lib/utils/cn";
 const TABS = [
   { href: "/crm/pipeline", label: "Pipeline", key: "pipeline" as const },
   { href: "/crm", label: "Leads", key: "leads" as const },
+  { href: "/crm/dashboard", label: "Dashboard", key: "dashboard" as const },
 ];
 
 interface CrmSubnavProps {
-  active: "pipeline" | "leads";
+  active: "pipeline" | "leads" | "dashboard";
 }
 
 // Compartilhado entre /crm (lista, já existente) e /crm/pipeline (Kanban,
