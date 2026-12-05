@@ -856,3 +856,132 @@ OAuth), mantendo a infraestrutura leve — sem reintroduzir um serviço
 self-hosted pesado — consistente com a reação do usuário ao custo de CPU
 do Cal.com anterior. Se o usuário tiver as URLs corretas de `when` e
 `freecal`, a avaliação pode ser refeita antes de iniciar a Fase 5.
+
+## Pendências do CRM antes de encerrar a Fase 4 (2026-12-04)
+
+- **Submissão de teste do lp-qarvon**: já registrado na seção "Validação
+  da integração do formulário" acima — o lead de teste NÃO apareceu neste
+  Qarvon OS depois do envio via form.qarvon.com. Confirmado como bloqueio
+  externo (ambiente/backend diferente ou falha silenciosa do lado de
+  form.qarvon.com), sem acesso para investigar mais a fundo — não é um
+  defeito de código do Qarvon OS.
+- **Edição de propostas existentes**: **não é possível hoje.**
+  `lib/proposals/mutations.ts` só tem `createProposal` (cria) e
+  `updateProposalStatus` (transição de status DRAFT→SENT→ACCEPTED/
+  REJECTED) — não existe função para editar título/itens/valores de uma
+  proposta já criada. Registrado como pendência real, não implementado
+  agora (CLAUDE.md §3 — não ampliar o escopo comercial sem pedido
+  explícito de implementação).
+- **Idempotência do fechamento (`close_lead_won`) e vinculação manual a
+  cliente existente**: revisados só por leitura de código nesta e na
+  sessão anterior (lógica de `v_deal_already_existed` e da UI de sugestão
+  de match por nome em `close-won-modal.tsx`), **nunca validados ao vivo
+  com uma segunda submissão de fechamento real**. Pendência real registrada
+  — precisa de um teste ponta a ponta (fechar o mesmo lead duas vezes, ou
+  escolher manualmente um cliente existente no modal) antes de considerar
+  este fluxo 100% validado em produção.
+
+Com isso, Fase 4 (Comercial/CRM) fica **encerrada com as três pendências
+acima registradas** (não bloqueantes para avançar à Fase 5, mas reais).
+
+## Fase 5 — Agenda e agendamento público (implementado, 2026-12-04)
+
+Migrations novas, em ordem (rodar nesta sequência):
+
+1. `20261206120000_create_google_calendar_connections.sql`
+2. `20261206120100_create_google_calendar_connection_functions.sql`
+3. `20261206120200_create_commercial_availability_rules.sql`
+4. `20261206120300_create_commercial_availability_functions.sql`
+5. `20261206120400_create_appointments.sql`
+6. `20261206120500_create_public_booking_links.sql`
+7. `20261206120600_create_appointment_functions.sql`
+8. `20261206120700_create_public_booking_functions.sql`
+9. `20261206120800_create_appointment_action_context_function.sql`
+
+Nenhuma migration destrutiva — todas criam tabelas/funções novas, nenhum
+`ALTER`/`DROP` em tabela existente.
+
+### O que foi implementado
+
+- **Agenda interna** (`/agenda`): visão mensal/semanal/diária (lista
+  agrupada por dia, não grade de calendário completa — decisão de
+  simplicidade, CLAUDE.md §17), filtros por integrante/cliente/tipo,
+  criação de compromisso (`create_internal_appointment`), cancelamento
+  (`cancel_appointment`), distinção visual entre reunião (azul), gravação
+  (roxo, lido de `production_tasks.capture_date`) e entrega (âmbar, lido
+  de `production_tasks.production_deadline`) — overlay por LEITURA, nunca
+  cópia (`lib/scheduling/queries.ts:getAgendaRangeData`), conforme "não
+  duplique os registros de produção".
+- **Conexão Google Calendar por usuário** (`/configuracoes/agenda`):
+  OAuth2 via `app/api/google/oauth/{start,callback}`, refresh_token
+  cifrado com pgcrypto (mesmo padrão da Meta,
+  `GOOGLE_TOKEN_ENCRYPTION_KEY` — chave própria, nunca reaproveitada da
+  Meta), access_token nunca persistido (obtido on-demand a cada chamada),
+  desconexão (`disconnect_google_calendar`) e detecção de autorização
+  revogada (`invalid_grant` → `last_auth_error_at`, UI oferece
+  "Reconectar").
+- **Disponibilidade comercial** (`/configuracoes/agenda`, só ADMIN):
+  horários por dia da semana, duração, intervalo, antecedência mínima,
+  limite de dias futuros, nome do evento configurável — uma linha por
+  organização (`commercial_availability_rules`).
+- **Agenda pública** (`/agendar/[token]`): token opaco vinculado ao lead
+  (HMAC-SHA256 com `INTEGRATION_TOKEN_PEPPER` reaproveitado — mesma
+  categoria de segredo de `integration_credentials`, nunca persistido em
+  claro), disponibilidade calculada combinando
+  `commercial_availability_rules` + compromissos já no Qarvon OS +
+  freebusy real do Google do responsável
+  (`lib/scheduling/availability.ts:computeAvailableSlots`, testado em
+  `availability.test.ts`), confirmação cria o compromisso
+  (`book_public_appointment`, check-then-insert atômico dentro da função
+  — ver nota na migration 120600 sobre por que isso basta nesta escala) e
+  tenta criar o evento/Google Meet (`syncAppointmentToGoogle` — nunca
+  bloqueia a confirmação se o Google falhar).
+- **Cancelamento/reagendamento público** via link de e-mail
+  (`/agendar/cancelar/[token]`, `/agendar/reagendar/[token]`), tokens de
+  uso único por ação, histórico preservado (reagendar cancela o
+  compromisso antigo com motivo `RESCHEDULED` e cria um novo apontando
+  para ele via `rescheduled_from_appointment_id`, nunca sobrescreve).
+- **Link de agendamento manual**: botão "Gerar link de agendamento" na
+  página do lead no CRM (`SchedulingLinkButton`) — ação humana explícita
+  pós-qualificação, não geração automática por lead criado (conforme "não
+  crie uma segunda estrutura de tarefas... acesso após a conclusão e
+  qualificação do formulário").
+- Timezone: `America/Sao_Paulo` fixo nesta etapa, mas toda a conversão
+  (`lib/scheduling/timezone.ts`, só `Intl` nativo, sem nova dependência) é
+  genérica por IANA timezone — `commercial_availability_rules.timezone`
+  já é configurável por organização, só falta expor um segundo campo na
+  UI se/quando houver outra organização com fuso diferente.
+
+### Pendências reais (não implementadas, ou implementadas sem poder
+### validar de ponta a ponta)
+
+- **Google Cloud Console**: nenhuma credencial real criada/testada nesta
+  sessão (exige acesso ao Console do usuário). Procedimento exato
+  entregue à parte na resposta desta tarefa — variáveis correspondentes
+  em `.env.example` (`GOOGLE_OAUTH_CLIENT_ID/SECRET/REDIRECT_URI`,
+  `GOOGLE_TOKEN_ENCRYPTION_KEY`).
+- **E-mail transacional**: nenhum provedor contratado. `lib/scheduling/email.ts`
+  está pronto para Resend (API HTTP simples, sem SDK) via
+  `RESEND_API_KEY`/`SCHEDULING_EMAIL_FROM` — sem essas variáveis, o
+  conteúdo do e-mail só é logado no servidor (nunca enviado), e o
+  agendamento continua funcionando normalmente mesmo assim (decisão
+  registrada: nunca travar o fluxo principal por uma integração de
+  e-mail que não existe ainda).
+- **Nada testado contra uma conta Google real** (OAuth completo, criação
+  de evento/Meet, freebusy, revogação) — só revisado por leitura de
+  código e typecheck/lint/test/build. Precisa de
+  `GOOGLE_OAUTH_CLIENT_ID/SECRET` reais para a primeira validação ao
+  vivo.
+- **Prevenção de reserva simultânea**: implementada por check-then-insert
+  dentro de uma única chamada de função Postgres (atômico), não por
+  `EXCLUDE` constraint com `btree_gist` — suficiente na escala de 3
+  pessoas (CLAUDE.md §14), mas não é a garantia mais forte possível sob
+  concorrência alta (não esperada aqui).
+- Meta Marketing: nada alterado nesta etapa, conforme instrução explícita
+  ("não é necessário alterar o módulo neste momento" — verificação de
+  segurança da conta Meta bloqueando a geração de token é externa ao
+  Qarvon OS).
+
+Typecheck, lint, testes (461 passando, incluindo
+`lib/scheduling/availability.test.ts` e `lib/scheduling/timezone.test.ts`
+novos) e build de produção — todos verdes.
