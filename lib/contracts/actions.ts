@@ -451,8 +451,13 @@ export async function previewContractTemplateAction(input: {
       legal_name: "Empresa Exemplo Fictícia LTDA",
       tax_id: "00.000.000/0001-00",
     };
+    const sampleOrganization = {
+      name: "Organização de exemplo (fictícia)",
+      legal_name: "Organização de Exemplo Fictícia LTDA",
+      tax_id: "00.000.000/0002-00",
+    };
 
-    const rendered = renderContractSections(input.sections, sampleContract, sampleClient);
+    const rendered = renderContractSections(input.sections, sampleContract, sampleClient, sampleOrganization);
     return { status: "success", rendered, unknownPlaceholders };
   } catch (error) {
     console.error("previewContractTemplateAction: erro inesperado", error);

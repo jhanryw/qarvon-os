@@ -1735,3 +1735,95 @@ Revisão final de prontidão da V1 sem ampliação de escopo e sem iniciar V2:
 - Script de diagnóstico ganhou consulta 9: confirma, pela fonte das funções em `pg_proc` (nunca dados/segredos), se o corpo atual já referencia `extensions.pgp_sym_*` (migration aplicada) ou ainda `public.pgp_sym_*` (pendente).
 - `npm run typecheck`/`lint`/`test`/`build` revalidados após a reescrita da migration (nenhum código TypeScript foi alterado nesta parte, só o arquivo `.sql`).
 - **Pendência:** proprietário precisa colar o arquivo `.sql` inteiro de uma vez no SQL Editor (ou `psql -f`) e confirmar o salvamento na aplicação hospedada antes de a integração ser declarada validada.
+
+---
+
+## Finalização da V1 — Etapa 1: Central de configurações (2026-12-05)
+
+Metodologia confirmada permanente (CLAUDE.md §0/AGENTS.md) — nesta e nas
+próximas etapas da finalização da V1, toda validação SQL usa Postgres
+descartável e isolado localmente (nunca produção); todas as validações
+funcionais continuam exclusivas do proprietário na VPS.
+
+**Contexto da Meta Marketing API confirmado pelo proprietário**: migration
+do pgcrypto aplicada, salvamento/recuperação de token funcionando,
+comunicação real com a Meta funcionando, `v27.0` configurada, duas contas
+descobertas com sucesso. Sincronização de métricas e descoberta de
+**todas** as contas (BMs de clientes compartilhadas com a BM da Qarvon)
+ainda **não confirmadas** — pendente de validação pelo proprietário
+(etapa 2, Integrações).
+
+### Implementado
+
+- **Configurações da organização** (`app/(app)/configuracoes/organizacao/`,
+  `lib/organizations/`): razão social, CNPJ, endereço, telefone, e-mail,
+  logo (URL, reservado para uso futuro) e fuso horário, editáveis só por
+  ADMIN. Nova migration `20261208100000_add_organization_profile_fields.sql`
+  (colunas em `organizations` + RPC `update_organization_settings`).
+- **Dados da CONTRATADA nos contratos passam a vir da organização**
+  (`lib/contracts/render.ts`: `contratada_razao_social`/`contratada_cnpj`),
+  sem alterar nenhum template ou contrato já gerado — ver
+  `docs/DECISIONS.md` #53.
+- **Rota órfã corrigida**: `/configuracoes/agenda` (conexão Google
+  Calendar + disponibilidade comercial, já funcional) não tinha link em
+  lugar nenhum da navegação — adicionada ao subnav de Configurações.
+- Subnav de Configurações reorganizado (`settings-subnav.tsx`): Organização,
+  Serviços, Comercial (ex-"Pipeline"), Produção, Agenda, Meta Conversions
+  API, Meta Marketing API. `/configuracoes` (redirect raiz) passa a
+  apontar para Organização.
+
+### Já existia e foi reaproveitado
+
+- Padrão de RPC SECURITY DEFINER com validação de ADMIN interna (igual a
+  `upsert_meta_marketing_integration`).
+- Componentes de UI (`Card`, `Input`, `Label`, `Button`) e padrão de
+  Server Action com `ActionResult`/`friendlyMessage` (igual a
+  `meta-marketing/actions.ts`).
+- `getTenantContext()` já retornava `organization` — só passou a ser
+  usada em `lib/contracts/mutations.ts`.
+
+### Banco
+
+- Migration nova: `20261208100000_add_organization_profile_fields.sql`
+  (ADD COLUMN + RPC nova). Validada localmente com Postgres 17 isolado:
+  ADMIN consegue salvar; SALES é rejeitado com `QARVON_NO_ACCESS`; nenhum
+  dado de produção foi tocado.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (484 passed
+| 1 skipped), `npm run build` ✅ (38 rotas, incluindo `/configuracoes/organizacao`).
+
+### Pendências desta etapa (dependem do proprietário)
+
+- Aplicar `20261208100000_add_organization_profile_fields.sql` manualmente
+  no Supabase.
+- Preencher os dados reais da organização em `/configuracoes/organizacao`
+  na aplicação hospedada.
+- Confirmar que o formulário salva e recarrega corretamente na VPS.
+
+### Escopo restante da finalização da V1 (próximas etapas, não iniciado)
+
+Conforme priorização do proprietário — cada uma é uma etapa própria,
+commit separado:
+
+2. **Integrações e diagnóstico**: Equipe e permissões (gestão de
+   usuários), Central de integrações (página de status: Meta Marketing,
+   Meta Conversions, Google Calendar/Meet, Formulário, Resend),
+   finalização da Meta Marketing API (importação histórica na UI,
+   contas compartilhadas por parceiros, roteiro de comparação manual),
+   Google Calendar/Meet (documentação de configuração + testes manuais),
+   Formulário comercial/agendamento público (revisão do fluxo), área de
+   diagnóstico e segurança.
+3. **Automações e jobs**: inventário de rotinas manuais vs.
+   automatizáveis, endpoints protegidos novos onde faltam, documentação
+   de cron para o EasyPanel.
+4. **Pendências financeiras**: receita contratada futura, testes de
+   rateio, imutabilidade histórica, idempotência de geração de
+   mensalidades, atomicidade, pagamentos parciais concorrentes,
+   renovação/rescisão.
+5. **Segurança e preparação operacional**: revisão pontual de RLS/RPCs/
+   endpoints relacionados a esta entrega, procedimentos de backup/
+   restauração do Supabase self-hosted.
+
+Nenhuma delas foi iniciada nesta entrega.

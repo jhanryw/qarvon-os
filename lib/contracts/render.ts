@@ -21,9 +21,22 @@ export interface ContractRenderClient {
   tax_id: string | null;
 }
 
+// Dados da CONTRATADA (a própria Qarvon) — opcional por compatibilidade:
+// modelos existentes têm "JOBS EMPREENDIMENTOS" fixo no texto da cláusula
+// (não um placeholder), então nenhum contrato já gerado é afetado; um
+// modelo editado para usar {{contratada_razao_social}}/{{contratada_cnpj}}
+// passa a refletir os dados cadastrados em Configurações → Organização
+// (lib/organizations), nunca duplicados em outra tabela.
+export interface ContractRenderOrganization {
+  name: string;
+  legal_name: string | null;
+  tax_id: string | null;
+}
+
 export function buildPlaceholders(
   contract: Contract,
   client: ContractRenderClient,
+  organization?: ContractRenderOrganization,
 ): Record<string, string> {
   const valorFormatado = formatMoney(contract.monthly_value ?? contract.total_value);
 
@@ -38,6 +51,12 @@ export function buildPlaceholders(
   return {
     contratante_razao_social: client.legal_name || client.trade_name,
     contratante_cnpj: client.tax_id || "(CNPJ não informado)",
+    contratada_razao_social: organization
+      ? organization.legal_name || organization.name
+      : "(razão social da organização não configurada)",
+    contratada_cnpj: organization
+      ? organization.tax_id || "(CNPJ não informado)"
+      : "(CNPJ da organização não configurado)",
     valor_mensal: valorFormatado,
     valor_mensal_extenso: valorFormatado,
     dia_vencimento: contract.billing_day ? String(contract.billing_day) : "(dia não informado)",
@@ -66,6 +85,8 @@ export function applyPlaceholders(body: string, placeholders: Record<string, str
 export const KNOWN_PLACEHOLDER_KEYS = [
   "contratante_razao_social",
   "contratante_cnpj",
+  "contratada_razao_social",
+  "contratada_cnpj",
   "valor_mensal",
   "valor_mensal_extenso",
   "dia_vencimento",
@@ -110,8 +131,9 @@ export function renderContractSections(
   sections: Array<{ heading: string; body: string }>,
   contract: Contract,
   client: ContractRenderClient,
+  organization?: ContractRenderOrganization,
 ): RenderedSection[] {
-  const placeholders = buildPlaceholders(contract, client);
+  const placeholders = buildPlaceholders(contract, client, organization);
   return sections.map((section) => ({
     heading: section.heading,
     body: applyPlaceholders(section.body, placeholders),

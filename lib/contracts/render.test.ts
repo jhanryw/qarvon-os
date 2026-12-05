@@ -88,6 +88,38 @@ describe("buildPlaceholders", () => {
   });
 });
 
+describe("buildPlaceholders — dados da CONTRATADA (organização)", () => {
+  it("usa legal_name da organização quando informado", () => {
+    const placeholders = buildPlaceholders(
+      baseContract(),
+      { trade_name: "Cliente", legal_name: null, tax_id: null },
+      { name: "Qarvon Media", legal_name: "Qarvon Serviços Digitais LTDA", tax_id: "11.111.111/0001-11" },
+    );
+    expect(placeholders.contratada_razao_social).toBe("Qarvon Serviços Digitais LTDA");
+    expect(placeholders.contratada_cnpj).toBe("11.111.111/0001-11");
+  });
+
+  it("usa name (nome fantasia) quando legal_name da organização não está preenchido", () => {
+    const placeholders = buildPlaceholders(
+      baseContract(),
+      { trade_name: "Cliente", legal_name: null, tax_id: null },
+      { name: "Qarvon Media", legal_name: null, tax_id: null },
+    );
+    expect(placeholders.contratada_razao_social).toBe("Qarvon Media");
+    expect(placeholders.contratada_cnpj).toBe("(CNPJ não informado)");
+  });
+
+  it("não quebra quando nenhuma organização é passada (compatibilidade)", () => {
+    const placeholders = buildPlaceholders(baseContract(), {
+      trade_name: "Cliente",
+      legal_name: null,
+      tax_id: null,
+    });
+    expect(placeholders.contratada_razao_social).toContain("não configurad");
+    expect(placeholders.contratada_cnpj).toContain("não configurad");
+  });
+});
+
 describe("applyPlaceholders", () => {
   it("replaces every occurrence of a known placeholder", () => {
     const result = applyPlaceholders("{{a}} e {{a}} de novo, com {{b}}.", { a: "X", b: "Y" });

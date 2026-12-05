@@ -396,7 +396,7 @@ export async function generateContractVersion(
   input: unknown,
 ): Promise<{ versionNumber: number; renderedContent: string }> {
   const parsed = generateContractVersionSchema.parse(input);
-  const { organizationId, profile } = await getTenantContext();
+  const { organizationId, profile, organization } = await getTenantContext();
   const supabase = (await createSupabaseClient()) as unknown as ContractsMutationClient;
 
   const { data: contract, error: contractError } = await supabase
@@ -429,7 +429,7 @@ export async function generateContractVersion(
   }
 
   const template = await getContractTemplateWithSections(contract.template_id);
-  const rendered = renderContractSections(template.sections, contract, client);
+  const rendered = renderContractSections(template.sections, contract, client, organization);
 
   // Nenhum {{...}} pode sobrar no texto final — sobrar é placeholder
   // desconhecido no modelo, nunca deve virar minuta/PDF silenciosamente

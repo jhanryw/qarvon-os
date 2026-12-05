@@ -1,16 +1,24 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 
+// Agrupamento aproximado da estrutura-alvo de Configurações (CLAUDE.md
+// "Central de configurações"): Organização, Serviços, Comercial (pipeline),
+// Produção, Agenda, Integrações. Equipe e permissões, Contratos,
+// Financeiro, Automações e Segurança ainda não têm aba própria aqui —
+// cada uma continua acessível pela sua própria área (ex.: /contratos,
+// /financeiro) até ganhar uma tela de configuração dedicada.
 const TABS = [
-  { href: "/configuracoes/pipeline", label: "Pipeline", key: "pipeline" as const },
-  { href: "/configuracoes/producao", label: "Produção", key: "producao" as const },
+  { href: "/configuracoes/organizacao", label: "Organização", key: "organizacao" as const },
   { href: "/configuracoes/servicos", label: "Serviços", key: "servicos" as const },
+  { href: "/configuracoes/pipeline", label: "Comercial", key: "pipeline" as const },
+  { href: "/configuracoes/producao", label: "Produção", key: "producao" as const },
+  { href: "/configuracoes/agenda", label: "Agenda", key: "agenda" as const },
   { href: "/configuracoes/integracoes/meta", label: "Meta Conversions API", key: "meta-conversions" as const },
   { href: "/configuracoes/integracoes/meta-marketing", label: "Meta Marketing API", key: "meta-marketing" as const },
 ];
 
 interface SettingsSubnavProps {
-  active: "pipeline" | "producao" | "servicos" | "meta-conversions" | "meta-marketing";
+  active: "organizacao" | "pipeline" | "producao" | "servicos" | "agenda" | "meta-conversions" | "meta-marketing";
 }
 
 export function SettingsSubnav({ active }: SettingsSubnavProps) {

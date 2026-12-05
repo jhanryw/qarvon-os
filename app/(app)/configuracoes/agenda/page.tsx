@@ -4,6 +4,7 @@ import { listGoogleCalendarConnections, getCommercialAvailabilityRules } from "@
 import { listOrganizationProfiles } from "@/lib/profiles/queries";
 import { GoogleConnectionCard } from "@/app/(app)/configuracoes/agenda/google-connection-card";
 import { AvailabilityRulesForm } from "@/app/(app)/configuracoes/agenda/availability-rules-form";
+import { SettingsSubnav } from "@/app/(app)/configuracoes/settings-subnav";
 
 export default async function AgendaSettingsPage({
   searchParams,
@@ -21,7 +22,9 @@ export default async function AgendaSettingsPage({
   const myConnection = connections.find((c) => c.profile_id === profile.id) ?? null;
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div>
+      <SettingsSubnav active="agenda" />
+      <div className="max-w-2xl space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-neutral-900">Agenda — Configurações</h1>
         <p className="text-sm text-neutral-500">Conexão com o Google Calendar e disponibilidade comercial.</p>
@@ -72,6 +75,7 @@ export default async function AgendaSettingsPage({
           <p className="text-sm text-neutral-500">Só administradores podem configurar a disponibilidade comercial.</p>
         </Card>
       )}
+      </div>
     </div>
   );
 }

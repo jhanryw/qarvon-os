@@ -569,23 +569,41 @@ export type Database = {
       }
       organizations: {
         Row: {
+          address: string | null
           created_at: string
+          email: string | null
           id: string
+          legal_name: string | null
+          logo_url: string | null
           name: string
+          phone: string | null
+          tax_id: string | null
           timezone: string
           updated_at: string
         }
         Insert: {
+          address?: string | null
           created_at?: string
+          email?: string | null
           id?: string
+          legal_name?: string | null
+          logo_url?: string | null
           name: string
+          phone?: string | null
+          tax_id?: string | null
           timezone?: string
           updated_at?: string
         }
         Update: {
+          address?: string | null
           created_at?: string
+          email?: string | null
           id?: string
+          legal_name?: string | null
+          logo_url?: string | null
           name?: string
+          phone?: string | null
+          tax_id?: string | null
           timezone?: string
           updated_at?: string
         }
@@ -1739,6 +1757,18 @@ export type Database = {
           p_active: boolean | null
         }
         Returns: { api_version: string; active: boolean; has_access_token: boolean }[]
+      }
+      update_organization_settings: {
+        Args: {
+          p_legal_name: string | null
+          p_tax_id: string | null
+          p_address: string | null
+          p_phone: string | null
+          p_email: string | null
+          p_logo_url: string | null
+          p_timezone: string | null
+        }
+        Returns: Database["public"]["Tables"]["organizations"]["Row"]
       }
       create_budget_period: {
         Args: {

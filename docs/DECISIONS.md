@@ -726,3 +726,47 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    diferenciada por categoria e anexa `(ref: <correlationId>)` para o
    proprietário cruzar com o log do servidor sem expor detalhes internos
    do banco — nunca o token, a chave de criptografia ou o SQL cru.
+
+## Finalização da V1 — Etapa 1: Central de configurações (2026-12-05)
+
+51. **`organizations.name` reaproveitado como nome fantasia** — não criamos
+   um `trade_name` duplicado; `name` já é o único campo exibido na
+   sidebar (`app/(app)/layout.tsx`). Campos novos (`legal_name`, `tax_id`,
+   `address`, `phone`, `email`, `logo_url`) são todos opcionais, cadastro
+   livre (mesmo padrão de `clients`, sem validação de formato de CNPJ/
+   telefone). `logo_url` é só um campo editável por ora — nenhum
+   documento gerado o usa ainda (evita abstração especulativa, CLAUDE.md
+   §3; registrado como pendência para quando o PDF de contrato ganhar
+   identidade visual).
+52. **Edição restrita por RPC `update_organization_settings` (SECURITY
+   DEFINER, `search_path = ''`, valida ADMIN internamente)** — mesmo
+   padrão de `upsert_meta_marketing_integration`; nenhuma policy de
+   UPDATE existe em `organizations`, então a RPC é o único caminho de
+   escrita. Validado localmente (Postgres 17 isolado, nunca produção):
+   ADMIN consegue salvar, SALES é rejeitado com `QARVON_NO_ACCESS`.
+53. **Dados da CONTRATADA nos contratos passam a vir da organização,
+   sem tocar templates/contratos já existentes** — `lib/contracts/
+   render.ts` ganhou `contratada_razao_social`/`contratada_cnpj`
+   (parâmetro `organization` opcional em `buildPlaceholders`/
+   `renderContractSections`, compatível com chamadas antigas). Os
+   modelos seed (`20261206150300_create_contract_templates.sql`) têm
+   "JOBS EMPREENDIMENTOS" fixo no texto da cláusula (não um
+   placeholder) — propositalmente **não alterado** aqui (seria editar
+   dado histórico de uma migration já aplicada); um modelo editado para
+   usar os novos placeholders passa a refletir Configurações →
+   Organização. Nenhum contrato já gerado é afetado (render é sempre
+   feito na hora, nunca retroativo).
+54. **Subnav de Configurações reorganizado, sem criar páginas vazias**
+   — adicionada a aba "Organização" (nova) e corrigida a aba "Agenda"
+   que existia (`/configuracoes/agenda`, com `GoogleConnectionCard` e
+   `AvailabilityRulesForm` funcionais) mas não tinha link nenhum na
+   navegação (nem na sidebar, nem no subnav) — rota órfã, só acessível
+   digitando a URL. "Pipeline" renomeado para "Comercial" no label (não
+   na rota) por ser mais claro para o usuário final. Equipe e
+   permissões, Contratos, Financeiro, Automações e Segurança **não**
+   ganharam aba própria nesta etapa — não existe ainda uma tela de
+   configuração dedicada para elas (continuam acessíveis pelas áreas
+   `/contratos`, `/financeiro` etc.); criar uma aba vazia apontando para
+   nada seria o tipo de complexidade especulativa que CLAUDE.md §3/§17
+   pede para evitar. `/configuracoes` (redirect raiz) passa a apontar
+   para `/configuracoes/organizacao` em vez de `/configuracoes/pipeline`.
