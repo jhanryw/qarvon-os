@@ -1,0 +1,151 @@
+import "server-only";
+import { GoogleAuthError } from "@/lib/google/oauth";
+
+const CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3";
+
+export interface GoogleBusySlot {
+  start: string;
+  end: string;
+}
+
+export interface GoogleEventInput {
+  calendarId: string;
+  title: string;
+  description?: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  attendeeEmails?: string[];
+  createMeetLink: boolean;
+}
+
+export interface GoogleEventResult {
+  googleEventId: string;
+  meetLink: string | null;
+  htmlLink: string;
+}
+
+async function googleFetch<T>(
+  accessToken: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${CALENDAR_API_BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    let errorReason: string | undefined;
+    try {
+      errorReason = (JSON.parse(text) as { error?: { status?: string } }).error?.status;
+    } catch {
+      // Corpo não-JSON.
+    }
+    throw new GoogleAuthError(
+      `Google Calendar API falhou (${response.status}): ${text}`,
+      response.status === 401 || errorReason === "UNAUTHENTICATED",
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+// Consulta de disponibilidade — "disponibilidade baseada exclusivamente
+// no calendário do responsável comercial" (docs/specs/06-scheduling.md):
+// esta é a chamada que lê os horários ocupados do Google em si (eventos
+// que o Qarvon OS não criou, ex.: compromissos pessoais do responsável),
+// combinada no lado do TypeScript (lib/scheduling/availability.ts) com os
+// appointments já registrados no nosso banco.
+export async function getGoogleFreeBusy(
+  accessToken: string,
+  calendarId: string,
+  from: string,
+  to: string,
+): Promise<GoogleBusySlot[]> {
+  const result = await googleFetch<{
+    calendars: Record<string, { busy: GoogleBusySlot[] }>;
+  }>(accessToken, "/freeBusy", {
+    method: "POST",
+    body: JSON.stringify({ timeMin: from, timeMax: to, items: [{ id: calendarId }] }),
+  });
+  return result.calendars[calendarId]?.busy ?? [];
+}
+
+export async function createGoogleEvent(
+  accessToken: string,
+  input: GoogleEventInput,
+): Promise<GoogleEventResult> {
+  const body: Record<string, unknown> = {
+    summary: input.title,
+    description: input.description,
+    start: { dateTime: input.startsAt, timeZone: input.timezone },
+    end: { dateTime: input.endsAt, timeZone: input.timezone },
+    attendees: input.attendeeEmails?.map((email) => ({ email })),
+  };
+
+  if (input.createMeetLink) {
+    body.conferenceData = {
+      createRequest: {
+        requestId: globalThis.crypto.randomUUID(),
+        conferenceSolutionKey: { type: "hangoutsMeet" },
+      },
+    };
+  }
+
+  const query = input.createMeetLink ? "?conferenceDataVersion=1" : "";
+  const result = await googleFetch<{
+    id: string;
+    htmlLink: string;
+    hangoutLink?: string;
+  }>(accessToken, `/calendars/${encodeURIComponent(input.calendarId)}/events${query}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+  return {
+    googleEventId: result.id,
+    meetLink: result.hangoutLink ?? null,
+    htmlLink: result.htmlLink,
+  };
+}
+
+export async function patchGoogleEvent(
+  accessToken: string,
+  calendarId: string,
+  googleEventId: string,
+  patch: { startsAt?: string; endsAt?: string; timezone?: string },
+): Promise<void> {
+  const body: Record<string, unknown> = {};
+  if (patch.startsAt) body.start = { dateTime: patch.startsAt, timeZone: patch.timezone };
+  if (patch.endsAt) body.end = { dateTime: patch.endsAt, timeZone: patch.timezone };
+
+  await googleFetch(
+    accessToken,
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}`,
+    { method: "PATCH", body: JSON.stringify(body) },
+  );
+}
+
+export async function deleteGoogleEvent(
+  accessToken: string,
+  calendarId: string,
+  googleEventId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  // 404/410: o evento já não existe no Google (ex.: apagado manualmente) —
+  // tratado como sucesso, não como erro (o objetivo — "não existir mais" —
+  // já está cumprido).
+  if (!response.ok && response.status !== 404 && response.status !== 410) {
+    const text = await response.text();
+    throw new GoogleAuthError(`Falha ao apagar evento no Google (${response.status}): ${text}`, response.status === 401);
+  }
+}

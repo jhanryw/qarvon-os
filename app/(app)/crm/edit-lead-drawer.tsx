@@ -5,6 +5,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { EditLeadForm } from "@/app/(app)/crm/edit-lead-form";
 import { LeadActivitiesPanel } from "@/app/(app)/crm/lead-activities-panel";
 import { ProposalsPanel } from "@/app/(app)/crm/proposals-panel";
+import { SchedulingLinkButton } from "@/app/(app)/crm/scheduling-link-button";
 import { loadLeadForEditAction } from "@/lib/leads/actions";
 import type { Lead, LeadSource } from "@/lib/leads/queries";
 import type { ProfileOption } from "@/lib/profiles/queries";
@@ -117,6 +118,10 @@ export function EditLeadDrawer({
             }}
           />
           <ProposalsPanel leadId={data.lead.id} />
+          <div className="mt-4 border-t border-border pt-4">
+            <p className="mb-2 text-sm font-medium text-foreground-secondary">Agendamento público</p>
+            <SchedulingLinkButton leadId={data.lead.id} />
+          </div>
           <LeadActivitiesPanel leadId={data.lead.id} />
         </>
       )}

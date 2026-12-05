@@ -10,6 +10,7 @@ import {
   Clapperboard,
   Handshake,
   Wallet,
+  CalendarDays,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
@@ -51,6 +52,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/crm/pipeline", label: "Comercial", icon: Handshake },
       { href: "/financeiro", label: "Financeiro", icon: Wallet },
+      { href: "/agenda", label: "Agenda", icon: CalendarDays },
     ],
   },
   {
