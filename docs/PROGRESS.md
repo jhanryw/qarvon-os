@@ -1037,3 +1037,39 @@ histórico, exibido ao reabrir, item aparece riscado na lista — nunca
 excluído).
 
 typecheck/lint/testes (461 passando) — verdes.
+
+## Bloqueio externo real encontrado: SUPABASE_SERVICE_ROLE_KEY é a chave de demonstração (2026-12-05)
+
+Ao validar o agendamento público ao vivo (`/agendar/[token]`), a página
+retornou erro genérico ("Não foi possível concluir"). Causa raiz
+identificada: `getPublicBookingContext`/`getPublicAvailableSlots`
+(`lib/scheduling/public-booking.ts`) usam `createAdminClient()`
+(`lib/supabase/admin.ts`, service role — necessário aqui porque a rota
+pública não tem sessão de usuário), e a chamada à API (`get_public_booking_link_context`)
+falha com 401.
+
+Decodificando o JWT de `SUPABASE_SERVICE_ROLE_KEY` em `.env.local`
+(só o payload, sem expor a chave): `{"role":"service_role","iss":"supabase-demo", ...}`.
+`iss: "supabase-demo"` é o valor literal do JWT de exemplo publicado no
+`docker-compose.yml` oficial do Supabase self-hosted — ou seja, a chave
+em uso **nunca foi regenerada** com o `JWT_SECRET` real configurado para
+esta instância no EasyPanel. `NEXT_PUBLIC_SUPABASE_ANON_KEY` tem o mesmo
+`iss: "supabase-demo"`, mas "funciona" nos demais fluxos só porque as
+chamadas autenticadas usam o JWT de sessão do usuário (assinado pelo
+GoTrue real) como `Authorization`, não a própria anon key — já a service
+role key é usada como a própria credencial de autorização, por isso é a
+única rejeitada.
+
+**Ação necessária do usuário** (não posso fazer — preciso do
+`JWT_SECRET`/`GOTRUE_JWT_SECRET` real desta instância, que não devo
+pedir em texto puro no chat): gerar um novo `service_role` JWT (e
+idealmente também `anon`) assinado com o `JWT_SECRET` real configurado
+no EasyPanel para este Supabase self-hosted (painel do Supabase Studio,
+se exposto, tem essa chave em Configurações da API; ou gerar com
+`jwt.io`/script local usando o segredo), e atualizar
+`SUPABASE_SERVICE_ROLE_KEY` em `.env.local` (e na env do EasyPanel, se o
+deploy usar env própria). Sem isso, agendamento público, e qualquer
+outra rotina que dependa de `createAdminClient()`, continuam bloqueados.
+
+**Não bloqueante para o restante do trabalho** — continuo as tarefas que
+não dependem desta chave.
