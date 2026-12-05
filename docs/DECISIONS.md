@@ -374,3 +374,25 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    reconciliar com os tokens Qarvon, e uma grade mensal com um valor por
    dia é simples o bastante para não justificar a dependência nova
    (CLAUDE.md §13/§17).
+22. **`production_stages_organization_id_position_key` precisa ser
+   `deferrable initially deferred`** (migration `20261205120000`) — sem
+   isto, `reorder_production_stages` (que atualiza a posição das etapas
+   uma de cada vez dentro da mesma transação) viola a unicidade
+   não-deferrable no meio da troca, mesmo quando o resultado final é
+   válido. Bug real encontrado na validação ao vivo (toda reordenação
+   falhava); `pipeline_stages` já usava o padrão correto
+   (`20260904001100`), só não foi replicado para produção. Nova
+   migration em vez de editar `20261205090000` (já aplicada).
+23. **Componentes client de produção que guardam dados do servidor em
+   `useState(prop)` precisam resincronizar esse estado quando o prop
+   muda** (`ProductionBoardClient`, `ProductionStageSettingsClient`) —
+   bug real encontrado na validação ao vivo: criar uma tarefa ou uma
+   etapa não aparecia na tela até um reload completo, porque
+   `router.refresh()` busca dados novos no servidor mas não remonta o
+   componente client já existente, então `useState(initialProp)` (que
+   só roda na primeira renderização) ignora o prop novo. Corrigido com
+   o padrão oficial do React "ajustar estado durante o render" (comparar
+   o prop novo com uma cópia guardada em outro `useState` e chamar
+   `setState` condicionalmente no corpo do componente), não com
+   `useEffect` — que violaria o lint `react-hooks/set-state-in-effect`
+   e ainda causaria um re-render extra.

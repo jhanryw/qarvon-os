@@ -127,6 +127,18 @@ export function ProductionStageSettingsClient({ initialStages }: ProductionStage
   const [deleteState, setDeleteState] = useState<DeleteState | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  // router.refresh() busca `initialStages` novos no servidor, mas o
+  // useState inicial não se resincroniza sozinho com um prop novo na
+  // mesma instância do componente — sem isto, criar uma etapa parecia
+  // não ter efeito até um reload completo da página. Ajuste de estado
+  // durante o render (padrão oficial do React para este caso) em vez de
+  // useEffect, que dispararia o lint react-hooks/set-state-in-effect.
+  const [prevInitialStages, setPrevInitialStages] = useState(initialStages);
+  if (initialStages !== prevInitialStages) {
+    setPrevInitialStages(initialStages);
+    setStages(initialStages);
+  }
+
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const ordered = [...stages].sort((a, b) => a.position - b.position);
 

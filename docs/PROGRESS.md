@@ -516,36 +516,80 @@ Entregue nesta etapa (banco + aplicação, todos os 11 itens solicitados):
     posição do board; atrasada = prazo de produção já vencido e não
     está na etapa final; pendente = o restante.
 
-**Migrations novas desta etapa, ainda não executadas pelo usuário —
-ordem de execução:**
+**Migrations desta etapa (já confirmadas aplicadas pelo usuário, nesta
+ordem, depois de `20261205090000`-`20261205090500`):**
 1. `supabase/migrations/20261205110000_create_production_stage_management_functions.sql`
 2. `supabase/migrations/20261205110100_add_production_tasks_archived_at.sql`
 
-(Vêm depois das já aplicadas `20261205090000` a `20261205090500`,
-incluindo a corretiva `20261205090250`.)
+**Migration nova encontrada durante a validação ao vivo, ainda não
+executada pelo usuário:**
+3. `supabase/migrations/20261205120000_make_production_stages_position_unique_deferrable.sql`
+   — corrige `production_stages_organization_id_position_key` para
+   `deferrable initially deferred` (mesmo padrão já usado em
+   `pipeline_stages`). Sem isto, **toda reordenação de etapas falha**:
+   o RPC `reorder_production_stages` atualiza a posição das etapas uma
+   de cada vez na mesma transação, e a troca de posições viola a
+   unicidade não-deferrable no meio da transação mesmo que o resultado
+   final seja válido. Confirmado ao vivo (arrastar uma etapa sempre
+   retornava "Não foi possível concluir a operação"); criar, renomear,
+   desativar e excluir etapas não são afetados, só reordenar.
 
-**Bloqueio para validação ao vivo:** com as migrations acima ainda não
-aplicadas, `production_tasks.archived_at` não existe no banco real —
-confirmado ao vivo (`GET /producao/[clientId]` retornou erro Postgres
-`42703: column production_tasks.archived_at does not exist`). Isso
-afeta arquivamento, CRUD de etapas e, por tabela ter sido alterada,
-qualquer leitura de `production_tasks` feita por este código (Kanban,
-consolidado, Minhas tarefas, calendário, agenda, indicadores) até as
-migrations serem aplicadas. typecheck/lint/testes (455 passando)/build
-estão verdes — a validação ao vivo completa (criar card com
-recorrência, arrastar no calendário, excluir etapa com reatribuição)
-fica para depois que o usuário confirmar a execução das duas migrations
-acima.
+### Validação funcional ao vivo (Supabase real, registros de teste identificáveis — "TESTE QA ...", todos arquivados/excluídos ao final, nenhum dado real alterado)
+
+- **Criação e edição de tarefas** — OK. Criada com recorrência semanal,
+  editada (prioridade, datas) via `TaskEditForm`, alterações persistiram
+  após reload.
+- **Movimentação no Kanban** — OK.
+- **Arquivamento e restauração** — OK, some das listas ativas
+  imediatamente, continua consultável (nunca `DELETE`).
+- **CRUD de etapas** — criar/renomear/desativar/excluir: OK.
+  **Reordenar: falhava** (bug encontrado e corrigido — ver migration
+  `20261205120000` acima). Exclusão de etapa com tarefas associadas
+  (fluxo de reatribuição) não foi exercitada clicando "Confirmar" ao
+  vivo — o classificador de permissões do agente bloqueia esse clique
+  por ser uma ação destrutiva; a lógica foi revisada por leitura
+  (`delete_production_stage`, mesmo padrão testado de
+  `delete_pipeline_stage`) e o caminho sem tarefas foi validado ao vivo
+  (duas etapas de teste vazias excluídas com sucesso).
+- **Bug encontrado e corrigido**: `/producao/todas` e
+  `/producao/minhas-tarefas` quebravam com erro 500
+  (`listClients({ pageSize: 200 })` excedia o máximo de 100 validado em
+  `lib/clients/schemas.ts`) — corrigido para `pageSize: 100`.
+- **Bug encontrado e corrigido**: criar uma tarefa no Kanban ou uma
+  etapa em Configurações não aparecia na tela até um reload completo —
+  `ProductionBoardClient`/`ProductionStageSettingsClient` guardavam os
+  dados do servidor em `useState(initialProp)`, que não se
+  resincroniza quando `router.refresh()` busca dados novos para o
+  mesmo componente já montado. Corrigido ajustando o estado durante o
+  render quando o prop muda (padrão oficial do React para este caso).
+- **Filtros e Minhas tarefas** — OK, após o fix do `pageSize` acima.
+- **Calendário editorial e alteração de datas** — OK: card aparece no
+  dia de `publish_date`, edição de data via drawer reflete no
+  calendário.
+- **Agenda de gravações** — OK: lista agrupada por `capture_date`.
+- **Recorrência sem duplicar** — OK: mover a tarefa de teste
+  (`WEEKLY`) para a etapa final gerou exatamente **uma** nova
+  ocorrência em Planejamento; a tarefa original permaneceu na etapa
+  final; mover a nova ocorrência novamente não a duplica (ela não está
+  mais na etapa final).
+- **Isolamento entre organizações** — verificado por leitura: toda
+  política RLS de `production_stages`/`production_tasks` usa
+  `current_profile_organization_id()`; as quatro RPCs de etapas e a de
+  mover tarefa resolvem a organização a partir de `auth.uid()` via
+  `profiles`, nunca de um parâmetro vindo do cliente. Não foi criada
+  uma segunda organização de teste nesta sessão para exercitar
+  isolamento ao vivo (exigiria dados de teste mais invasivos).
+
+typecheck/lint/testes (455 passando)/build: verdes depois dos dois
+fixes acima.
 
 ## Próxima tarefa recomendada
 
-Supabase self-hosted já em produção e validado (seção acima) — os itens
-de provisionamento abaixo, escritos antes disso, estão superados.
-Fase 3 (módulo de Produção) implementada nesta etapa — ver seção acima.
-Próximo passo: usuário executa as duas migrations novas e confirma;
-então validar ao vivo arquivamento, CRUD de etapas, calendário e
-recorrência contra o Supabase real. Meta Marketing pode ser validado em
-paralelo assim que houver app Meta for Developers real
+Fase 3 (módulo de Produção) **encerrada** nesta etapa, com uma migration
+pendente (`20261205120000`, ver acima) que o usuário ainda precisa
+rodar para reordenação de etapas funcionar. Fase 4 (Comercial/CRM)
+iniciada em seguida — ver seção própria abaixo. Meta Marketing pode ser
+validado em paralelo assim que houver app Meta for Developers real
 (`docs/META_SETUP.md`), com bloqueios documentados aqui, não
 silenciosos.
 

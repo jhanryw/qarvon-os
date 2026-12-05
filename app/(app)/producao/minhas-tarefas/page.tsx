@@ -37,7 +37,7 @@ export default async function MinhasTarefasPage({
       }),
       listProductionStages(),
       listOrganizationProfiles(),
-      listClients({ pageSize: 200 }),
+      listClients({ pageSize: 100 }),
     ]);
   } catch (error) {
     if (!(error instanceof AppError)) throw error;

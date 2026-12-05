@@ -37,6 +37,18 @@ export function ProductionBoardClient({
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
   const [, startTransition] = useTransition();
 
+  // router.refresh() busca um `board` novo no servidor (nova tarefa criada,
+  // arquivada etc.), mas o useState inicial não se resincroniza sozinho
+  // com um prop novo na mesma instância do componente — sem isto, criar
+  // uma tarefa só aparecia depois de um reload completo da página. Ajuste
+  // de estado durante o render (padrão oficial do React) em vez de
+  // useEffect, que dispararia o lint react-hooks/set-state-in-effect.
+  const [prevInitialBoard, setPrevInitialBoard] = useState(initialBoard);
+  if (initialBoard !== prevInitialBoard) {
+    setPrevInitialBoard(initialBoard);
+    setBoard(initialBoard);
+  }
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
