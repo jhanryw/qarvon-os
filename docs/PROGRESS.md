@@ -9,22 +9,20 @@ tarefa recomendada.
 
 ## Última etapa concluída
 
-**Fase 2 — Meta Marketing API: auditoria técnica, automação da
-sincronização periódica, importação histórica com progresso, alertas
-persistidos e identificação do responsável no histórico de otimizações
-(Etapa D, auditoria + automação)** — 2026-12-04.
+**Preparação para encerramento da V1 (`v1.0.0`)** — 2026-12-05
+(Fases 0–8 implementadas no escopo da V1; verificação final dos 13 módulos e
+5 fluxos de negócio, documentação operacional completa —
+`docs/DEPLOY_CHECKLIST.md`, `docs/ONBOARDING_CHECKLIST.md`,
+`docs/TEAM_GUIDE.md`, `docs/V1_RELEASE_PROPOSAL.md` — e validações de
+código executadas).
 
 ## Etapa atual
 
-Nenhuma — fim do escopo coberto nesta sessão (Fases 0-1 completas, Fase 2
-com o módulo de tráfego pago implementado, testado e com automação de
-sincronização periódica pronta para configurar, só faltando conectar a
-credenciais reais da Meta e a uma instância Supabase real — ver
-"Pendências reais" e `docs/DEPLOY_CHECKLIST.md`). Próximas fases
-(Produção, evolução de CRM, Agenda, Contratos, Financeiro) têm só
-requisitos registrados em `docs/specs/04-08`, conforme pedido no
-briefing original (não implementar fases futuras sem solicitação —
-`CLAUDE.md` §1/§3).
+**Aguardando implantação no EasyPanel, destravamento de configurações
+externas e aprovação formal do proprietário para concluir a V1** —
+nenhuma funcionalidade nova prevista para V1; V2 não iniciada (`CLAUDE.md`
+§1). Ver `docs/V1_RELEASE_PROPOSAL.md` para o estado detalhado por módulo,
+bloqueios de produção e procedimento de entrada em operação real.
 
 ## Funcionalidades implementadas nesta sessão (até agora)
 
@@ -1688,3 +1686,29 @@ da Central do cliente, sem consulta paralela), e aplica
 (`lib/dashboard-gerencial/queries.ts`/`managerial-dashboard.tsx`): KPI
 com contagem + lista dos clientes atrasados, cada um linkando para sua
 página. typecheck/lint/test(467)/build ok.
+
+---
+
+## Encerramento da V1 — Verificação operacional e proposta `v1.0.0` (2026-12-05)
+
+Revisão final de prontidão da V1 sem ampliação de escopo e sem iniciar V2:
+
+### Classificação consolidada dos módulos
+
+- **Validado ao vivo:** Autenticação (ressalva apenas para `SUPABASE_SERVICE_ROLE_KEY` demo em rotinas sem sessão), Clientes (núcleo; abas da Central do cliente da Fase 8 aguardando validação pós-migration), Produção (núcleo completo; reatribuição de etapa com tarefas reais revisada por código), CRM comercial (ressalva para revalidação de edição de proposta `DRAFT` pós-`20261206130100`, idempotência de re-fechamento e Meta CAPI externa), Contratos (ressalva para `20261207110000` e `20261207120000`), Configurações (`/configuracoes/pipeline` e `/configuracoes/producao` ao vivo; demais subáreas aguardando validação ou bloqueadas).
+- **Implementado, aguardando validação:** Serviços (`/configuracoes/servicos` e rateio por serviço dependem de `20261207120000`), Financeiro (núcleo validado ao vivo, mas geração mensal de contas e classificação automática na DRE aguardam `20261207110100` e `20261207120000`), Dashboard gerencial (`/dashboard` aguarda `20261207110100`, `20261207120000` e `20261207130000`), Relacionamento (`client_alignment_meetings` aguarda `20261207130000`).
+- **Bloqueado por configuração externa:** Tráfego pago (sem App Meta for Developers / token `ads_read`, conferência manual de `action_types` e Cron Job no EasyPanel), Formulário (`SUPABASE_SERVICE_ROLE_KEY` demo causando 401 no `createAdminClient()` + alinhamento de env do `form.qarvon.com`), Agenda (agenda interna validada ao vivo; agenda pública bloqueada pela `SUPABASE_SERVICE_ROLE_KEY` demo, Google Calendar/Meet bloqueado por ausência de OAuth Client e e-mail transacional sem Resend contratado).
+
+### Documentação operacional criada/atualizada
+
+- `docs/DEPLOY_CHECKLIST.md`: atualizado para as **100 migrations** (`20260903120000` a `20261207130000`), todas as variáveis de `.env.example`, backup prévio, build Docker, health checks (`/api/health`), jobs, integrações, smoke tests, monitoramento e rollback (sem executar deploy automático).
+- `docs/ONBOARDING_CHECKLIST.md` (novo): checklist para cadastro dos clientes reais da Qarvon sem dados fictícios.
+- `docs/TEAM_GUIDE.md` (novo): guia rápido diário e semanal para Administrador/Gestor de tráfego, Planejamento/Roteiros e Captação/Produção audiovisual.
+- `docs/V1_RELEASE_PROPOSAL.md` (novo): proposta formal de release `v1.0.0` (sem tag e sem push automático), detalhando os 13 módulos, os 5 fluxos de negócio, bloqueios, riscos, melhorias opcionais e critério de conclusão mediante aprovação do proprietário.
+
+### Validação técnica nesta entrega
+
+- `npm run typecheck` ✅
+- `npm run lint` ✅
+- `npm run test` ✅ (`44 passed | 1 skipped (45)` arquivos; `467 passed | 1 skipped (468)` testes — 1 integration skipped por design sem instância local)
+- `npx next build --webpack` ✅ (todas as 37 páginas/rotas compiladas); observação de ambiente: `npm run build` (Turbopack) falhou neste ambiente macOS durante spawn/IPC de worker PostCSS em `app/globals.css` (`node process exited before we could connect to it with exit status: 0`), devendo ser confirmado no container Linux do `Dockerfile` no EasyPanel.

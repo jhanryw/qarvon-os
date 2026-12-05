@@ -1,241 +1,197 @@
-# Qarvon OS — Checklist de implantação (nova instância Supabase + EasyPanel)
+# Qarvon OS — Checklist de Implantação e Publicação (EasyPanel + Supabase Self-Hosted)
 
-Checklist operacional para a PRIMEIRA implantação real do módulo de
-tráfego pago (Meta Marketing API), contra uma instância Supabase nova e
-um deploy real no EasyPanel. Não é um tutorial do zero: aponta para os
-documentos que já têm o procedimento detalhado (`supabase/README.md`,
-`supabase/BOOTSTRAP.md`, `docs/META_SETUP.md`, `docs/SECURITY.md`) e
-sequencia a ordem correta entre eles.
+Checklist operacional para a publicação da **V1** do Qarvon OS em produção no **EasyPanel**, conectado à instância **Supabase self-hosted** exclusiva do projeto (separada do ERP Santtorini).
 
-**Nenhum item deste checklist foi executado nesta sessão.** Não há
-instância Supabase real nem app Meta for Developers real disponíveis
-aqui — tudo abaixo foi escrito a partir do código e dos documentos já
-existentes, não validado contra infraestrutura real. Ver
-`docs/PROGRESS.md` → "Pendências reais" para o que isso implica.
+> [!CAUTION]
+> **Não execute deploy automático sem validação prévia.** Todo item abaixo deve ser conferido manualmente pelo responsável técnico / proprietário antes de liberar operação real.
 
 ---
 
-## 1. Configuração do novo Supabase
+## 1. Backup prévio (obrigatório antes de mexer no banco ou container)
 
-1. Provisionar a instância self-hosted (separada do ERP Santtorini —
-   `supabase/README.md`).
-2. Confirmar o destino da conexão antes de qualquer `psql`/CLI (nunca
-   apontar para Santtorini por engano):
+1. Confirmar que a conexão aponta para o banco do **Qarvon OS** (nunca Santtorini):
    ```sql
    select current_database(), inet_server_addr(), inet_server_port();
    ```
-3. Anotar `SUPABASE_DB_URL` (connection string direta, service role) —
-   usada nos passos 2, 3 e 6 abaixo.
-
-## 2. Variáveis de ambiente
-
-Todas em `.env.example` (nenhuma com prefixo `NEXT_PUBLIC_` exceto as
-duas já marcadas). Preencher no ambiente do EasyPanel, nunca commitar:
-
-| Variável | Server-only? | Gerar com | Observação |
-|---|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | não | — | URL pública da instância |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | não | — | chave anon da instância |
-| `SUPABASE_SERVICE_ROLE_KEY` | **sim** | — | nunca no client, nunca em log |
-| `INTEGRATION_TOKEN_PEPPER` | **sim** | `openssl rand -base64 32` | ver `supabase/BOOTSTRAP.md` |
-| `META_TOKEN_ENCRYPTION_KEY` | **sim** | `openssl rand -base64 32` | compartilhada entre Meta Conversions API e Meta Marketing API — trocar exige reprocessar tokens já salvos (`supabase/BOOTSTRAP.md` §"Importante") |
-| `META_MARKETING_SYNC_SECRET` | **sim** | `openssl rand -hex 32` | autentica o job periódico (`app/api/jobs/meta-marketing-sync`) |
-| `META_MARKETING_SYNC_INTERVAL_MINUTES` | **sim** | — | opcional, padrão 60 |
-
-## 3. Ordem de aplicação das migrations
-
-A ordem é o nome do arquivo (prefixo `YYYYMMDDHHMMSS`) — nunca aplicar
-fora de ordem, nunca pular um arquivo. Duas formas equivalentes
-(`supabase/README.md`):
-
-```bash
-# Opção 1: psql direto, em ordem, parando no primeiro erro
-for f in supabase/migrations/*.sql; do
-  echo "Applying: $f"
-  psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" || { echo "FALHOU em $f — pare e investigue"; break; }
-done
-
-# Opção 2: Supabase CLI
-supabase db push --db-url "$SUPABASE_DB_URL"
-```
-
-Total atual: **59 migrations** (`ls supabase/migrations/ | wc -l`), de
-`20260903120000_extensions_and_helpers.sql` até
-`20261204130000_create_meta_marketing_alerts.sql`. Nenhuma foi aplicada
-a uma instância real até hoje — esta será a primeira vez.
-
-Depois de aplicar, regenerar os tipos TypeScript e conferir contra
-`types/database.ts` (gerado manualmente nesta sessão, sem instância
-real para validar):
-
-```bash
-supabase gen types typescript --db-url "$SUPABASE_DB_URL" > types/database.ts
-git diff types/database.ts   # revisar diferenças antes de commitar
-```
-
-## 4. Bootstrap da organização
-
-A organização Qarvon é criada pela própria migration
-(`20260903120400_seed_qarvon_organization.sql`, idempotente) — nenhum
-passo manual aqui além de confirmar que ela existe:
-
-```sql
-select id, name, timezone from public.organizations where name = 'Qarvon';
-```
-
-## 5. Cadastro dos três usuários
-
-Procedimento completo em `supabase/BOOTSTRAP.md` §"Procedimento para
-vincular um usuário" — repetir para cada um dos três usuários:
-
-1. Criar o usuário no Supabase Auth (painel admin ou API admin);
-   anotar o `id` (UUID).
-2. Vincular o profile como service role (nunca pelo app/client):
-   ```sql
-   insert into public.profiles (id, organization_id, name, email, role, active)
-   values (
-     '<uuid-do-usuario-no-auth>',
-     (select id from public.organizations where name = 'Qarvon'),
-     'Nome da pessoa',
-     'email@qarvon.com',
-     'ADMIN', -- ou 'SALES'
-     true
-   );
-   ```
-3. Confirmar: login deve levar ao dashboard, nunca a `/sem-acesso`.
-
-## 6. Testes SQL e RLS
-
-```bash
-supabase test db   # pgTAP, requer Supabase CLI + Docker locais
-```
-
-Arquivos existentes em `supabase/tests/database/` (9 arquivos, incluindo
-`ad_accounts_isolation.sql` e `optimization_logs_isolation.sql` — ambos
-do módulo de tráfego pago): confirmar que todos passam contra a
-instância nova. Nenhum destes nunca rodou contra uma instância real até
-hoje (`supabase/README.md` §"Testes de RLS" descreve a validação
-empírica adicional já feita na fundação M0, antes deste módulo — repetir
-o mesmo tipo de validação manual para `ad_accounts`/`campaigns`/
-`ad_sets`/`ads`/`ad_metrics_daily`/`sync_log`/`budget_periods`/
-`meta_marketing_alerts`):
-
-- `anon` sem acesso a nenhuma tabela de negócio.
-- `authenticated` sem profile (ou profile de outra organização) sem
-  acesso a nenhuma linha.
-- Isolamento cross-tenant nos dois sentidos (criar dado na organização A,
-  confirmar que a organização B não vê).
-- Confirmar que `campaigns`/`ad_sets`/`ads`/`ad_metrics_daily`/`sync_log`
-  realmente **rejeitam** INSERT/UPDATE do role `authenticated` direto
-  (só SELECT — migration `20261204101200_enable_rls_meta_marketing.sql`)
-  e que o caminho real (`lib/meta-marketing/sync.ts`, via
-  `createAdminClient()`) continua funcionando apesar disso.
-- Confirmar que `meta_marketing_alerts` aceita INSERT/UPDATE apenas via
-  a RPC `record_meta_marketing_alerts` (nenhuma policy direta para
-  `authenticated` nessa tabela — ver migration
-  `20261204130000_create_meta_marketing_alerts.sql`).
-
-## 7. Configuração do Meta for Developers
-
-Procedimento completo (criar app, permissões `ads_read` obrigatória,
-usuário de sistema, geração de token) em `docs/META_SETUP.md` §1-3.
-
-## 8. Validação de permissões
-
-`docs/META_SETUP.md` §5 ("Validar a conexão") — a UI em
-`/configuracoes/integracoes/meta-marketing` já expõe isso ("Buscar contas
-na Meta" só funciona com token+permissão válidos). Confirmar
-explicitamente:
-
-- Token tem `ads_read` (obrigatória) nas contas que serão sincronizadas.
-- Token NÃO tem `ads_management` (nunca solicitada — só leitura,
-  `docs/specs/03-meta-marketing.md` §1).
-- `META_AUTH_ERROR`/`META_PERMISSION_ERROR` aparecem corretamente na UI
-  se o token for revogado/expirado (testável revogando o token
-  temporariamente).
-
-## 9. Primeira sincronização
-
-1. Configurar o token em `/configuracoes/integracoes/meta-marketing`
-   (`docs/META_SETUP.md` §4).
-2. "Buscar contas na Meta" → vincular cada conta ao cliente certo.
-3. Por conta: "Importar histórico" (até 12 meses, acompanhado de
-   progresso na própria tela) **antes** de "Sincronizar agora" — a
-   importação histórica já sincroniza entidades, então "Sincronizar
-   agora" depois dela só cobre o incremental.
-4. Confirmar em `sync_log` (histórico na tela do cliente) que o status
-   final é `SUCCESS`, não `FAILED`.
-
-## 10. Conferência de métricas com o Meta Ads Manager
-
-Nenhuma automação faz essa conferência — é manual, uma vez, por conta,
-depois da primeira sincronização:
-
-1. Abrir a mesma conta no Meta Ads Manager, mesmo intervalo de datas do
-   dashboard do Qarvon OS.
-2. Comparar `spend`, `impressions`, `clicks`, `reach` (estes nunca usam
-   `action_types`, risco de divergência é só de janela de data/fuso).
-3. Comparar `leads`/`purchases`/`conversations_started` — aqui SIM pode
-   haver divergência real: `lib/meta-marketing/action-types.ts` escolhe
-   um `action_type` por prioridade (nunca soma dois candidatos — ver
-   `docs/DECISIONS.md` "Etapa D (auditoria + automação)"), mas a lista de
-   candidatos foi escrita sem nenhuma chamada real à API ainda. Se a
-   conferência divergir, o ajuste é nessa lista, não no código de
-   agregação.
-4. **Não declarar a integração validada só por esta sessão ter
-   implementado o código** — só depois desta conferência manual contra
-   dados reais.
-
-## 11. Configuração dos jobs periódicos
-
-O endpoint (`POST /api/jobs/meta-marketing-sync`, autenticado por
-`META_MARKETING_SYNC_SECRET`) só sincroniza quando **chamado** — ele
-próprio não agenda nada. Configurar no EasyPanel:
-
-1. No mesmo projeto do Qarvon OS, criar um serviço do tipo **Cron Job**
-   (recurso nativo do EasyPanel para rodar um comando em um schedule
-   cron, num container próprio).
-2. Schedule: `0 * * * *` (a cada hora, alinhado ao padrão de
-   `META_MARKETING_SYNC_INTERVAL_MINUTES=60`) — ajustar os dois juntos se
-   mudar o intervalo.
-3. Comando (a imagem do Cron Job só precisa ter `curl`; a maioria das
-   imagens base do EasyPanel já tem):
+2. Gerar dump lógico completo do Postgres antes de aplicar qualquer migration pendente:
    ```bash
-   curl -sf -X POST \
-     -H "Authorization: Bearer $META_MARKETING_SYNC_SECRET" \
-     https://<domínio-do-qarvon-os>/api/jobs/meta-marketing-sync
+   pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges \
+     -f "backup-qarvon-$(date +%Y%m%d-%H%M%S).dump"
    ```
-   `-f` faz o `curl` falhar (exit code != 0) em resposta HTTP de erro —
-   importante para o EasyPanel registrar a execução como falha, não
-   como sucesso silencioso.
-4. Expor `META_MARKETING_SYNC_SECRET` como variável de ambiente do
-   serviço Cron Job (mesmo valor configurado no serviço principal do
-   Qarvon OS) — nunca hardcoded no comando.
-5. **Alternativa**, se o EasyPanel usado não tiver o recurso Cron Job:
-   cron dentro do próprio container do Qarvon OS (`crontab`/`supercronic`
-   na imagem Docker) rodando o mesmo `curl` contra `localhost`. Mais
-   simples de configurar no EasyPanel, mas acopla o agendamento ao
-   processo da aplicação (reiniciar o container reinicia o schedule).
-6. Confirmar funcionando: checar a resposta JSON do endpoint
-   (`{"success": true, "checked": N, "results": [...]}`) na primeira
-   execução manual (`curl` do passo 3 rodado à mão), e depois confirmar
-   que `sync_log` recebe novas linhas sem intervenção manual pelas horas
-   seguintes.
+3. Exportar/guardar uma cópia segura (fora do repositório Git) das variáveis de ambiente atuais configuradas no EasyPanel e do estado do serviço anterior (imagem/commit SHA atual) para rollback imediato.
 
-A existência do código (`app/api/jobs/meta-marketing-sync/route.ts`) **não
-é, por si só, um agendamento funcionando** — só os passos 1-6 acima
-tornam isso real.
+---
 
-## 12. Deploy no EasyPanel
+## 2. Conferência e aplicação de migrations
 
-1. Build de produção (`npm run build`) — já validado nesta sessão
-   (Turbopack, sem erros).
-2. Variáveis de ambiente (seção 2) configuradas no serviço do EasyPanel
-   antes do primeiro deploy — a aplicação falha ao iniciar sem
-   `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-3. Deploy do serviço principal (Next.js).
-4. Deploy do serviço Cron Job (seção 11) — serviço separado, mesmo
-   projeto.
-5. Smoke test pós-deploy: login com um dos três usuários (seção 5),
-   `/trafego-pago` carrega sem erro, `/configuracoes/integracoes/
-   meta-marketing` carrega sem erro.
+O repositório possui **100 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261207130000_client_alignment_meetings.sql`.
+
+1. Conferir quais migrations já foram aplicadas no banco self-hosted antes de rodar novas:
+   - Especialmente atenção às migrations mais recentes (pós-Fase 5/6/7/8) que podem estar pendentes conforme ambiente:
+     - `20261206130000_create_public_booking_link_system_function.sql`
+     - `20261206130100_allow_proposal_items_delete_when_draft.sql`
+     - `20261207110000_fix_contract_signed_at_date_type.sql`
+     - `20261207110100_fix_contract_payable_idempotency_indexes.sql`
+     - `20261207120000_financial_category_classification.sql`
+     - `20261207130000_client_alignment_meetings.sql`
+2. Aplicar **em ordem estrita de nome (`YYYYMMDDHHMMSS`)**, usando `supabase_admin` (ou usuário superuser/dono das tabelas do Supabase — ver `supabase/README.md`):
+   ```bash
+   # Opção 1: psql direto (parando no primeiro erro)
+   for f in supabase/migrations/*.sql; do
+     echo "Applying: $f"
+     psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "$f" || { echo "FALHOU em $f — pare e investigue"; break; }
+   done
+
+   # Opção 2: Supabase CLI (se histórico de migrations estiver sincronizado)
+   supabase db push --db-url "$SUPABASE_DB_URL"
+   ```
+3. Nunca editar uma migration já aplicada. Em caso de falha, parar, restaurar o backup se necessário e corrigir via nova migration.
+4. Confirmar organização e usuários (`supabase/BOOTSTRAP.md`):
+   ```sql
+   select id, name, timezone from public.organizations where name = 'Qarvon';
+   select id, name, email, role, active from public.profiles;
+   ```
+5. Conferir tipos e testes de RLS:
+   - Opcionalmente conferir `supabase gen types typescript --db-url "$SUPABASE_DB_URL"` contra `types/database.ts`.
+   - Executar os testes pgTAP em `supabase/tests/database/` (9 arquivos) em ambiente com Docker/CLI ou validar manualmente `anon`/`authenticated`/cross-tenant conforme `supabase/README.md`.
+
+---
+
+## 3. Variáveis de ambiente (EasyPanel + Build Args)
+
+Consultar `.env.example`. **Nunca commitar valores reais no Git.**
+
+| Variável | Build Arg? | Server-only? | Origem / Geração | Estado / Observação |
+|---|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | **Sim** (e runtime) | Não | URL pública do Supabase self-hosted | Obrigatória — app falha sem ela |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Sim** (e runtime) | Não | Chave `anon` assinada pelo `JWT_SECRET` real | Obrigatória — não usar chave `supabase-demo` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Não (runtime) | **Sim** | Chave `service_role` assinada pelo **`JWT_SECRET` real** da instância | **CRÍTICO:** substituir chave demo (`iss: supabase-demo`) para destravar `/agendar/[token]` e `POST /api/integrations/leads` |
+| `INTEGRATION_TOKEN_PEPPER` | Não | **Sim** | `openssl rand -base64 32` | Obrigatória para intake de leads e tokens públicos de agendamento |
+| `META_TOKEN_ENCRYPTION_KEY` | Não | **Sim** | `openssl rand -base64 32` | Cifragem `pgcrypto` (CAPI + Marketing API). Nunca trocar sem re-cifrar tokens |
+| `META_MARKETING_SYNC_SECRET` | Não | **Sim** | `openssl rand -hex 32` | Autentica `POST /api/jobs/meta-marketing-sync` |
+| `META_MARKETING_SYNC_INTERVAL_MINUTES` | Não | **Sim** | Número em minutos (padrão `60`) | Opcional |
+| `GOOGLE_OAUTH_CLIENT_ID` | Não | **Sim** | Google Cloud Console (Web App) | Necessária para conectar Google Calendar/Meet |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Não | **Sim** | Google Cloud Console | Necessária para Google Calendar/Meet |
+| `GOOGLE_OAUTH_REDIRECT_URI` | Não | **Sim** | `https://<dominio>/api/google/oauth/callback` | Deve bater caractere a caractere no Google Console |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | Não | **Sim** | `openssl rand -base64 32` | Chave própria (nunca reusar a da Meta) |
+| `RESEND_API_KEY` | Não | **Sim** | Painel Resend | Opcional na V1 (sem ela, e-mails de agendamento só logam no servidor) |
+| `SCHEDULING_EMAIL_FROM` | Não | **Sim** | Remetente verificado no Resend | Opcional na V1 (ex.: `Qarvon <agenda@qarvon.com>`) |
+
+> [!WARNING]
+> O `Dockerfile` exige `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` tanto como **Build Arguments** quanto disponíveis no estágio final (`runner`), porque o bundle client embute em build-time e `proxy.ts`/`lib/supabase/server.ts` leem em runtime.
+
+---
+
+## 4. Build e verificação pré-deploy
+
+Antes de publicar o commit no EasyPanel, confirmar localmente:
+
+```bash
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
+> **Nota sobre build local vs Docker:** o `Dockerfile` executa `npm run build` dentro de `node:22-alpine` (`WORKDIR /app`). Em caso de erro local de IPC do Turbopack em macOS, testar também `docker build` local ou `npx next build --webpack` para validar compilação antes do push.
+
+---
+
+## 5. Deploy no EasyPanel
+
+1. Configurar o serviço da aplicação no EasyPanel apontando para o repositório GitHub (branch `main` ou tag aprovada) usando o `Dockerfile` da raiz.
+2. Definir **Build Arguments** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) e **Environment Variables** da seção 3.
+3. Configurar porta interna do container: **`3000`**.
+4. Configurar domínio HTTPS com TLS ativo (ex.: `https://os.qarvon.com`).
+5. Disparar o build/deploy manualmente no painel do EasyPanel e acompanhar o log até o container subir como `healthy`.
+
+---
+
+## 6. Health checks
+
+- Endpoint da aplicação: `GET /api/health` → deve responder `200 OK` com `{"status":"ok"}` (não toca banco e não exige sessão).
+- O `Dockerfile` já define:
+  ```dockerfile
+  HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget --quiet --spider http://127.0.0.1:3000/api/health || exit 1
+  ```
+- Confirmar que o proxy reverso / EasyPanel aponta o health check para `/api/health` na porta `3000`.
+
+---
+
+## 7. Jobs periódicos
+
+1. **Sincronização da Meta Marketing API** (`POST /api/jobs/meta-marketing-sync`):
+   - O endpoint existe, mas não agenda nada sozinho.
+   - Quando a integração Meta Marketing API estiver configurada e validada:
+     - Criar um serviço do tipo **Cron Job** no EasyPanel no mesmo projeto.
+     - Schedule: `0 * * * *` (a cada 1 hora, alinhado a `META_MARKETING_SYNC_INTERVAL_MINUTES=60`).
+     - Comando:
+       ```bash
+       curl -sf -X POST \
+         -H "Authorization: Bearer $META_MARKETING_SYNC_SECRET" \
+         https://<dominio-do-qarvon-os>/api/jobs/meta-marketing-sync
+       ```
+     - Expor `META_MARKETING_SYNC_SECRET` como variável de ambiente do Cron Job (mesmo valor do app principal).
+     - Testar manualmente uma execução e conferir JSON `{"success": true, "checked": ..., "results": [...]}` e registros em `sync_log`.
+2. **Rotinas sem cron na V1 (comportamento intencional):**
+   - Geração mensal de contas a receber/pagar: acionada pelo botão **"Gerar contas do mês"** em `/financeiro`.
+   - Alertas de vencimento de contratos e clientes sem alinhamento recente: calculados na consulta ao abrir `/contratos` e `/dashboard`.
+
+---
+
+## 8. Integrações externas (pós-deploy)
+
+- [ ] **Formulário (`form.qarvon.com`)**:
+  - Confirmar se `integration_credentials` possui credencial ativa cujo hash usa o mesmo `INTEGRATION_TOKEN_PEPPER` do EasyPanel (`supabase/BOOTSTRAP.md`).
+  - Confirmar no ambiente do `form.qarvon.com` a URL de destino e o token Bearer.
+  - Enviar 1 submissão de teste identificável e verificar entrada em `lead_form_events` / `/crm`.
+- [ ] **Google Calendar / Meet** (`/configuracoes/agenda`):
+  - Cadastrar `GOOGLE_OAUTH_REDIRECT_URI` exata no Google Cloud Console.
+  - Conectar a conta Google de cada membro da equipe e validar cálculo de horários livres + criação de evento com Meet.
+- [ ] **Meta Marketing API** (`/configuracoes/integracoes/meta-marketing`):
+  - Seguir `docs/META_SETUP.md`: criar App Business + System User (`ads_read` apenas, nunca `ads_management`), salvar token na UI, clicar "Buscar contas na Meta", vincular clientes, importar histórico, sincronizar e **conferir manualmente números (`spend`, `impressions`, `clicks`, `leads`, `conversations_started`, `purchases`) contra o Meta Ads Manager**.
+- [ ] **Meta Conversions API** (`/configuracoes/integracoes/meta`):
+  - Configurar Pixel ID e access token se aplicável; validar disparo em `conversion_events` ao fechar um lead como Ganho.
+- [ ] **E-mail transacional (Resend)**:
+  - Quando contratado, configurar `RESEND_API_KEY` e `SCHEDULING_EMAIL_FROM` (domínio verificado) e testar recebimento de confirmação/cancelamento/reagendamento.
+
+---
+
+## 9. Testes de fumaça (smoke tests pós-deploy)
+
+Executar na ordem abaixo após o container subir:
+
+1. `GET https://<dominio>/api/health` → `200 {"status":"ok"}`.
+2. Acessar `/login` e autenticar com um usuário real → deve redirecionar para `/dashboard` (nunca `/sem-acesso`).
+3. Abrir `/dashboard` → indicadores gerenciais carregam sem erro 500.
+4. Abrir `/clientes`, `/producao`, `/crm/pipeline`, `/contratos`, `/financeiro`, `/agenda` → todas carregam sem erro 500.
+5. Testar `/contratos/[id]` → abrir PDF de uma minuta (`/api/contratos/[id]/pdf`) para validar `@react-pdf/renderer` em produção Linux.
+6. Testar 1 registro reversível (ex.: criar tarefa de teste em `/producao` e arquivar; gerar contas do mês em `/financeiro` se houver contrato ativo de teste ou conferir estado vazio; testar `/agendar/[token]` após corrigir `SUPABASE_SERVICE_ROLE_KEY`).
+7. Remover/arquivar qualquer dado de teste antes de iniciar o onboarding dos clientes reais.
+
+---
+
+## 10. Monitoramento de erros
+
+- **Logs do container Next.js (EasyPanel)**: acompanhar stdout/stderr nas primeiras 48h após subida, observando:
+  - Falhas estruturadas via `logSupabaseError` (sem vazar secrets).
+  - Respostas `401` ou `500` em `/api/integrations/leads`, `/api/google/oauth/callback`, `/api/contratos/[id]/pdf` e `/api/jobs/meta-marketing-sync`.
+  - Logs de envio/fallback de e-mail (`lib/scheduling/email.ts`) quando Resend ainda não estiver configurado.
+- **Logs no banco / UI**:
+  - `sync_log`: verificar falhas de sincronização ou locks travados em `/trafego-pago/[clientId]`.
+  - `conversion_events`: acompanhar status de eventos Meta CAPI em `/configuracoes/integracoes/meta`.
+  - `meta_marketing_alerts`: alertas ativos exibidos no `/dashboard` e em `/trafego-pago/[clientId]`.
+
+---
+
+## 11. Estratégia de rollback
+
+1. **Rollback apenas de código/container (sem alteração de schema incompatível)**:
+   - No EasyPanel, reimplantar o commit/imagem anterior estável e validar `GET /api/health` + smoke test de login/rotas.
+2. **Rollback com migration recém-aplicada que causou regressão**:
+   - **Antes de haver dados reais novos em produção:** restaurar o dump lógico criado na Seção 1 (`pg_restore`) para um estado limpo ou aplicar uma nova migration corretiva para frente (preferencial se já houver operação real gravada).
+   - **Nunca** editar ou apagar migrations já aplicadas em produção (`CLAUDE.md` §4); toda correção após uso real deve ser feita via nova migration versionada.
+3. **Rollback de job ou integração externa**:
+   - Pausar/desabilitar o serviço Cron Job no EasyPanel se `/api/jobs/meta-marketing-sync` causar erro recorrente.
+   - Desativar a integração na UI (`/configuracoes/integracoes/meta-marketing` ou `meta`) ou `update public.integration_credentials set active = false` sem derrubar o restante do Qarvon OS.

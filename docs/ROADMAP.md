@@ -65,78 +65,94 @@ o dashboard e os cálculos de verba produzem resultados corretos.
 
 # Fase 3 — Produção
 
-Spec: `docs/specs/04-production.md` (requisitos registrados, não
-implementado nesta sessão).
+Spec: `docs/specs/04-production.md`. **Status: implementada e validada ao vivo.**
 
-Entregas previstas: Kanban operacional por cliente de social media,
-tarefas, roteiros, calendário editorial, recorrências, integração Google
-Drive (links, nunca armazenamento de mídia no Supabase).
+Entregas realizadas: Kanban operacional por cliente de social media,
+tarefas, roteiros, arquivamento lógico, CRUD/reordenação de etapas,
+visão consolidada e "Minhas tarefas", filtros server-side, calendário
+editorial com movimentação de datas, agenda de gravações, recorrências,
+indicadores e links do Google Drive (sem armazenamento de mídia no Supabase).
 
 ---
 
 # Fase 4 — CRM
 
-Spec: `docs/specs/05-crm.md`.
+Spec: `docs/specs/05-crm.md`. **Status: implementada (núcleo validado ao vivo; intake do formulário aguarda destravamento externo de `SUPABASE_SERVICE_ROLE_KEY`).**
 
-O CRM já existe (Fases M0-M2 do roadmap anterior, ver `docs/AUDIT.md`) e é
-preservado integralmente. Esta fase é evolução, não criação:
+O CRM existente foi preservado e evoluído:
 
-- Integração do formulário próprio (`github.com/jhanryw/form`) via
-  endpoint de intake já existente
-- Conversão de lead fechado (WON) em cliente, sem duplicar registro
-- Preservação do histórico comercial (já implementado —
-  `lead_stage_history`, imutável)
+- Integração do formulário próprio (`form.qarvon.com`) via endpoint de intake `POST /api/integrations/leads` (progresso, desqualificação e submissão completa)
+- Histórico de interações (`lead_activities`), propostas (`proposals`/`proposal_items`) e dashboard comercial (`/crm/dashboard`)
+- Conversão de lead fechado (`WON`) em cliente com seleção de serviços contratados, sem duplicar registro
+- Reativação de leads perdidos (`reactivate_lead`) e preservação do histórico comercial (`lead_stage_history`, imutável)
 
 ---
 
 # Fase 5 — Agenda
 
-Spec: `docs/specs/06-scheduling.md` (requisitos registrados, não
-implementado nesta sessão).
+Spec: `docs/specs/06-scheduling.md`. **Status: implementada (agenda interna validada ao vivo; agenda pública e Google Calendar/Meet aguardando configuração externa).**
 
-Entregas previstas: agenda interna integrando calendários da equipe,
-agenda pública de disponibilidade comercial do gestor, Google Calendar,
-Google Meet, confirmações/cancelamentos/reagendamentos.
+Entregas realizadas: agenda interna integrando compromissos e overlay de
+gravações/prazos de produção, disponibilidade comercial configurável,
+fluxo OAuth2 para Google Calendar/Google Meet, agenda pública com
+confirmação/cancelamento/reagendamento por link, e camada de e-mail
+transacional pronta para Resend (fallback em log enquanto não contratado).
 
 ---
 
 # Fase 6 — Contratos
 
-Spec: `docs/specs/07-contracts.md` (requisitos registrados, não
-implementado nesta sessão — modelo de referência ainda não auditado).
+Spec: `docs/specs/07-contracts.md`. **Status: implementada e validada ao vivo (com 2 migrations finais de ajuste/rateio aguardando aplicação).**
 
-Entregas previstas: modelos de contrato, preenchimento manual, geração de
-minuta/PDF, vigência e renovação. Assinatura continua externa (Autentique).
+Entregas realizadas: modelos de contrato versionados com placeholders
+baseados nos contratos de referência da Qarvon, preenchimento e geração
+de minuta imutável, exportação em PDF, vigência, renovação vinculada,
+rescisão com motivo e alertas de vencimento. Assinatura continua externa
+(Autentique, referenciada por link do Google Drive).
 
 ---
 
 # Fase 7 — Financeiro
 
-Spec: `docs/specs/08-finance.md`.
+Spec: `docs/specs/08-finance.md`. **Status: implementada (núcleo validado ao vivo; geração mensal por contrato/recorrência e rateio DRE aguardando aplicação de migrations corretivas e revalidação).**
 
-Corresponde ao antigo M7-M11 do roadmap anterior (`docs/DATABASE.md` ainda
-registra o schema conceitual dessas fases). Entregas previstas: receitas,
-despesas, contas a pagar/receber, fluxo de caixa, DRE gerencial,
-rentabilidade por cliente. Regime de caixa e competência nunca misturados
-(`docs/METRICS.md`).
+Entregas realizadas: contas financeiras, categorias com grupo da DRE,
+centros de custo, contas a receber/pagar, pagamentos parciais, despesas
+recorrentes, fluxo de caixa, DRE gerencial com classificação por
+serviço/rateio, MRR/ARR simplificados e margem de contribuição por
+cliente. Regime de caixa e competência nunca misturados (`docs/METRICS.md`).
 
 ---
 
-# Fase 8 — Expansões
+# Fase 8 — Fechamento operacional V1 (Dashboard gerencial, Central do cliente e Relacionamento)
+
+**Status: implementada, aguardando validação ao vivo após aplicação das migrations finais.**
+
+Entregas realizadas na V1 (escopo aprovado para encerramento da primeira
+versão, sem iniciar V2):
+
+- Dashboard gerencial (`/dashboard`) com filtro por período e indicadores reais financeiros, comerciais, produção, agenda, contratos e alinhamentos atrasados
+- Central do cliente em abas (`/clientes/[id]`)
+- Relacionamento e registro de reuniões de alinhamento com frequência configurável (`client_alignment_meetings`)
+
+---
+
+# V2 — Expansões futuras (não iniciada)
 
 Sem spec formal ainda — apenas candidatas registradas em
-`docs/REFERENCES.md` e nesta seção, fora do roadmap atual:
+`docs/REFERENCES.md` e nesta seção, **fora do escopo da V1**:
 
 Google Ads, métricas orgânicas do Instagram, inteligência artificial,
 melhorias mobile, outras automações.
 
 ---
 
-# Sessão atual
+# Estado atual
 
-Trabalho desta sessão: Fase 0 completa, Fase 1 e início da Fase 2,
-conforme dependências. Ver `docs/PROGRESS.md` para o estado exato de
-execução e a próxima tarefa recomendada.
+Implementação da V1 concluída (Fases 0–8). Ver `docs/PROGRESS.md` e
+`docs/V1_RELEASE_PROPOSAL.md` para o estado detalhado por módulo,
+bloqueios externos pendentes, checklist de implantação (`docs/DEPLOY_CHECKLIST.md`)
+e critério formal de encerramento da V1 mediante aprovação do proprietário.
 
 # Fora do roadmap (sem decisão explícita)
 

@@ -5,6 +5,8 @@ pago, produção, CRM comercial, financeiro). Uso exclusivamente interno.
 
 Documentação de produto/arquitetura em [CLAUDE.md](./CLAUDE.md), [docs/VISION.md](./docs/VISION.md), [docs/PRODUCT.md](./docs/PRODUCT.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/DATABASE.md](./docs/DATABASE.md), [docs/METRICS.md](./docs/METRICS.md), [docs/ROADMAP.md](./docs/ROADMAP.md), [docs/specs/](./docs/specs/). Estado da auditoria e decisões em [docs/AUDIT.md](./docs/AUDIT.md) e [docs/DECISIONS.md](./docs/DECISIONS.md); progresso de execução em [docs/PROGRESS.md](./docs/PROGRESS.md).
 
+Guias operacionais da V1: [docs/DEPLOY_CHECKLIST.md](./docs/DEPLOY_CHECKLIST.md), [docs/ONBOARDING_CHECKLIST.md](./docs/ONBOARDING_CHECKLIST.md), [docs/TEAM_GUIDE.md](./docs/TEAM_GUIDE.md), [docs/META_SETUP.md](./docs/META_SETUP.md) e [docs/V1_RELEASE_PROPOSAL.md](./docs/V1_RELEASE_PROPOSAL.md).
+
 ## Desenvolvimento
 
 ```bash
