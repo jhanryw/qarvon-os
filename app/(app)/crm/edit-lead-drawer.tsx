@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Sheet } from "@/components/ui/sheet";
 import { EditLeadForm } from "@/app/(app)/crm/edit-lead-form";
 import { LeadActivitiesPanel } from "@/app/(app)/crm/lead-activities-panel";
+import { ProposalsPanel } from "@/app/(app)/crm/proposals-panel";
 import { loadLeadForEditAction } from "@/lib/leads/actions";
 import type { Lead, LeadSource } from "@/lib/leads/queries";
 import type { ProfileOption } from "@/lib/profiles/queries";
@@ -115,6 +116,7 @@ export function EditLeadDrawer({
               dirtyRef.current = dirty;
             }}
           />
+          <ProposalsPanel leadId={data.lead.id} />
           <LeadActivitiesPanel leadId={data.lead.id} />
         </>
       )}

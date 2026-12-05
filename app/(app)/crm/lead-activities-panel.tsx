@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,16 +34,17 @@ export function LeadActivitiesPanel({ leadId }: { leadId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Ajuste de estado durante o render (padrão oficial do React, igual
-  // production-board.tsx) em vez de useEffect: dispara o lint
-  // react-hooks/set-state-in-effect por chamar setState sincronamente no
-  // corpo do efeito.
-  const [loadedLeadId, setLoadedLeadId] = useState<string | null>(null);
-  if (leadId !== loadedLeadId) {
-    setLoadedLeadId(leadId);
-    setActivities(null);
+  // Carga inicial via useEffect: chamar startTransition (dentro de reload())
+  // durante o corpo do render lança "Cannot call startTransition while
+  // rendering" — diferente de um setState simples, que o React permite
+  // nesse ponto, uma transição assíncrona não pode ser disparada ali. Isso
+  // travava o carregamento do drawer de edição de lead por completo
+  // (encontrado ao validar o novo ProposalsPanel, que usava o mesmo
+  // padrão).
+  useEffect(() => {
     reload();
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadId]);
 
   function reload() {
     startTransition(async () => {
