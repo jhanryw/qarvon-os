@@ -39,6 +39,36 @@ export async function issuePublicBookingLink(leadId: string, baseUrl: string): P
   return `${baseUrl}/agendar/${token}`;
 }
 
+interface IssueLinkSystemRpcClient {
+  rpc(
+    fn: "create_public_booking_link_system",
+    args: { p_lead_id: string; p_token_hash: string; p_expires_at: string },
+  ): Promise<{ data: string | null; error: { message: string } | null }>;
+}
+
+// Variante de issuePublicBookingLink para o contexto do webhook de intake
+// (sem sessão de usuário) — disparada automaticamente assim que um lead
+// qualificado é criado (lib/events/dispatch.ts), para o fluxo "formulário
+// → qualificação → link de agendamento" sem exigir o clique manual no
+// CRM (que continua disponível como alternativa). Usa o client admin
+// (service role) porque não há auth.uid() neste contexto — a RPC
+// correspondente (create_public_booking_link_system) resolve
+// organization_id a partir do próprio lead, nunca confia em parâmetro.
+export async function issuePublicBookingLinkSystem(leadId: string, baseUrl: string): Promise<string> {
+  const { token, hash } = generateBookingToken();
+  const expiresAt = new Date(Date.now() + LINK_EXPIRES_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+  const admin = createAdminClient() as unknown as IssueLinkSystemRpcClient;
+  const { error } = await admin.rpc("create_public_booking_link_system", {
+    p_lead_id: leadId,
+    p_token_hash: hash,
+    p_expires_at: expiresAt,
+  });
+  if (error) throw mapQarvonError(error, "Falha ao gerar o link de agendamento automático.");
+
+  return `${baseUrl}/agendar/${token}`;
+}
+
 interface BookingContextRpcClient {
   rpc(
     fn: "get_public_booking_link_context",

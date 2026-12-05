@@ -1109,3 +1109,27 @@ código — recomendo reenviar o formulário de teste depois da correção da
 chave para confirmar ponta a ponta.
 
 typecheck/testes (`lib/integrations/*`, 75 passando) — verdes.
+
+## Geração automática do link de agendamento após qualificação (2026-12-05)
+
+Implementado por instrução explícita do usuário, substituindo a decisão
+anterior de ação manual exclusiva (`docs/DECISIONS.md` #28 tem o
+detalhe completo). Nova migration a aplicar:
+
+10. `supabase/migrations/20261206130000_create_public_booking_link_system_function.sql`
+    — nova RPC `create_public_booking_link_system`, só para
+    `service_role` (não altera nem remove a RPC original usada pelo
+    botão manual do CRM).
+
+`lib/events/dispatch.ts` agora dispara `issuePublicBookingLinkSystem` +
+tentativa de e-mail (`lib/scheduling/email.ts`, mesmo comportamento:
+sem provedor configurado, só loga) sempre que `lead.created` chega com
+`isNewLead: true` — nunca em replay de submissão duplicada.
+
+**Não validado ao vivo**: depende da migration acima ser aplicada E do
+bloqueio da `SUPABASE_SERVICE_ROLE_KEY` (seção acima) ser resolvido
+primeiro — `issuePublicBookingLinkSystem` usa `createAdminClient()`.
+Recomendo testar reenviando um lead de teste pelo endpoint depois dos
+dois.
+
+typecheck/lint/testes (461 passando) — verdes.

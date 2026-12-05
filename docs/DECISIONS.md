@@ -427,3 +427,27 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    `lost_reason_id`/`lost_note`, o que o move genérico nunca fazia. A UI
    não ganhou botão novo: o Kanban já detecta a transição LOST→OPEN (via
    drag ou pelo select "Mover para...") e chama a RPC certa por baixo.
+
+## Fase 5 — Agenda
+
+28. **Geração automática do link de agendamento após qualificação
+   (substitui a decisão anterior de ação manual exclusiva)** — a Etapa
+   inicial da Fase 5 registrou deliberadamente "ação humana explícita
+   pós-qualificação, não geração automática por lead criado"
+   (`app/(app)/crm/scheduling-link-button.tsx`). Instrução explícita do
+   usuário pediu o contrário: gerar o link automaticamente assim que o
+   lead qualificado chega ao ERP, mantendo o botão manual como
+   alternativa (nunca removido). Implementado via
+   `lib/events/dispatch.ts` (hook já existente, "lead.created" com
+   `isNewLead=true` — nunca em replay de submissão duplicada, que não
+   cria lead novo). A RPC original (`create_public_booking_link`) exige
+   `auth.uid()` (sessão de usuário autenticado do CRM) — o webhook de
+   intake não tem sessão alguma, só token de integração — por isso uma
+   RPC irmã (`create_public_booking_link_system`, migration
+   `20261206130000`) foi criada para esse contexto: mesma tabela, mesma
+   regra de negócio, mas resolve `organization_id` direto do lead (nunca
+   de parâmetro do chamador) em vez de `auth.uid()`, e é concedida só a
+   `service_role` (nunca a `anon`/`authenticated`). Envio do e-mail com o
+   link reaproveita `lib/scheduling/email.ts` (mesmo comportamento:
+   sem `RESEND_API_KEY`/`SCHEDULING_EMAIL_FROM`, só loga, nunca quebra o
+   fluxo de criação do lead).

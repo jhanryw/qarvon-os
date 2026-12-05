@@ -4,10 +4,11 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { issuePublicBookingLinkAction } from "@/lib/scheduling/public-actions";
 
-// "Acesso após a conclusão e qualificação do formulário comercial"
-// (docs/specs/06-scheduling.md) — por isso este botão é uma ação manual
-// de quem está vendo o lead no CRM (já qualificado por critério humano),
-// não um link gerado automaticamente a cada lead criado.
+// Um link já é gerado automaticamente quando o lead qualificado chega
+// pelo formulário (lib/events/dispatch.ts, docs/DECISIONS.md #28). Este
+// botão continua disponível como alternativa manual — útil para leads
+// cadastrados diretamente no CRM, ou para gerar um novo link caso o
+// automático tenha expirado/sido usado.
 export function SchedulingLinkButton({ leadId }: { leadId: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
