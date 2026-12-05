@@ -1493,6 +1493,10 @@ export type Database = {
           drive_links: string[]
           recurrence_type: Database["public"]["Enums"]["production_task_recurrence"]
           recurrence_source_task_id: string | null
+          // Coluna gerada (migration 20261209100000) — coalesce(publish_date,
+          // capture_date, production_deadline). Nunca aparece em Insert/Update:
+          // o Postgres calcula, nunca aceita valor explícito.
+          recurrence_anchor_date: string | null
           archived_at: string | null
           created_at: string
           updated_at: string

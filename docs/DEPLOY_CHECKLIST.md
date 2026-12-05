@@ -70,12 +70,14 @@ Consultar `.env.example`. **Nunca commitar valores reais no Git.**
 | `META_TOKEN_ENCRYPTION_KEY` | Não | **Sim** | `openssl rand -base64 32` | Cifragem `pgcrypto` (CAPI + Marketing API). Nunca trocar sem re-cifrar tokens |
 | `META_MARKETING_SYNC_SECRET` | Não | **Sim** | `openssl rand -hex 32` | Autentica `POST /api/jobs/meta-marketing-sync` |
 | `META_MARKETING_SYNC_INTERVAL_MINUTES` | Não | **Sim** | Número em minutos (padrão `60`) | Opcional |
+| `FINANCIAL_JOBS_SECRET` | Não | **Sim** | `openssl rand -base64 32` | Autentica `POST /api/jobs/financial-generation` |
+| `PRODUCTION_JOBS_SECRET` | Não | **Sim** | `openssl rand -base64 32` | Autentica `POST /api/jobs/production-recurrence` |
 | `GOOGLE_OAUTH_CLIENT_ID` | Não | **Sim** | Google Cloud Console (Web App) | Necessária para conectar Google Calendar/Meet |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Não | **Sim** | Google Cloud Console | Necessária para Google Calendar/Meet |
 | `GOOGLE_OAUTH_REDIRECT_URI` | Não | **Sim** | `https://<dominio>/api/google/oauth/callback` | Deve bater caractere a caractere no Google Console |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | Não | **Sim** | `openssl rand -base64 32` | Chave própria (nunca reusar a da Meta) |
-| `RESEND_API_KEY` | Não | **Sim** | Painel Resend | Opcional na V1 (sem ela, e-mails de agendamento só logam no servidor) |
-| `SCHEDULING_EMAIL_FROM` | Não | **Sim** | Remetente verificado no Resend | Opcional na V1 (ex.: `Qarvon <agenda@qarvon.com>`) |
+| `RESEND_API_KEY` | Não | **Sim** | Painel Resend | **Não usado na V1** (decisão do proprietário) — sem ela, e-mails de agendamento só logam no servidor (nunca o corpo); convidados são notificados pela notificação nativa do Google Calendar |
+| `SCHEDULING_EMAIL_FROM` | Não | **Sim** | Remetente verificado no Resend | **Não usado na V1** — ver `docs/RESEND_SETUP.md` para se/quando for contratado |
 
 > [!WARNING]
 > O `Dockerfile` exige `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` tanto como **Build Arguments** quanto disponíveis no estágio final (`runner`), porque o bundle client embute em build-time e `proxy.ts`/`lib/supabase/server.ts` leem em runtime.
@@ -153,9 +155,27 @@ npm run build
    - Testar manualmente uma execução e conferir JSON
      `{"success": true, "checked": ..., "results": [...]}` com
      `receivablesCreated`/`payablesCreated` por organização.
-3. **Rotinas sem cron na V1 (comportamento intencional):**
-   - Alertas de vencimento de contratos e clientes sem alinhamento recente: calculados na consulta ao abrir `/contratos` e `/dashboard` (nenhum envio de e-mail/notificação ainda — ver `docs/PROGRESS.md`, Etapa 3).
-   - Lembretes de reunião (agenda): não implementados nesta etapa — nenhuma rotina manual equivalente existia para automatizar (ver `docs/DECISIONS.md`).
+3. **Geração de tarefas recorrentes de produção**
+   (`POST /api/jobs/production-recurrence`):
+   - Idempotente (índice único por série + data de referência,
+     migration `20261209100000`) — rodar mais de uma vez no mesmo dia
+     nunca duplica a mesma ocorrência.
+   - Criar um serviço do tipo **Cron Job** no EasyPanel no mesmo projeto.
+   - Schedule: `0 6 * * *` (1x/dia).
+   - Comando:
+     ```bash
+     curl -sf -X POST \
+       -H "Authorization: Bearer $PRODUCTION_JOBS_SECRET" \
+       https://<dominio-do-qarvon-os>/api/jobs/production-recurrence
+     ```
+   - Expor `PRODUCTION_JOBS_SECRET` como variável de ambiente do app
+     principal e do Cron Job (gerar com `openssl rand -base64 32`).
+   - Testar manualmente uma execução e conferir JSON
+     `{"success": true, "checked": ..., "results": [...]}` com `created`
+     por organização.
+4. **Rotinas sem cron na V1 (comportamento intencional):**
+   - Alertas de vencimento de contratos e clientes sem alinhamento recente: calculados na consulta ao abrir `/contratos` e `/dashboard` (nenhum envio de e-mail/notificação ainda — ver `docs/PROGRESS.md`).
+   - Lembretes personalizados de reunião por e-mail: fora da V1 (decisão explícita do proprietário — ver `docs/DECISIONS.md`). Convidados de reunião são notificados pela notificação nativa do Google Calendar quando aplicável.
 
 ---
 

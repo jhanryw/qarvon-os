@@ -864,3 +864,52 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    antecedência do lembrete?) — inventar essa regra sem definição do
    proprietário violaria CLAUDE.md §1. Registrado aqui como decisão
    pendente de escopo, não como pendência técnica.
+
+63. **Resend opcional na V1 — decisão explícita do proprietário.** O
+   provedor não é contratado. A integração já era tecnicamente opcional
+   (nenhum fluxo falhava sem ela), mas três ajustes tornaram isso
+   explícito e removeram a dependência residual de notificação por
+   e-mail: (1) convite de usuário (`lib/team/mutations.ts`) já usava
+   `generateLink`, nunca SMTP — confirmado e documentado, nenhuma
+   mudança de código necessária; (2) convidados de reunião (lead com
+   e-mail) agora recebem a notificação nativa do Google Calendar
+   (`sendUpdates=all`, `lib/google/calendar.ts`) em vez de depender de
+   e-mail próprio; (3) links de cancelamento/reagendamento já eram
+   acessíveis diretamente pela URL, independente do Resend — confirmado,
+   não alterado. Lembretes personalizados de reunião por e-mail ficam
+   fora da V1 (decisão explícita do proprietário, não implementados).
+   Nenhum outro provedor de e-mail foi implementado.
+64. **Geração automática de tarefas recorrentes de produção —
+   decisões de negócio tomadas na ausência de definição explícita,
+   documentadas para revisão.** A estrutura (`recurrence_type`,
+   `recurrence_source_task_id`) já existia desde a Fase 3, mas nunca
+   gerava nada — só rotulava a tarefa na UI. Decisões tomadas para
+   implementar a geração (`lib/production/recurrence.ts`):
+   - **Data de referência da série** = `coalesce(publish_date,
+     capture_date, production_deadline)` (nova coluna gerada
+     `recurrence_anchor_date`, migration `20261209100000`) — publicação
+     tem prioridade por ser o compromisso mais externo/visível.
+   - **Momento da geração**: quando a data de referência da ÚLTIMA
+     ocorrência + intervalo (7/14 dias ou 1 mês) já chegou ou passou, no
+     fuso horário da organização — sem antecedência extra. Job diário
+     cobre isso com no máximo 1 dia de atraso.
+   - **Desativar recorrência** = editar `recurrence_type` da ÚLTIMA
+     ocorrência da série para `NONE` na tela já existente
+     (`task-edit-form.tsx`) — nenhuma coluna nova precisa disso.
+   - **Nova ocorrência**: começa na primeira etapa ativa do Kanban (por
+     `position`), nunca herda a etapa da ocorrência anterior; `drive_links`
+     nunca é herdado; as três datas (prazo/captação/publicação) são
+     deslocadas pelo mesmo número de dias, preservando o espaçamento
+     relativo entre elas.
+   - **Idempotência/concorrência**: índice único "cheio" (não parcial —
+     mesmo motivo de `20261207110100_fix_contract_payable_idempotency_indexes.sql`,
+     upsert do PostgREST não infere índice parcial) em
+     `(recurrence_source_task_id, recurrence_anchor_date)` — duas
+     execuções concorrentes do job nunca duplicam a mesma ocorrência.
+   - **Preservação de tarefas concluídas**: o módulo só faz `INSERT`,
+     nunca `UPDATE` em uma tarefa existente — nenhuma tarefa já
+     concluída/arquivada é tocada.
+   Se a prioridade real de negócio entre publish_date/capture_date/
+   production_deadline, ou o momento exato de geração, for diferente do
+   assumido aqui, é um ajuste pequeno e localizado (ordem do `coalesce`
+   e/ou antecedência em `nextAnchorDate`), não uma migration nova.

@@ -2003,3 +2003,68 @@ Etapa 4 — Consolidação financeira (receita contratada futura,
 alocações/rateios, atomicidade, pagamentos parciais concorrentes,
 renovação/rescisão) — iniciada na sequência, conforme instrução do
 proprietário.
+
+---
+
+## Resend opcional + recorrências de produção — 2026-12-05
+
+Continuação da finalização da V1, antes da Etapa 4. Commit local
+próprio.
+
+### Implementado
+
+- **Resend opcional**: confirmado que nenhum fluxo crítico depende de
+  SMTP (convite de equipe já usava `generateLink`, sem envio de
+  e-mail). Convidados de reunião (lead com e-mail) agora recebem a
+  notificação nativa do Google Calendar (`sendUpdates=all` em
+  `lib/google/calendar.ts`/`lib/scheduling/google-sync.ts`) em vez de
+  depender de e-mail próprio. `docs/RESEND_SETUP.md` e `.env.example`
+  atualizados para deixar explícito que a ausência do Resend não é
+  erro/bloqueio da V1.
+- **Recorrências de produção**: nova migration
+  `20261209100000_production_task_recurrence_generation.sql` (coluna
+  gerada `recurrence_anchor_date` + índice único) e novo módulo
+  `lib/production/recurrence.ts` com
+  `generateRecurringProductionTasksForAllOrganizations()`, exposto via
+  `POST /api/jobs/production-recurrence` (mesmo padrão de segredo/
+  isolamento de falha dos outros jobs). Decisões de negócio tomadas na
+  ausência de definição explícita documentadas em `docs/DECISIONS.md` #64
+  (data de referência, momento da geração, como desativar, o que a
+  nova ocorrência herda, idempotência/concorrência, preservação de
+  tarefas concluídas).
+
+### Arquivos principais alterados/criados
+
+`lib/google/calendar.ts`, `lib/google/calendar.test.ts`,
+`lib/scheduling/google-sync.ts`,
+`supabase/migrations/20261209100000_production_task_recurrence_generation.sql`,
+`lib/production/recurrence.ts`, `lib/production/recurrence.test.ts`,
+`app/api/jobs/production-recurrence/{route.ts,route.test.ts}`,
+`types/database.ts`, `.env.example`, `docs/{RESEND_SETUP,GOOGLE_SETUP,DEPLOY_CHECKLIST,DECISIONS}.md`.
+
+### Banco
+
+Uma migration nova: `20261209100000_production_task_recurrence_generation.sql`
+(coluna gerada + índice único "cheio", validada em Postgres local
+descartável — aplicação limpa, geração de ocorrência, rejeição de
+duplicata na mesma série/data, série diferente com mesma data
+funcionando normalmente). Pendente de aplicação manual pelo
+proprietário.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (507 passed
+| 1 skipped — 13 testes novos), `npm run build` ✅ (43 rotas, incluindo
+`/api/jobs/production-recurrence`).
+
+### Pendências desta etapa (dependem do proprietário)
+
+- Aplicar `20261209100000_production_task_recurrence_generation.sql`
+  manualmente no Supabase.
+- Configurar `PRODUCTION_JOBS_SECRET` no EasyPanel e criar o Cron Job
+  (`docs/DEPLOY_CHECKLIST.md` §7).
+- Validar na VPS que uma tarefa com recorrência WEEKLY/BIWEEKLY/MONTHLY
+  gera a próxima ocorrência corretamente antes de confiar no job.
+- Revisar as decisões de negócio documentadas em `docs/DECISIONS.md` #64
+  (prioridade de data, momento de geração) — ajuste pequeno e
+  localizado se a regra real do negócio for diferente.
