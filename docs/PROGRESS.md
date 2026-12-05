@@ -1164,6 +1164,36 @@ registrado): warning de hidratação no Kanban (`/crm/pipeline`) —
 "hoje" como timestamp relativo provavelmente calculado diferente no
 servidor e no cliente. Não bloqueia nenhuma funcionalidade testada.
 
+## Fase 6 — Contratos: início de auditoria do modelo de referência (2026-12-05)
+
+Abri o Google Doc indicado no briefing
+(`[BERTIS] CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE MARKETING E PUBLICIDADE
+DIGITAL 2`) — acessível em modo de visualização (sem login). Confirmado
+por leitura do índice/estrutura (não do corpo completo do texto): 7
+seções — Obrigações das Partes, Pagamento, Rescisão Contratual, Prazo e
+Renovação, Confidencialidade, Foro, Cláusulas Gerais.
+
+**Auditoria incompleta de propósito**: o corpo do texto (cláusulas
+reais) é renderizado pelo Google Docs num canvas, não como texto simples
+— extrair o conteúdo legal completo exigiria um passo adicional (ex.:
+`Arquivo → Fazer download → Texto simples`) e, mais importante, o título
+indica que este documento é o contrato **já preenchido de um cliente
+específico** ("Bertis"), não necessariamente um modelo em branco
+genérico. Ler e copiar cláusulas de um contrato de cliente real como se
+fosse o texto-modelo da Qarvon seria inventar/assumir estrutura
+(`docs/specs/07-contracts.md`: "não inventar cláusulas nem estrutura
+antes dessa auditoria" — `CLAUDE.md` §1).
+
+**Decisão necessária antes de implementar o conteúdo jurídico**:
+confirmar se este documento é de fato o modelo a reaproveitar (ou se
+existe uma versão em branco/genérica), e exportar/colar o texto real das
+cláusulas para dentro do Qarvon OS (eu não devo redigir cláusulas
+contratuais novas). A estrutura de dados (schema de `contracts`/
+`contract_templates`, biblioteca de geração de PDF) ainda não foi
+implementada nesta sessão — decisão de arquitetura apresentada ao
+usuário antes de começar (`CLAUDE.md` §1), não implementada por conta
+própria.
+
 ## Geração automática do link de agendamento após qualificação (2026-12-05)
 
 Implementado por instrução explícita do usuário, substituindo a decisão
