@@ -11,6 +11,7 @@ import {
   Handshake,
   Wallet,
   CalendarDays,
+  FileText,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
@@ -51,6 +52,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Gestão",
     items: [
       { href: "/crm/pipeline", label: "Comercial", icon: Handshake },
+      { href: "/contratos", label: "Contratos", icon: FileText },
       { href: "/financeiro", label: "Financeiro", icon: Wallet },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },
     ],

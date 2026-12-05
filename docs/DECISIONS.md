@@ -451,3 +451,37 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    link reaproveita `lib/scheduling/email.ts` (mesmo comportamento:
    sem `RESEND_API_KEY`/`SCHEDULING_EMAIL_FROM`, só loga, nunca quebra o
    fluxo de criação do lead).
+
+
+## Fase 6 — Contratos
+
+29. **Modelo de contrato = cláusulas com placeholder, não texto livre
+   nem um construtor de cláusulas genérico** — `contract_templates` +
+   `contract_template_sections` guardam a redação jurídica real (já em
+   uso pela Qarvon, extraída dos 3 contratos de referência) com
+   `{{campo}}` no lugar de todo dado que varia por contrato. Alternativa
+   descartada: um "clause builder" configurável (cláusulas montadas por
+   regras) — over-engineering para 3 modelos conhecidos e um time de 3
+   pessoas (CLAUDE.md §17).
+30. **`contracts.billing_type` reaproveita o enum `client_service_billing_type`**
+   (ONE_TIME/RECURRING) em vez de um enum próprio — mesmo conceito de
+   negócio de `client_services`, evita duplicar regra (CLAUDE.md §9).
+31. **`@react-pdf/renderer` como biblioteca de geração de PDF** (nova
+   dependência) — escolhida sobre uma solução baseada em headless
+   browser (ex.: Puppeteer) por ser pura JS, sem binário de Chromium para
+   manter no Supabase self-hosted, e por o documento ser texto
+   estruturado (cláusulas), não um layout visual complexo que
+   justificasse um motor de renderização de página completo.
+32. **"Valor por extenso" não implementado** — os contratos de
+   referência escrevem o valor em texto e em número
+   ("mil e quinhentos reais (R$ 1.500,00)"); converter número para texto
+   por extenso em PT-BR corretamente (plural, feminino/masculino,
+   centavos) é um problema não trivial e não foi pedido explicitamente.
+   `lib/contracts/render.ts` usa o mesmo valor formatado nas duas
+   posições do placeholder como simplificação deliberada — revisitar se
+   o usuário pedir o texto por extenso de fato.
+33. **Autentique (assinatura eletrônica) fica fora do Qarvon OS por
+   instrução explícita** — `contracts.signed_file_url`/`signed_at`
+   existem só como referência manual ao arquivo assinado externamente;
+   nenhuma integração com a API do Autentique foi implementada ou é
+   esperada nesta fase.

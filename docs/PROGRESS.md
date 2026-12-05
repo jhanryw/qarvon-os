@@ -1217,3 +1217,87 @@ Recomendo testar reenviando um lead de teste pelo endpoint depois dos
 dois.
 
 typecheck/lint/testes (461 passando) — verdes.
+
+## Fase 6 — Contratos: módulo inicial (2026-12-05)
+
+Os 3 PDFs de referência fornecidos pelo usuário (Bertis, Protect, Foco
+Segurança — contratos reais já preenchidos, confirmado pelo usuário)
+foram lidos na íntegra para extrair a estrutura comum e os pontos que
+variam por contrato. **Nenhum dado específico desses 3 clientes (razão
+social, CNPJ, valor, data, prazo) foi copiado para código, migration,
+teste ou seed** — só a redação jurídica genérica das cláusulas comuns
+(obrigações, pagamento, rescisão, prazo, confidencialidade, foro,
+disposições gerais, assinatura) foi preservada, com todo dado variável
+como placeholder `{{campo}}`. "JOBS EMPREENDIMENTOS" e o foro de
+Natal/RN são dados da própria Qarvon (CONTRATADA em todos os três
+originais), não de cliente — por isso ficam fixos no texto, não como
+placeholder.
+
+Novas migrations a aplicar, em ordem:
+
+11. `20261206150000_create_contract_templates.sql` — `contract_templates`
+    + `contract_template_sections` (modelo = conjunto ordenado de
+    cláusulas com placeholders), RLS por organização.
+12. `20261206150100_create_contracts.sql` — enum `contract_status`
+    (DRAFT/ACTIVE/EXPIRED/TERMINATED), tabela `contracts` (reaproveita
+    `client_service_billing_type`, já existente, em vez de um enum
+    próprio), `contract_services` (vínculo N:N com `client_services`),
+    RLS.
+13. `20261206150200_create_contract_versions.sql` — snapshot imutável do
+    texto gerado a cada vez que a minuta é (re)gerada — nunca
+    sobrescrito, mesmo raciocínio de proposals enviadas.
+14. `20261206150300_seed_default_contract_templates.sql` — 3 modelos
+    iniciais ("Social media", "Tráfego pago", "Social media + Tráfego
+    pago"), refletindo as 3 combinações de objeto observadas nos
+    contratos de referência, com texto 100% genérico/placeholder.
+
+Implementado em código (`lib/contracts/*`, `app/(app)/contratos/*`,
+`app/api/contratos/[id]/pdf/route.ts`):
+
+- CRUD de contrato (criar/editar enquanto DRAFT, nunca depois —
+  CLAUDE.md §6), vínculo a cliente/proposta/modelo/serviços contratados
+  (`client_services`).
+- Transição de status DRAFT→ACTIVE→(EXPIRED|TERMINATED), sem volta,
+  histórico preservado (mesmo padrão de `proposals`/`VALID_TRANSITIONS`).
+- Geração de minuta: `generateContractVersion` substitui os placeholders
+  do modelo pelos dados do contrato/cliente (`lib/contracts/render.ts`,
+  testado em `render.test.ts`) e grava uma nova versão imutável
+  (`contract_versions`). "Valor por extenso" não foi implementado (só o
+  valor formatado é usado nas duas posições do texto) — gerar número por
+  extenso em PT-BR corretamente é não trivial e não foi pedido
+  explicitamente; registrado aqui como simplificação deliberada, não
+  esquecimento.
+- Exportação em PDF (`GET /api/contratos/[id]/pdf?version=N`) via nova
+  dependência `@react-pdf/renderer` — escolhida por ser pura JS (sem
+  Chromium/headless browser, mais simples de manter no Supabase
+  self-hosted) e adequada a documento de texto estruturado; decisão
+  registrada em `docs/DECISIONS.md` (nova dependência, CLAUDE.md §13).
+- UI: lista de contratos (`/contratos`), criação/edição, detalhe com
+  transições de status, geração de minuta e histórico de versões com
+  link para o PDF de cada uma.
+- Estrutura preparada para contas-a-receber futuro: `contracts` já tem
+  `monthly_value`/`billing_day`/`starts_at`/`ends_at` como colunas
+  tipadas (não jsonb), prontas para uma Fase futura consultar
+  diretamente — nenhuma tabela de cobrança foi criada agora (fora de
+  escopo, CLAUDE.md §2).
+- Autentique (assinatura eletrônica) **não foi integrado** — só os
+  campos `signed_file_url`/`signed_at` existem, para referenciar
+  manualmente o arquivo assinado fora do sistema, por instrução
+  explícita do usuário.
+
+**Não validado ao vivo**: as 4 migrations acima ainda não foram
+aplicadas pelo usuário no Supabase self-hosted — typecheck/lint/testes
+novos (467 passando) estão verdes, e a página `/contratos` foi testada
+no navegador só até confirmar que o erro observado é exatamente "tabela
+não existe" (`PGRST205`, migrations pendentes), não um bug de código.
+Validação completa (criar contrato, gerar minuta, abrir PDF, mudar
+status) pendente para depois de aplicadas.
+
+**Pendência não relacionada, ainda bloqueada**: `SUPABASE_SERVICE_ROLE_KEY`
+em `.env.local` era, na última verificação desta sessão, ainda a key de
+demonstração do self-hosted (`iss: "supabase-demo"`, 401 via curl) — não
+reconferido nesta etapa (foco em Fase 6). Todas as validações que
+dependem de
+`createAdminClient()` (booking automático, intake de leads via
+form.qarvon.com) continuam bloqueadas até o usuário trocar essa key no
+EasyPanel e confirmar.

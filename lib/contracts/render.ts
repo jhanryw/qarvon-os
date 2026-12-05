@@ -1,0 +1,75 @@
+import type { Contract } from "@/lib/contracts/queries";
+
+// Preenche os placeholders {{campo}} do modelo com os dados do contrato e
+// do cliente — nunca o inverso (o texto do modelo nunca é alterado aqui).
+// "Por extenso" do valor não é gerado (converter número em texto por
+// extenso em PT-BR é um problema não trivial, CLAUDE.md §13/§17): o mesmo
+// valor formatado é usado nas duas posições do modelo.
+function formatMoney(value: string | number | null): string {
+  if (value === null) return "(valor não informado)";
+  return Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return "(data não informada)";
+  return new Date(`${value}T00:00:00`).toLocaleDateString("pt-BR");
+}
+
+export interface ContractRenderClient {
+  trade_name: string;
+  legal_name: string | null;
+  tax_id: string | null;
+}
+
+export function buildPlaceholders(
+  contract: Contract,
+  client: ContractRenderClient,
+): Record<string, string> {
+  const valorFormatado = formatMoney(contract.monthly_value ?? contract.total_value);
+
+  const clausulaMultaRescisoria = contract.termination_fee_percent
+    ? `Em caso de rescisão antecipada por parte da CONTRATANTE, será devida multa equivalente a ${Number(contract.termination_fee_percent).toLocaleString("pt-BR")}% sobre o valor restante do contrato.`
+    : "Não há multa rescisória específica além dos valores proporcionais já previstos nesta cláusula.";
+
+  const clausulaRenovacao = contract.auto_renew
+    ? `Este contrato será renovado automaticamente por períodos iguais, salvo manifestação em contrário de qualquer das partes com ${contract.renewal_notice_days ?? 30} dias de antecedência.`
+    : "Este contrato não se renova automaticamente, podendo ser prorrogado mediante novo acordo entre as partes.";
+
+  return {
+    contratante_razao_social: client.legal_name || client.trade_name,
+    contratante_cnpj: client.tax_id || "(CNPJ não informado)",
+    valor_mensal: valorFormatado,
+    valor_mensal_extenso: valorFormatado,
+    dia_vencimento: contract.billing_day ? String(contract.billing_day) : "(dia não informado)",
+    forma_pagamento: contract.payment_method || "via transferência bancária ou PIX",
+    aviso_rescisao_dias: String(contract.termination_notice_days ?? 30),
+    clausula_multa_rescisoria: clausulaMultaRescisoria,
+    data_inicio: formatDate(contract.starts_at),
+    data_fim: formatDate(contract.ends_at),
+    prazo_meses: contract.term_months ? String(contract.term_months) : "(prazo não informado)",
+    clausula_renovacao: clausulaRenovacao,
+    cidade_assinatura: "Natal/RN",
+    data_assinatura: new Date().toLocaleDateString("pt-BR"),
+  };
+}
+
+export function applyPlaceholders(body: string, placeholders: Record<string, string>): string {
+  return body.replace(/\{\{(\w+)\}\}/g, (match, key: string) => placeholders[key] ?? match);
+}
+
+export interface RenderedSection {
+  heading: string;
+  body: string;
+}
+
+export function renderContractSections(
+  sections: Array<{ heading: string; body: string }>,
+  contract: Contract,
+  client: ContractRenderClient,
+): RenderedSection[] {
+  const placeholders = buildPlaceholders(contract, client);
+  return sections.map((section) => ({
+    heading: section.heading,
+    body: applyPlaceholders(section.body, placeholders),
+  }));
+}
