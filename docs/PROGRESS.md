@@ -1540,3 +1540,69 @@ possível, concorrente) e a data de assinatura; decidir a categoria da
 receita contratual (ver acima) — Fases 8 (dashboard gerencial e hub do
 cliente) não iniciadas nesta sessão por ainda não terem sido alcançadas
 dentro do tempo desta validação.
+
+## Classificação financeira da receita contratual (resolve decisão #43)
+
+Implementada a decisão do usuário (`docs/DECISIONS.md` #44): categoria
+financeira padrão por serviço (`service_types.default_financial_category_id`,
+nunca inferida pelo nome), com substituição opcional por contrato
+(`contract_services.financial_category_id`) e rateio interno do valor do
+contrato por serviço (`contract_services.allocated_amount`) — uma única
+cobrança ao cliente, classificada internamente por categoria via nova
+tabela imutável `receivable_category_splits` (uma linha por
+serviço/categoria por conta a receber gerada).
+
+- Migration `20261207120000_financial_category_classification.sql`:
+  7 categorias de receita iniciais (idempotente), colunas novas em
+  `service_types` e `contract_services`, tabela `receivable_category_splits`
+  (RLS select/insert por organização, sem update/delete — imutável).
+- Tela nova `/configuracoes/servicos` para vincular a categoria padrão a
+  cada tipo de serviço.
+- Painel novo na página do contrato (`contract-service-allocation-panel.tsx`)
+  para ratear o valor do contrato entre os serviços vinculados e,
+  opcionalmente, trocar a categoria de um serviço só para aquele
+  contrato — validação server-side garante que a soma do rateio bate
+  exatamente com o valor do contrato.
+- `createContract`/`updateContract` (`lib/contracts/mutations.ts`)
+  preenchem `allocated_amount` automaticamente quando há um único
+  serviço vinculado (sem ambiguidade); com múltiplos serviços, o rateio
+  fica pendente até o usuário classificar — nunca inferido pelo nome.
+- `generateReceivablesFromActiveContracts` agora grava os splits de
+  cada conta a receber gerada por contrato (`writeReceivableCategorySplits`,
+  em `lib/contracts/mutations.ts`): um split por serviço com categoria
+  resolvida (override do contrato → categoria padrão do serviço), ou um
+  único split pendente (`category_id = null`) se não houver serviços
+  vinculados ou se o rateio salvo não cobrir o valor total da conta —
+  nunca omite a receita, só a deixa pendente de classificação.
+- `getDre()` (`lib/finance/metrics.ts`) ficou consciente de splits:
+  receita sem contrato continua usando `receivables.category_id`
+  diretamente; receita de contrato usa `receivable_category_splits`.
+  Novo campo `pendingClassificationRevenue` soma tudo que ficou sem
+  categoria resolvida (manual sem categoria, ou contrato sem
+  rateio/rateio incompleto) — nunca somado a nenhum grupo da DRE, mas
+  também nunca omitido: exibido como alerta explícito no dashboard
+  financeiro. Nova função `summarizeRevenueByCategory` (reaproveitando
+  as mesmas linhas da DRE, sem consulta paralela) alimenta a nova seção
+  "Receita por categoria de serviço" no dashboard financeiro — mesma
+  agregação será reaproveitada no dashboard gerencial da Fase 8.
+- Classificação histórica é imutável por construção: splits são escritos
+  uma única vez na geração e a tabela não tem policy de update/delete,
+  então mudar a categoria padrão de um serviço ou o rateio de um
+  contrato depois nunca altera retroativamente a DRE já gerada.
+- Migrations corretivas `20261205140000`/`20261205150000` renomeadas
+  para `20261207110000`/`20261207110100` (não haviam sido aplicadas
+  ainda) para corrigir a ordem cronológica — ver `docs/DECISIONS.md` #45.
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅.
+
+**Pendências**: validação ao vivo (idempotência sequencial/concorrente
+da geração de contas, classificação automática de receita, DRE,
+despesa recorrente, pagamentos parciais concorrentes, renovação/
+rescisão, margem de contribuição) depende do usuário aplicar as 3
+migrations pendentes (`20261207110000`, `20261207110100`,
+`20261207120000`) — combinado explicitamente com o usuário como
+pré-requisito ("após minha confirmação das migrations corretivas").
+Nenhum teste automatizado novo foi adicionado para
+`receivable_category_splits`/rateio nesta entrega (a suíte existente
+continua passando sem alteração de contagem). Fase 8 (dashboard
+gerencial e central do cliente) ainda não iniciada.

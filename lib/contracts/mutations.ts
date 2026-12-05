@@ -66,7 +66,14 @@ interface ContractsMutationClient {
     };
   };
   from(table: "contract_services"): {
-    insert(payload: Array<{ organization_id: string; contract_id: string; client_service_id: string }>): Promise<{
+    insert(
+      payload: Array<{
+        organization_id: string;
+        contract_id: string;
+        client_service_id: string;
+        allocated_amount?: number;
+      }>,
+    ): Promise<{
       error: { message: string } | null;
     }>;
     delete(): {
@@ -227,11 +234,20 @@ export async function createContract(input: unknown): Promise<Contract> {
   }
 
   if (parsed.clientServiceIds.length > 0) {
+    // Quando há um único serviço vinculado, não há ambiguidade de rateio:
+    // toda a mensalidade/valor já é dele. Com mais de um, o rateio fica
+    // zerado até o usuário classificar (lib/finance/allocations.ts) — não
+    // inferimos uma divisão por nome de serviço.
+    const singleServiceAmount =
+      parsed.clientServiceIds.length === 1
+        ? (parsed.billingType === "RECURRING" ? parsed.monthlyValue : parsed.totalValue) ?? 0
+        : 0;
     const { error: linkError } = await supabase.from("contract_services").insert(
       parsed.clientServiceIds.map((clientServiceId) => ({
         organization_id: organizationId,
         contract_id: contract.id,
         client_service_id: clientServiceId,
+        allocated_amount: singleServiceAmount,
       })),
     );
     if (linkError) {
@@ -277,11 +293,16 @@ export async function updateContract(input: unknown): Promise<Contract> {
   }
 
   if (parsed.clientServiceIds.length > 0) {
+    const singleServiceAmount =
+      parsed.clientServiceIds.length === 1
+        ? (parsed.billingType === "RECURRING" ? parsed.monthlyValue : parsed.totalValue) ?? 0
+        : 0;
     const { error: linkError } = await supabase.from("contract_services").insert(
       parsed.clientServiceIds.map((clientServiceId) => ({
         organization_id: organizationId,
         contract_id: parsed.contractId,
         client_service_id: clientServiceId,
+        allocated_amount: singleServiceAmount,
       })),
     );
     if (linkError) {

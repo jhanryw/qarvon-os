@@ -636,6 +636,7 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          default_financial_category_id: string | null
           id: string
           name: string
           organization_id: string
@@ -644,6 +645,7 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          default_financial_category_id?: string | null
           id?: string
           name: string
           organization_id: string
@@ -652,6 +654,7 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          default_financial_category_id?: string | null
           id?: string
           name?: string
           organization_id?: string

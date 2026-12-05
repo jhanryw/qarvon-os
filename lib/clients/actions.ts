@@ -6,12 +6,14 @@ import {
   createClient as createClientRecord,
   updateClient,
   createClientService,
+  setServiceTypeDefaultCategory,
 } from "@/lib/clients/mutations";
 import {
   parseCreateClientFormData,
   parseCreateClientServiceFormData,
 } from "@/lib/clients/form";
 import { AppError, type AppErrorCode } from "@/lib/errors";
+import type { ServiceType } from "@/lib/clients/queries";
 
 export interface ClientFormActionState {
   status: "idle" | "error" | "success";
@@ -103,5 +105,27 @@ export async function createClientServiceAction(
     return { status: "success" };
   } catch (error) {
     return mapActionError(error, "createClientServiceAction");
+  }
+}
+
+export interface SetServiceTypeDefaultCategoryResult {
+  status: "success" | "error";
+  message?: string;
+  serviceType?: ServiceType;
+}
+
+export async function setServiceTypeDefaultCategoryAction(
+  serviceTypeId: string,
+  categoryId: string | null,
+): Promise<SetServiceTypeDefaultCategoryResult> {
+  try {
+    const serviceType = await setServiceTypeDefaultCategory(serviceTypeId, categoryId);
+    return { status: "success", serviceType };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("setServiceTypeDefaultCategoryAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível salvar a categoria padrão." };
   }
 }

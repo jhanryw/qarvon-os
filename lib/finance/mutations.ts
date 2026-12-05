@@ -365,11 +365,145 @@ export async function generateReceivablesFromActiveContracts(): Promise<{ create
   const { data: inserted, error: upsertError } = await supabase
     .from("receivables")
     .upsert(rows, { onConflict: "contract_id,competence_date", ignoreDuplicates: true })
-    .select("id");
+    .select("id, contract_id, amount");
   if (upsertError) {
     throw new AppError("DATABASE_ERROR", "Falha ao gerar contas a receber dos contratos.", upsertError);
   }
-  return { created: Array.isArray(inserted) ? inserted.length : 0 };
+
+  const insertedReceivables = (inserted ?? []) as unknown as Array<{
+    id: string;
+    contract_id: string | null;
+    amount: string;
+  }>;
+  await writeReceivableCategorySplits(organizationId, insertedReceivables);
+
+  return { created: insertedReceivables.length };
+}
+
+interface ContractServiceRow {
+  id: string;
+  contract_id: string;
+  client_service_id: string;
+  allocated_amount: string;
+  financial_category_id: string | null;
+}
+interface ClientServiceServiceTypeRow {
+  id: string;
+  service_type_id: string;
+}
+interface ServiceTypeDefaultCategoryRow {
+  id: string;
+  default_financial_category_id: string | null;
+}
+
+// Classifica cada mensalidade contratual gerada por categoria financeira,
+// a partir do rateio salvo em contract_services (allocated_amount +
+// financial_category_id, que substitui a categoria padrão do serviço —
+// docs/DECISIONS.md #43). Uma única cobrança ao cliente (a receivable)
+// nunca é duplicada: o rateio é só uma classificação interna, em
+// receivable_category_splits. Sem contract_services com rateio batendo o
+// valor da conta, a classificação fica pendente (category_id nulo) —
+// nunca omitida da DRE.
+async function writeReceivableCategorySplits(
+  organizationId: string,
+  insertedReceivables: Array<{ id: string; contract_id: string | null; amount: string }>,
+): Promise<void> {
+  const contractReceivables = insertedReceivables.filter(
+    (r): r is { id: string; contract_id: string; amount: string } => r.contract_id !== null,
+  );
+  if (contractReceivables.length === 0) return;
+
+  const supabase = await mutationClient();
+  const readClient = supabase as unknown as {
+    from(table: string): {
+      select(columns: string): {
+        eq(column: string, value: string): {
+          in(column: string, values: string[]): Promise<{ data: unknown[] | null; error: { message: string } | null }>;
+        };
+      };
+    };
+  };
+
+  const contractIds = [...new Set(contractReceivables.map((r) => r.contract_id))];
+  const { data: contractServicesData, error: csError } = await readClient
+    .from("contract_services")
+    .select("id, contract_id, client_service_id, allocated_amount, financial_category_id")
+    .eq("organization_id", organizationId)
+    .in("contract_id", contractIds);
+  if (csError) throw new AppError("DATABASE_ERROR", "Falha ao consultar rateio do contrato.", csError);
+  const contractServices = (contractServicesData ?? []) as unknown as ContractServiceRow[];
+
+  const clientServiceIds = [...new Set(contractServices.map((cs) => cs.client_service_id))];
+  let clientServices: ClientServiceServiceTypeRow[] = [];
+  if (clientServiceIds.length > 0) {
+    const { data, error } = await readClient
+      .from("client_services")
+      .select("id, service_type_id")
+      .eq("organization_id", organizationId)
+      .in("id", clientServiceIds);
+    if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar serviços do contrato.", error);
+    clientServices = (data ?? []) as unknown as ClientServiceServiceTypeRow[];
+  }
+  const serviceTypeIdByClientServiceId = new Map(clientServices.map((cs) => [cs.id, cs.service_type_id]));
+
+  const serviceTypeIds = [...new Set(clientServices.map((cs) => cs.service_type_id))];
+  let serviceTypes: ServiceTypeDefaultCategoryRow[] = [];
+  if (serviceTypeIds.length > 0) {
+    const { data, error } = await readClient
+      .from("service_types")
+      .select("id, default_financial_category_id")
+      .eq("organization_id", organizationId)
+      .in("id", serviceTypeIds);
+    if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar categoria padrão do serviço.", error);
+    serviceTypes = (data ?? []) as unknown as ServiceTypeDefaultCategoryRow[];
+  }
+  const defaultCategoryByServiceTypeId = new Map(serviceTypes.map((st) => [st.id, st.default_financial_category_id]));
+
+  const servicesByContractId = new Map<string, ContractServiceRow[]>();
+  for (const cs of contractServices) {
+    const list = servicesByContractId.get(cs.contract_id) ?? [];
+    list.push(cs);
+    servicesByContractId.set(cs.contract_id, list);
+  }
+
+  const TOLERANCE = 0.01;
+  const splitRows: Array<Record<string, unknown>> = [];
+  for (const receivable of contractReceivables) {
+    const services = servicesByContractId.get(receivable.contract_id) ?? [];
+    const allocatedTotal = services.reduce((sum, s) => sum + Number(s.allocated_amount), 0);
+    const matchesAmount = services.length > 0 && Math.abs(allocatedTotal - Number(receivable.amount)) <= TOLERANCE;
+
+    if (!matchesAmount) {
+      // Sem rateio salvo (ou rateio que não bate com o valor da conta):
+      // pendência de classificação explícita, não omitida da DRE.
+      splitRows.push({
+        organization_id: organizationId,
+        receivable_id: receivable.id,
+        category_id: null,
+        amount: receivable.amount,
+      });
+      continue;
+    }
+
+    for (const service of services) {
+      const serviceTypeId = serviceTypeIdByClientServiceId.get(service.client_service_id);
+      const defaultCategoryId = serviceTypeId ? defaultCategoryByServiceTypeId.get(serviceTypeId) ?? null : null;
+      const resolvedCategoryId = service.financial_category_id ?? defaultCategoryId ?? null;
+      if (Number(service.allocated_amount) <= 0) continue;
+      splitRows.push({
+        organization_id: organizationId,
+        receivable_id: receivable.id,
+        category_id: resolvedCategoryId,
+        amount: service.allocated_amount,
+      });
+    }
+  }
+
+  if (splitRows.length === 0) return;
+  const { error: splitsError } = await supabase.from("receivable_category_splits").insert(splitRows);
+  if (splitsError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao classificar a receita contratual gerada.", splitsError);
+  }
 }
 
 interface RecurringExpenseForBilling {

@@ -12,7 +12,8 @@ import {
   normalizeWebsite,
   normalizeWhatsapp,
 } from "@/lib/leads/normalize";
-import type { Client, ClientService } from "@/lib/clients/queries";
+import type { Client, ClientService, ServiceType } from "@/lib/clients/queries";
+import { listFinancialCategories } from "@/lib/finance/queries";
 import type { TablesUpdate } from "@/types/database";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseClient>>;
@@ -208,6 +209,41 @@ export async function createClientService(
       "Falha ao salvar serviço contratado.",
       error,
     );
+  }
+  return data;
+}
+
+// Categoria financeira padrão do serviço (docs/DECISIONS.md #43) — nunca
+// inferida pelo nome, só atribuída explicitamente aqui. Alterar a
+// categoria padrão não afeta lançamentos já gerados (snapshot em
+// receivable_category_splits), só a próxima geração de cobranças.
+export async function setServiceTypeDefaultCategory(
+  serviceTypeId: string,
+  categoryId: string | null,
+): Promise<ServiceType> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  if (categoryId) {
+    const categories = await listFinancialCategories({ kind: "REVENUE" });
+    if (!categories.some((c) => c.id === categoryId)) {
+      throw new AppError("NOT_FOUND", "Categoria financeira de receita não encontrada.");
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("service_types")
+    .update({ default_financial_category_id: categoryId })
+    .eq("id", serviceTypeId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao definir categoria padrão do serviço.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Tipo de serviço não encontrado.");
   }
   return data;
 }

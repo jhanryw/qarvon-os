@@ -570,3 +570,43 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    marcada na organização (`financial_categories.is_default`); (c)
    inferir pelo serviço contratado. Aguardando decisão do usuário antes
    de implementar (CLAUDE.md §1).
+44. **Decisão #43 resolvida pelo usuário em 2026-12-05 — classificação
+   financeira por serviço, com rateio interno por categoria**: a
+   categoria financeira padrão é definida no cadastro do serviço
+   (`service_types.default_financial_category_id`, nunca inferida pelo
+   nome), com possibilidade de substituição por contrato
+   (`contract_services.financial_category_id`). Quando um contrato tem
+   múltiplos serviços, o valor da mensalidade/contrato é internamente
+   rateado por serviço (`contract_services.allocated_amount`) sem gerar
+   cobranças adicionais ao cliente — a classificação por categoria vive
+   em `receivable_category_splits` (uma linha por serviço/categoria por
+   conta a receber gerada), nunca em múltiplos `receivables`. A soma dos
+   splits tem de bater exatamente com o valor da obrigação financeira
+   (validado em `saveContractServiceAllocations` e na geração). Os
+   splits são escritos uma única vez, no momento da geração da conta a
+   receber (`writeReceivableCategorySplits`, chamado por
+   `generateReceivablesFromActiveContracts`), e são imutáveis depois —
+   sem policy de update/delete em `receivable_category_splits` — então
+   mudar a categoria padrão de um serviço ou o rateio de um contrato
+   nunca altera retroativamente a DRE já gerada (CLAUDE.md §6). Contrato
+   sem rateio salvo, ou com rateio que não cobre o valor total da conta,
+   gera um split pendente (`category_id = null`) em vez de assumir uma
+   categoria — `getDre()` (`lib/finance/metrics.ts`) soma esses valores
+   em `pendingClassificationRevenue`, exposto explicitamente na UI do
+   Financeiro, nunca omitido silenciosamente da Receita Bruta
+   (CLAUDE.md §7). Categorias iniciais de receita criadas via migration
+   idempotente (`20261207120000_financial_category_classification.sql`):
+   Gestão de tráfego pago, Social media, Produção audiovisual, Design,
+   Desenvolvimento e tecnologia, Consultoria, Outros serviços — todas
+   administráveis pela tela de categorias já existente. Tela nova em
+   `/configuracoes/servicos` para vincular a categoria padrão a cada
+   serviço.
+45. **Migrations corretivas `20261205140000`/`20261205150000`
+   renomeadas para `20261207110000`/`20261207110100`** — tinham
+   timestamp anterior às migrations de criação das tabelas que
+   corrigem, o que quebraria uma instalação limpa (ordem de execução
+   por timestamp). Como nenhuma das duas havia sido aplicada ainda
+   (confirmado antes do rename), renomear o arquivo é seguro e não
+   conflita com a regra de nunca editar migration já aplicada
+   (CLAUDE.md §4) — não há histórico de banco a preservar. Nenhuma
+   outra migration foi alterada.

@@ -170,6 +170,7 @@ export async function getCashBalance(asOf: string): Promise<number> {
 
 export interface DreLine {
   group: FinancialCategoryDreGroup;
+  categoryId: string;
   categoryName: string;
   amount: number;
 }
@@ -183,6 +184,17 @@ export interface DreResult {
   operatingExpenses: number;
   operatingResult: number;
   lines: DreLine[];
+  // Receita do período sem categoria resolvida (manual sem categoria, ou
+  // contrato sem rateio salvo/rateio incompleto) — nunca omitida
+  // silenciosamente (docs/DECISIONS.md #43), só fica fora dos grupos da
+  // DRE até ser classificada.
+  pendingClassificationRevenue: number;
+}
+
+export interface RevenueByCategory {
+  categoryId: string;
+  categoryName: string;
+  amount: number;
 }
 
 // 31. DRE gerencial, regime de competência (docs/PRODUCT.md §19):
@@ -208,7 +220,7 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
 
   const { data: receivables, error: receivablesError } = await supabase
     .from("receivables")
-    .select("amount, category_id")
+    .select("id, amount, category_id, contract_id")
     .eq("organization_id", organizationId)
     .gte("competence_date", period.from)
     .lte("competence_date", period.to)
@@ -224,25 +236,79 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
     .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
   if (payablesError) throw new AppError("DATABASE_ERROR", "Falha ao consultar despesas para a DRE.", payablesError);
 
+  const receivableRows = (receivables ?? []) as unknown as Array<{
+    id: string;
+    amount: string;
+    category_id: string | null;
+    contract_id: string | null;
+  }>;
+  const contractReceivableIds = receivableRows.filter((r) => r.contract_id !== null).map((r) => r.id);
+
+  // Receitas geradas por contrato têm a classificação em
+  // receivable_category_splits (rateio por serviço, imutável no momento
+  // da geração — docs/DECISIONS.md #43), não em receivables.category_id.
+  let splitsByReceivableId = new Map<string, Array<{ category_id: string | null; amount: string }>>();
+  if (contractReceivableIds.length > 0) {
+    const { data: splits, error: splitsError } = await supabase
+      .from("receivable_category_splits")
+      .select("receivable_id, category_id, amount")
+      .eq("organization_id", organizationId)
+      .in("receivable_id", contractReceivableIds);
+    if (splitsError) {
+      throw new AppError("DATABASE_ERROR", "Falha ao consultar rateio de receitas para a DRE.", splitsError);
+    }
+    splitsByReceivableId = new Map();
+    for (const row of (splits ?? []) as unknown as Array<{
+      receivable_id: string;
+      category_id: string | null;
+      amount: string;
+    }>) {
+      const list = splitsByReceivableId.get(row.receivable_id) ?? [];
+      list.push({ category_id: row.category_id, amount: row.amount });
+      splitsByReceivableId.set(row.receivable_id, list);
+    }
+  }
+
   const lines: DreLine[] = [];
   let grossRevenue = 0;
   let deductions = 0;
   let directCosts = 0;
   let operatingExpenses = 0;
+  let pendingClassificationRevenue = 0;
 
-  for (const row of (receivables ?? []) as unknown as Array<{ amount: string; category_id: string | null }>) {
-    const category = row.category_id ? categoryById.get(row.category_id) : null;
-    if (!category) continue;
-    const amount = Number(row.amount);
-    lines.push({ group: category.dre_group, categoryName: category.name, amount });
+  function applyRevenue(categoryId: string | null, amount: number) {
+    const category = categoryId ? categoryById.get(categoryId) : null;
+    if (!category) {
+      pendingClassificationRevenue += amount;
+      return;
+    }
+    lines.push({ group: category.dre_group, categoryId: category.id, categoryName: category.name, amount });
     if (category.dre_group === "GROSS_REVENUE") grossRevenue += amount;
     if (category.dre_group === "DEDUCTION") deductions += amount;
+  }
+
+  for (const row of receivableRows) {
+    if (row.contract_id === null) {
+      applyRevenue(row.category_id, Number(row.amount));
+      continue;
+    }
+    const splits = splitsByReceivableId.get(row.id);
+    if (!splits || splits.length === 0) {
+      // Contrato sem rateio salvo ainda (ex.: gerado antes desta
+      // funcionalidade existir) — pendente de classificação, nunca
+      // omitido da DRE.
+      pendingClassificationRevenue += Number(row.amount);
+      continue;
+    }
+    for (const split of splits) {
+      applyRevenue(split.category_id, Number(split.amount));
+    }
   }
   for (const row of (payables ?? []) as unknown as Array<{ amount: string; category_id: string | null }>) {
     const category = row.category_id ? categoryById.get(row.category_id) : null;
     if (!category) continue;
     const amount = Number(row.amount);
-    lines.push({ group: category.dre_group, categoryName: category.name, amount });
+    lines.push({ group: category.dre_group, categoryId: category.id, categoryName: category.name, amount });
     if (category.dre_group === "DIRECT_COST") directCosts += amount;
     if (category.dre_group === "OPERATING_EXPENSE") operatingExpenses += amount;
   }
@@ -251,7 +317,36 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
   const grossMargin = netRevenue - directCosts;
   const operatingResult = grossMargin - operatingExpenses;
 
-  return { grossRevenue, deductions, netRevenue, directCosts, grossMargin, operatingExpenses, operatingResult, lines };
+  return {
+    grossRevenue,
+    deductions,
+    netRevenue,
+    directCosts,
+    grossMargin,
+    operatingExpenses,
+    operatingResult,
+    lines,
+    pendingClassificationRevenue,
+  };
+}
+
+// 31b. Receita por categoria de serviço (Fase 8, indicador financeiro) —
+// agrega as mesmas linhas de receita da DRE (getDre) por categoria, sem
+// nova consulta paralela (CLAUDE.md §9 / instrução do usuário "não
+// duplique consultas"). Reusado pelo Financeiro e pelo dashboard
+// gerencial.
+export function summarizeRevenueByCategory(dre: DreResult): RevenueByCategory[] {
+  const byCategory = new Map<string, RevenueByCategory>();
+  for (const line of dre.lines) {
+    if (line.group !== "GROSS_REVENUE") continue;
+    const existing = byCategory.get(line.categoryName);
+    if (existing) {
+      existing.amount += line.amount;
+    } else {
+      byCategory.set(line.categoryId, { categoryId: line.categoryId, categoryName: line.categoryName, amount: line.amount });
+    }
+  }
+  return Array.from(byCategory.values()).sort((a, b) => b.amount - a.amount);
 }
 
 // 32. MRR simplificado: soma de contracts.monthly_value de contratos

@@ -64,6 +64,21 @@ export function FinanceDashboard() {
     }
   }
 
+  const revenueByCategory: Array<{ categoryId: string; categoryName: string; amount: number }> = [];
+  if (data) {
+    const byCategory = new Map<string, { categoryId: string; categoryName: string; amount: number }>();
+    for (const line of data.dre.lines) {
+      if (line.group !== "GROSS_REVENUE") continue;
+      const existing = byCategory.get(line.categoryId);
+      if (existing) {
+        existing.amount += line.amount;
+      } else {
+        byCategory.set(line.categoryId, { categoryId: line.categoryId, categoryName: line.categoryName, amount: line.amount });
+      }
+    }
+    revenueByCategory.push(...Array.from(byCategory.values()).sort((a, b) => b.amount - a.amount));
+  }
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -122,9 +137,32 @@ export function FinanceDashboard() {
               </tbody>
             </table>
             <p className="mt-2 text-xs text-foreground-muted">
-              Só entram aqui lançamentos com categoria financeira associada a um grupo da DRE.
+              Só entram nos grupos acima lançamentos com categoria financeira resolvida.
             </p>
+            {data.dre.pendingClassificationRevenue > 0 && (
+              <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {formatMoney(data.dre.pendingClassificationRevenue)} em receita do período está pendente de
+                classificação financeira (sem categoria, ou contrato sem rateio salvo) — não está incluída na
+                Receita Bruta acima.
+              </p>
+            )}
           </div>
+
+          {revenueByCategory.length > 0 && (
+            <div className="mt-6 rounded-md border border-neutral-200 p-4">
+              <h2 className="mb-3 text-sm font-semibold text-foreground">Receita por categoria de serviço</h2>
+              <table className="w-full text-sm">
+                <tbody>
+                  {revenueByCategory.map((row) => (
+                    <tr key={row.categoryId}>
+                      <td className="py-1 text-foreground-muted">{row.categoryName}</td>
+                      <td className="py-1 text-right text-foreground">{formatMoney(row.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="mt-6 rounded-md border border-neutral-200 p-4">
             <h2 className="mb-3 text-sm font-semibold text-foreground">Margem de contribuição por cliente</h2>

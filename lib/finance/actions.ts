@@ -17,6 +17,11 @@ import {
   generatePayablesFromRecurringExpenses,
 } from "@/lib/finance/mutations";
 import {
+  listContractServiceAllocations,
+  saveContractServiceAllocations,
+  type ContractServiceAllocation,
+} from "@/lib/finance/allocations";
+import {
   listFinancialAccounts,
   listFinancialCategories,
   listCostCenters,
@@ -329,5 +334,31 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
     };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar o dashboard financeiro.", "getFinanceDashboardAction");
+  }
+}
+
+// --- Rateio de classificação financeira por contrato (docs/DECISIONS.md #43) ---
+
+export interface ListContractServiceAllocationsResult extends FinanceActionResult {
+  allocations?: ContractServiceAllocation[];
+}
+
+export async function listContractServiceAllocationsAction(
+  contractId: string,
+): Promise<ListContractServiceAllocationsResult> {
+  try {
+    const allocations = await listContractServiceAllocations(contractId);
+    return { status: "success", allocations };
+  } catch (error) {
+    return wrapError(error, "Não foi possível carregar o rateio do contrato.", "listContractServiceAllocationsAction");
+  }
+}
+
+export async function saveContractServiceAllocationsAction(input: unknown): Promise<FinanceActionResult> {
+  try {
+    await saveContractServiceAllocations(input);
+    return { status: "success" };
+  } catch (error) {
+    return wrapError(error, "Não foi possível salvar o rateio do contrato.", "saveContractServiceAllocationsAction");
   }
 }

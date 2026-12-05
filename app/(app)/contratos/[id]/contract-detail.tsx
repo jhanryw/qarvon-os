@@ -20,7 +20,9 @@ import type {
   ContractVersion,
   ContractStatusHistoryEntry,
 } from "@/lib/contracts/queries";
+import type { FinancialCategory } from "@/lib/finance/queries";
 import { ContractForm } from "../contract-form";
+import { ContractServiceAllocationPanel } from "./contract-service-allocation-panel";
 
 const STATUS_LABEL: Record<ContractStatus, string> = {
   DRAFT: "Minuta",
@@ -37,9 +39,11 @@ function formatMoney(value: string | null): string {
 export function ContractDetail({
   initialContract,
   initialVersions,
+  revenueCategories,
 }: {
   initialContract: ContractWithClient;
   initialVersions: ContractVersion[];
+  revenueCategories: FinancialCategory[];
 }) {
   const router = useRouter();
   const [contract, setContract] = useState(initialContract);
@@ -320,6 +324,14 @@ export function ContractDetail({
           </div>
         </div>
       )}
+
+      <ContractServiceAllocationPanel
+        contractId={contract.id}
+        targetAmount={Number(
+          contract.billing_type === "RECURRING" ? contract.monthly_value ?? 0 : contract.total_value ?? 0,
+        )}
+        categories={revenueCategories}
+      />
 
       <div className="mt-6">
         <h2 className="mb-2 text-sm font-semibold text-foreground">Versões da minuta</h2>
