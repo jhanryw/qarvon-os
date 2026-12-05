@@ -65,6 +65,16 @@ export async function resolveIntegrationCredential(
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
-  if (error || !data || !data.active) return null;
+  if (error) {
+    // Erro de consulta (ex.: credencial de infraestrutura inválida/expirada)
+    // é diferente de "token não cadastrado" — ambos resultam em 401 para o
+    // chamador (nunca vazar detalhe de infra numa resposta pública), mas
+    // precisam ser distinguíveis em log: sem isto, um problema de
+    // infraestrutura (ex. chave do Supabase inválida) fica indistinguível
+    // de um token de integração realmente errado.
+    console.error("resolveIntegrationCredential: falha ao consultar integration_credentials", error);
+    return null;
+  }
+  if (!data || !data.active) return null;
   return { id: data.id };
 }

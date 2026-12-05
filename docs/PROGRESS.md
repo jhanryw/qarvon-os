@@ -1073,3 +1073,39 @@ outra rotina que dependa de `createAdminClient()`, continuam bloqueados.
 
 **Não bloqueante para o restante do trabalho** — continuo as tarefas que
 não dependem desta chave.
+
+## Causa raiz real da pendência "form.qarvon.com não envia leads ao ERP" (2026-12-05)
+
+A sessão anterior registrou como bloqueio externo não resolvido: o lead
+de teste enviado via `form.qarvon.com` nunca apareceu no CRM, sem saber
+se o form aponta para outro Supabase ou falha silenciosamente.
+
+**Resolvido** (mesmo bloqueio da chave acima): `POST
+/api/integrations/leads` (`app/api/integrations/leads/route.ts`) também
+usa `createAdminClient()` para resolver a credencial de integração
+(`resolveIntegrationCredential`, `lib/integrations/leads/auth.ts`). Essa
+função tratava **qualquer erro de query da mesma forma que "token não
+cadastrado"** (`if (error || !data || !data.active) return null`) — ou
+seja, com a service role key quebrada (401 "Unauthorized" do PostgREST),
+**qualquer token de integração real do form.qarvon.com também receberia
+401 UNAUTHORIZED do Qarvon OS**, indistinguível de um token realmente
+errado. Confirmado ao vivo (dev server local): `curl` para o endpoint
+com token inválido já loga exatamente
+`{"message":"Unauthorized","request_id":"..."}` vindo do Postgres/Kong,
+não do nosso código de validação de token.
+
+Corrigido em `lib/integrations/leads/auth.ts`: erro de infraestrutura
+agora é logado separadamente de "token não encontrado" (resposta ao
+chamador continua 401 genérico nos dois casos — nunca vazar detalhe de
+infra numa resposta pública), permitindo diagnosticar isso no futuro sem
+precisar deduzir por eliminação.
+
+**Conclusão**: não há evidência de que `form.qarvon.com` aponte para
+outro ambiente ou falhe do lado dele — o bloqueio é inteiramente o mesmo
+`SUPABASE_SERVICE_ROLE_KEY` de demonstração (ver seção acima). Assim que
+a chave for regenerada com o `JWT_SECRET` real da instância, o endpoint
+de intake de leads deve voltar a funcionar sem nenhuma outra mudança de
+código — recomendo reenviar o formulário de teste depois da correção da
+chave para confirmar ponta a ponta.
+
+typecheck/testes (`lib/integrations/*`, 75 passando) — verdes.
