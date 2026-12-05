@@ -120,6 +120,13 @@ create policy appointments_update_own_org
 -- Sem policy de DELETE: cancelamento é status, não exclusão (histórico
 -- auditável, mesmo princípio de leads/deals).
 
+-- Alvo da FK composta de appointment_attendees abaixo — precisa existir
+-- ANTES da tabela que referencia (id, organization_id) como unique key
+-- composta, senão o create table seguinte falha com 42830 ("there is no
+-- unique constraint matching given keys").
+alter table public.appointments
+  add constraint appointments_id_organization_id_key unique (id, organization_id);
+
 -- Participantes (N:N) — "filtros por integrante" e múltiplos convidados
 -- internos num mesmo compromisso.
 create table public.appointment_attendees (
@@ -136,10 +143,6 @@ create table public.appointment_attendees (
     foreign key (profile_id, organization_id)
     references public.profiles (id, organization_id)
 );
-
--- Alvo das duas FKs compostas acima.
-alter table public.appointments
-  add constraint appointments_id_organization_id_key unique (id, organization_id);
 
 create index appointment_attendees_profile_id_idx on public.appointment_attendees (profile_id);
 
