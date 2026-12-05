@@ -617,3 +617,21 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    conflita com a regra de nunca editar migration já aplicada
    (CLAUDE.md §4) — não há histórico de banco a preservar. Nenhuma
    outra migration foi alterada.
+
+## Fase 8 — Dashboard gerencial e Central do cliente
+
+46. **"Acompanhamento atrasado" é um fato (data), não um health score**
+   — `computeFollowUpStatus` (`lib/clients/alignments.ts`) só compara a
+   data da última reunião de alinhamento registrada com a frequência
+   configurada pelo usuário (`clients.follow_up_frequency_days`); sem
+   frequência configurada, nunca há alerta. Deliberadamente não
+   implementado: nenhuma pontuação combinando múltiplos sinais (uso,
+   pagamento, sentimento) nem previsão de churn por IA — instrução
+   explícita do usuário ("não implemente pontuações arbitrárias de
+   saúde do cliente nem previsões de cancelamento por IA").
+47. **Abas "Produção" e "Tráfego pago" na Central do cliente aparecem
+   condicionadas a dado real já ligado ao cliente** (existir ao menos
+   uma `production_tasks`/`ad_accounts` para aquele `client_id`), não a
+   inferência pelo nome do serviço contratado em `client_services` —
+   mesmo princípio de não inferir usado na classificação financeira
+   (`docs/DECISIONS.md` #44), aplicado aqui à visibilidade de módulos.

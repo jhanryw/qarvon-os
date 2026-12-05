@@ -677,6 +677,7 @@ export type Database = {
           created_at: string
           drive_links: string[]
           email: string | null
+          follow_up_frequency_days: number | null
           id: string
           instagram: string | null
           legal_name: string | null
@@ -697,6 +698,7 @@ export type Database = {
           created_at?: string
           drive_links?: string[]
           email?: string | null
+          follow_up_frequency_days?: number | null
           id?: string
           instagram?: string | null
           legal_name?: string | null
@@ -717,6 +719,7 @@ export type Database = {
           created_at?: string
           drive_links?: string[]
           email?: string | null
+          follow_up_frequency_days?: number | null
           id?: string
           instagram?: string | null
           legal_name?: string | null

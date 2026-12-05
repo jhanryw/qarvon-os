@@ -1635,7 +1635,49 @@ comerciais e operacionais, cada um linkando para seu módulo.
 
 typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅.
 
-**Pendências**: Central do cliente (Fase 8) ainda não iniciada —
-quando implementada, "Clientes sem alinhamento recente" deve ser
-adicionado ao dashboard gerencial sem duplicar a consulta de
-alinhamentos.
+**Pendências**: "Clientes sem alinhamento recente" não foi adicionado
+ao dashboard gerencial nesta entrega (feito na próxima, junto com a
+Central do cliente abaixo).
+
+## Fase 8 — Central do cliente (`/clientes/[id]`)
+
+Página do cliente reorganizada em abas (`client-hub-tabs.tsx`): Visão
+geral, Serviços contratados, Contratos, Financeiro, Produção (só
+aparece se o cliente tiver tarefa de produção), Tráfego pago (só
+aparece se tiver conta de anúncio vinculada), Agenda, Relacionamento,
+Documentos e links. "Produção"/"Tráfego pago" aparecem com base em
+dado real já ligado ao cliente (`listProductionTasks`/
+`listAdAccountsForClient`), nunca inferidos pelo nome do serviço
+contratado.
+
+- Aba Financeiro reaproveita `listReceivables({ clientId })` e
+  `listPayables()` filtrado por cliente — sem consulta nova.
+- Aba Produção reaproveita `listProductionTasks` +
+  `computeProductionTaskIndicators` já usados em `/producao`.
+- Aba Tráfego pago reaproveita `listAdAccountsForClient`, com link para
+  `/trafego-pago/[clientId]`.
+- **Relacionamento (funcionalidade nova)**: registro de reuniões de
+  alinhamento (`client_alignment_meetings` — migration
+  `20261207130000_client_alignment_meetings.sql`), com resumo,
+  feedback, solicitações, decisões, responsável, próximos passos e
+  pendências; frequência de acompanhamento configurável por cliente
+  (`clients.follow_up_frequency_days`); alerta de atraso calculado em
+  `computeFollowUpStatus` (`lib/clients/alignments.ts`) — atrasado só
+  quando há frequência configurada E a última reunião (ou a ausência de
+  qualquer reunião) já passou da data esperada. Explicitamente **sem
+  health score e sem previsão de churn por IA** (instrução do usuário)
+  — é só o fato: data da última reunião vs. frequência configurada.
+- Alerta de renovação contratual na Central do cliente reaproveita
+  `listContractsNeedingAttention` (aba Contratos já linka para o
+  contrato).
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅.
+
+**Pendências**: "Clientes sem alinhamento recente" (dashboard
+gerencial) ainda não foi conectado ao novo `computeFollowUpStatus` —
+próxima pequena entrega, sem nova consulta (já existe
+`listClients`/`listClientAlignmentMeetings`, só falta agregar por
+organização). Nenhum teste automatizado novo adicionado para o módulo
+de alinhamento nesta entrega. A ordem das abas e quais aparecem
+condicionalmente pode precisar de ajuste depois de uso real — não é
+uma decisão de arquitetura, só UX.

@@ -3,9 +3,14 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { getClientById, listClientServices, listServiceTypes } from "@/lib/clients/queries";
 import { listContractsByClient } from "@/lib/contracts/queries";
+import { listReceivables, listPayables } from "@/lib/finance/queries";
+import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
+import { listAdAccountsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
+import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
+import { ClientRelationshipPanel } from "@/app/(app)/clientes/[id]/client-relationship-panel";
 import type { Client } from "@/lib/clients/queries";
 import type { ContractStatus } from "@/lib/contracts/queries";
 
@@ -31,6 +36,10 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
+function formatMoney(value: number): string {
+  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 export default async function ClientPage({ params }: ClientPageProps) {
   const { id } = await params;
 
@@ -42,10 +51,14 @@ export default async function ClientPage({ params }: ClientPageProps) {
     throw error;
   }
 
-  const [services, serviceTypes, contracts] = await Promise.all([
+  const [services, serviceTypes, contracts, receivables, payables, productionTasks, adAccounts] = await Promise.all([
     listClientServices(id),
     listServiceTypes({ includeInactive: true }),
     listContractsByClient(id),
+    listReceivables({ clientId: id }),
+    listPayables().then((rows) => rows.filter((p) => p.client_id === id)),
+    listProductionTasks({ clientId: id }),
+    listAdAccountsForClient(id),
   ]);
 
   // Histórico mínimo, derivado de dados que já existem (cadastro do
@@ -63,115 +76,102 @@ export default async function ClientPage({ params }: ClientPageProps) {
     })),
   ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
-  return (
-    <div className="space-y-8">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">
-            {client.trade_name}
-          </h1>
-          <p className="text-sm text-foreground-secondary">
-            {STATUS_LABEL[client.status]}
-            {client.segment ? ` · ${client.segment}` : ""}
-          </p>
+  const productionIndicators = computeProductionTaskIndicators(productionTasks);
+  const openReceivables = receivables.filter((r) => r.status !== "CANCELLED");
+  const openPayables = payables.filter((p) => p.status !== "CANCELLED");
+
+  // "Exiba somente módulos relevantes para os serviços do cliente"
+  // (briefing) — Produção e Tráfego pago só aparecem quando há dado real
+  // ligado ao cliente (tarefa de produção ou conta de anúncio), não por
+  // inferência do nome do serviço contratado.
+  const showProduction = productionTasks.length > 0;
+  const showTraffic = adAccounts.length > 0;
+
+  const tabs: ClientHubTab[] = [
+    {
+      key: "visao-geral",
+      label: "Visão geral",
+      content: (
+        <div className="space-y-6">
+          <Card className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <div>
+              <p className="text-foreground-muted">Serviços ativos</p>
+              <p className="font-medium text-foreground">{services.filter((s) => s.active).length}</p>
+            </div>
+            <div>
+              <p className="text-foreground-muted">Início do relacionamento</p>
+              <p className="font-medium text-foreground">{formatDate(client.relationship_started_at)}</p>
+            </div>
+            <div>
+              <p className="text-foreground-muted">WhatsApp</p>
+              <p className="font-medium text-foreground">{client.whatsapp ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-foreground-muted">E-mail</p>
+              <p className="font-medium text-foreground">{client.email ?? "—"}</p>
+            </div>
+          </Card>
+
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-foreground">Dados cadastrais</h2>
+            <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
+              <div>
+                <p className="text-foreground-muted">Razão social</p>
+                <p className="text-foreground">{client.legal_name ?? "—"}</p>
+              </div>
+              <div>
+                <p className="text-foreground-muted">CPF/CNPJ</p>
+                <p className="text-foreground">{client.tax_id ?? "—"}</p>
+              </div>
+              <div>
+                <p className="text-foreground-muted">Endereço</p>
+                <p className="text-foreground">{client.address ?? "—"}</p>
+              </div>
+              {client.briefing && (
+                <div className="col-span-full">
+                  <p className="text-foreground-muted">Briefing</p>
+                  <p className="whitespace-pre-wrap text-foreground">{client.briefing}</p>
+                </div>
+              )}
+              {client.notes && (
+                <div className="col-span-full">
+                  <p className="text-foreground-muted">Observações</p>
+                  <p className="whitespace-pre-wrap text-foreground">{client.notes}</p>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-foreground">Histórico</h2>
+            <ul className="space-y-2 text-sm">
+              {historyEvents.map((event, index) => (
+                <li key={index} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
+                  <span className="text-foreground">{event.label}</span>
+                  <span className="text-foreground-muted">{formatDate(event.at)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
-        <EditClientButton client={client} />
-      </div>
-
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-foreground">
-          Visão geral
-        </h2>
-        <Card className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-          <div>
-            <p className="text-foreground-muted">Serviços ativos</p>
-            <p className="font-medium text-foreground">
-              {services.filter((service) => service.active).length}
-            </p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">Início do relacionamento</p>
-            <p className="font-medium text-foreground">
-              {formatDate(client.relationship_started_at)}
-            </p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">WhatsApp</p>
-            <p className="font-medium text-foreground">
-              {client.whatsapp ?? "—"}
-            </p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">E-mail</p>
-            <p className="font-medium text-foreground">
-              {client.email ?? "—"}
-            </p>
-          </div>
-        </Card>
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-foreground">
-          Dados cadastrais
-        </h2>
-        <Card className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-          <div>
-            <p className="text-foreground-muted">Razão social</p>
-            <p className="text-foreground">{client.legal_name ?? "—"}</p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">CPF/CNPJ</p>
-            <p className="text-foreground">{client.tax_id ?? "—"}</p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">Endereço</p>
-            <p className="text-foreground">{client.address ?? "—"}</p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">Instagram</p>
-            <p className="text-foreground">{client.instagram ?? "—"}</p>
-          </div>
-          <div>
-            <p className="text-foreground-muted">Site</p>
-            <p className="text-foreground">{client.website ?? "—"}</p>
-          </div>
-          {client.briefing && (
-            <div className="col-span-full">
-              <p className="text-foreground-muted">Briefing</p>
-              <p className="whitespace-pre-wrap text-foreground">
-                {client.briefing}
-              </p>
-            </div>
-          )}
-          {client.notes && (
-            <div className="col-span-full">
-              <p className="text-foreground-muted">Observações</p>
-              <p className="whitespace-pre-wrap text-foreground">
-                {client.notes}
-              </p>
-            </div>
-          )}
-        </Card>
-      </section>
-
-      <ClientServicesSection
-        clientId={client.id}
-        services={services}
-        serviceTypes={serviceTypes}
-      />
-
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-foreground">Contratos</h2>
+      ),
+    },
+    {
+      key: "servicos",
+      label: "Serviços contratados",
+      content: <ClientServicesSection clientId={client.id} services={services} serviceTypes={serviceTypes} />,
+    },
+    {
+      key: "contratos",
+      label: "Contratos",
+      content: (
         <Card>
           {contracts.length === 0 ? (
             <p className="text-sm text-foreground-secondary">Nenhum contrato registrado ainda.</p>
           ) : (
             <ul className="space-y-2 text-sm">
               {contracts.map((contract) => (
-                <li
-                  key={contract.id}
-                  className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0"
-                >
+                <li key={contract.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
                   <Link href={`/contratos/${contract.id}`} className="text-foreground hover:underline">
                     {contract.title}
                   </Link>
@@ -181,40 +181,173 @@ export default async function ClientPage({ params }: ClientPageProps) {
             </ul>
           )}
         </Card>
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-foreground">Acessos</h2>
+      ),
+    },
+    {
+      key: "financeiro",
+      label: "Financeiro",
+      content: (
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-foreground">Contas a receber</h2>
+            {openReceivables.length === 0 ? (
+              <p className="text-sm text-foreground-secondary">Nenhuma conta a receber registrada.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {openReceivables.map((r) => (
+                  <li key={r.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
+                    <Link href={`/financeiro/receber/${r.id}`} className="text-foreground hover:underline">
+                      Vencimento {formatDate(r.due_date)}
+                    </Link>
+                    <span className="text-foreground-muted">{formatMoney(Number(r.amount))} · {r.status}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-foreground">Contas a pagar associadas</h2>
+            {openPayables.length === 0 ? (
+              <p className="text-sm text-foreground-secondary">Nenhuma conta a pagar associada a este cliente.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {openPayables.map((p) => (
+                  <li key={p.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
+                    <span className="text-foreground">Vencimento {formatDate(p.due_date)}</span>
+                    <span className="text-foreground-muted">{formatMoney(Number(p.amount))} · {p.status}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Link href="/financeiro" className="text-sm text-accent hover:underline">
+            Ver Financeiro completo →
+          </Link>
+        </div>
+      ),
+    },
+    ...(showProduction
+      ? [
+          {
+            key: "producao",
+            label: "Produção",
+            content: (
+              <Card>
+                <div className="mb-3 grid grid-cols-3 gap-4 text-sm">
+                  <div>
+                    <p className="text-foreground-muted">Pendentes</p>
+                    <p className="font-medium text-foreground">{productionIndicators.pending}</p>
+                  </div>
+                  <div>
+                    <p className="text-foreground-muted">Atrasadas</p>
+                    <p className="font-medium text-foreground">{productionIndicators.overdue}</p>
+                  </div>
+                  <div>
+                    <p className="text-foreground-muted">Concluídas</p>
+                    <p className="font-medium text-foreground">{productionIndicators.completed}</p>
+                  </div>
+                </div>
+                <Link href={`/producao/${client.id}`} className="text-sm text-accent hover:underline">
+                  Ver quadro de produção →
+                </Link>
+              </Card>
+            ),
+          } satisfies ClientHubTab,
+        ]
+      : []),
+    ...(showTraffic
+      ? [
+          {
+            key: "trafego",
+            label: "Tráfego pago",
+            content: (
+              <Card>
+                <p className="mb-3 text-sm text-foreground-secondary">
+                  {adAccounts.length} conta(s) de anúncio conectada(s).
+                </p>
+                <Link href={`/trafego-pago/${client.id}`} className="text-sm text-accent hover:underline">
+                  Ver painel de tráfego pago →
+                </Link>
+              </Card>
+            ),
+          } satisfies ClientHubTab,
+        ]
+      : []),
+    {
+      key: "agenda",
+      label: "Agenda",
+      content: (
         <Card>
-          <p className="text-sm text-foreground-secondary">
-            Ainda não implementado — requer definir o armazenamento seguro
-            de credenciais de terceiros antes de expor um campo na UI
-            (docs/SECURITY.md §4). Não é uma aproximação: nenhum dado de
-            acesso é mostrado aqui até essa decisão.
+          <p className="mb-3 text-sm text-foreground-secondary">
+            Compromissos e reuniões deste cliente ficam na agenda geral.
+          </p>
+          <Link href="/agenda" className="text-sm text-accent hover:underline">
+            Ver agenda →
+          </Link>
+        </Card>
+      ),
+    },
+    {
+      key: "relacionamento",
+      label: "Relacionamento",
+      content: (
+        <ClientRelationshipPanel clientId={client.id} initialFollowUpFrequencyDays={client.follow_up_frequency_days} />
+      ),
+    },
+    {
+      key: "documentos",
+      label: "Documentos e links",
+      content: (
+        <Card>
+          <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+            <div>
+              <p className="text-foreground-muted">Instagram</p>
+              <p className="text-foreground">{client.instagram ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-foreground-muted">Site</p>
+              <p className="text-foreground">{client.website ?? "—"}</p>
+            </div>
+            <div className="col-span-full">
+              <p className="mb-1 text-foreground-muted">Links de drive</p>
+              {client.drive_links.length === 0 ? (
+                <p className="text-foreground-secondary">Nenhum link cadastrado.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {client.drive_links.map((link) => (
+                    <li key={link}>
+                      <a href={link} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                        {link}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <p className="mt-4 text-xs text-foreground-muted">
+            Acessos/credenciais de terceiros ainda não implementados — requer definir o armazenamento seguro antes de
+            expor um campo na UI (docs/SECURITY.md §4).
           </p>
         </Card>
-      </section>
+      ),
+    },
+  ];
 
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-foreground">
-          Histórico
-        </h2>
-        <Card>
-          <ul className="space-y-2 text-sm">
-            {historyEvents.map((event, index) => (
-              <li
-                key={index}
-                className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0"
-              >
-                <span className="text-foreground">{event.label}</span>
-                <span className="text-foreground-muted">
-                  {formatDate(event.at)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </section>
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>
+          <p className="text-sm text-foreground-secondary">
+            {STATUS_LABEL[client.status]}
+            {client.segment ? ` · ${client.segment}` : ""}
+          </p>
+        </div>
+        <EditClientButton client={client} />
+      </div>
+
+      <ClientHubTabs tabs={tabs} />
     </div>
   );
 }

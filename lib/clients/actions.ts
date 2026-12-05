@@ -14,6 +14,14 @@ import {
 } from "@/lib/clients/form";
 import { AppError, type AppErrorCode } from "@/lib/errors";
 import type { ServiceType } from "@/lib/clients/queries";
+import {
+  listClientAlignmentMeetings,
+  createClientAlignmentMeeting,
+  setClientFollowUpFrequency,
+  computeFollowUpStatus,
+  type ClientAlignmentMeeting,
+  type FollowUpStatus,
+} from "@/lib/clients/alignments";
 
 export interface ClientFormActionState {
   status: "idle" | "error" | "success";
@@ -127,5 +135,67 @@ export async function setServiceTypeDefaultCategoryAction(
     }
     console.error("setServiceTypeDefaultCategoryAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível salvar a categoria padrão." };
+  }
+}
+
+export interface ListClientAlignmentMeetingsResult {
+  status: "success" | "error";
+  message?: string;
+  meetings?: ClientAlignmentMeeting[];
+  followUp?: FollowUpStatus;
+  followUpFrequencyDays?: number | null;
+}
+
+export async function listClientAlignmentMeetingsAction(
+  clientId: string,
+  followUpFrequencyDays: number | null,
+): Promise<ListClientAlignmentMeetingsResult> {
+  try {
+    const meetings = await listClientAlignmentMeetings(clientId);
+    const followUp = computeFollowUpStatus(followUpFrequencyDays, meetings[0]?.occurredAt ?? null);
+    return { status: "success", meetings, followUp, followUpFrequencyDays };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("listClientAlignmentMeetingsAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível carregar as reuniões de alinhamento." };
+  }
+}
+
+export interface ClientActionResult {
+  status: "success" | "error";
+  message?: string;
+}
+
+export async function createClientAlignmentMeetingAction(input: unknown): Promise<ClientActionResult> {
+  try {
+    await createClientAlignmentMeeting(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    }
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("createClientAlignmentMeetingAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível registrar a reunião de alinhamento." };
+  }
+}
+
+export async function setClientFollowUpFrequencyAction(input: unknown): Promise<ClientActionResult> {
+  try {
+    await setClientFollowUpFrequency(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    }
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("setClientFollowUpFrequencyAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível salvar a frequência de acompanhamento." };
   }
 }
