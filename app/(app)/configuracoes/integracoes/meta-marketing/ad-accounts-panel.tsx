@@ -50,6 +50,7 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
   const [importingAccountId, setImportingAccountId] = useState<string | null>(null);
   const [importProgressByAccount, setImportProgressByAccount] = useState<Record<string, ImportProgress>>({});
+  const [importMonthsByAccount, setImportMonthsByAccount] = useState<Record<string, number>>({});
   const importPollRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
 
   // Nunca deixa um polling de progresso rodando depois que o componente
@@ -140,8 +141,9 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
       });
     }, IMPORT_PROGRESS_POLL_MS);
 
+    const months = importMonthsByAccount[accountId] ?? 12;
     startTransition(async () => {
-      const result = await runHistoricalImportAction(accountId);
+      const result = await runHistoricalImportAction(accountId, { months });
       clearInterval(importPollRef.current[accountId]);
       delete importPollRef.current[accountId];
       setImportProgressByAccount((current) => {
@@ -264,12 +266,29 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                           >
                             {rowPending ? "Sincronizando..." : "Sincronizar agora"}
                           </Button>
+                          <Select
+                            value={String(importMonthsByAccount[account.id] ?? 12)}
+                            onChange={(e) =>
+                              setImportMonthsByAccount((current) => ({
+                                ...current,
+                                [account.id]: Number(e.target.value),
+                              }))
+                            }
+                            disabled={isPending || !integrationActive}
+                            className="w-36"
+                            title="Período da importação histórica"
+                          >
+                            <option value="1">30 dias</option>
+                            <option value="3">90 dias</option>
+                            <option value="6">180 dias</option>
+                            <option value="12">365 dias</option>
+                          </Select>
                           <Button
                             type="button"
                             variant="secondary"
                             onClick={() => handleHistoricalImport(account.id)}
                             disabled={isPending || !integrationActive}
-                            title="Importa até 12 meses de histórico de métricas desta conta"
+                            title="Importa o histórico de métricas desta conta no período selecionado (aproximado por mês, limitado à retenção da Meta)"
                           >
                             {importingAccountId === account.id
                               ? importProgressByAccount[account.id]

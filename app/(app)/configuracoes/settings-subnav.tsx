@@ -9,16 +9,29 @@ import { cn } from "@/lib/utils/cn";
 // /financeiro) até ganhar uma tela de configuração dedicada.
 const TABS = [
   { href: "/configuracoes/organizacao", label: "Organização", key: "organizacao" as const },
+  { href: "/configuracoes/equipe", label: "Equipe", key: "equipe" as const },
   { href: "/configuracoes/servicos", label: "Serviços", key: "servicos" as const },
   { href: "/configuracoes/pipeline", label: "Comercial", key: "pipeline" as const },
   { href: "/configuracoes/producao", label: "Produção", key: "producao" as const },
   { href: "/configuracoes/agenda", label: "Agenda", key: "agenda" as const },
+  { href: "/configuracoes/integracoes", label: "Integrações", key: "integracoes" as const },
   { href: "/configuracoes/integracoes/meta", label: "Meta Conversions API", key: "meta-conversions" as const },
   { href: "/configuracoes/integracoes/meta-marketing", label: "Meta Marketing API", key: "meta-marketing" as const },
+  { href: "/configuracoes/diagnostico", label: "Diagnóstico", key: "diagnostico" as const },
 ];
 
 interface SettingsSubnavProps {
-  active: "organizacao" | "pipeline" | "producao" | "servicos" | "agenda" | "meta-conversions" | "meta-marketing";
+  active:
+    | "organizacao"
+    | "equipe"
+    | "pipeline"
+    | "producao"
+    | "servicos"
+    | "agenda"
+    | "meta-conversions"
+    | "meta-marketing"
+    | "integracoes"
+    | "diagnostico";
 }
 
 export function SettingsSubnav({ active }: SettingsSubnavProps) {

@@ -770,3 +770,67 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    nada seria o tipo de complexidade especulativa que CLAUDE.md §3/§17
    pede para evitar. `/configuracoes` (redirect raiz) passa a apontar
    para `/configuracoes/organizacao` em vez de `/configuracoes/pipeline`.
+
+55. **Gestão de equipe sem matriz de permissões granular** — apenas dois
+   papéis (`ADMIN`/`SALES`, enum já existente) continuam valendo para os
+   três usuários operacionais iniciais (tráfego pago/comercial,
+   planejamento/roteiros, captação/produção audiovisual) — todos veem
+   todos os módulos operacionais, conforme pedido explícito do
+   proprietário ("não crie uma matriz excessivamente granular de
+   permissões"). Nenhuma dimensão de permissão nova foi criada
+   (CLAUDE.md §3/§17 — sem abstração especulativa). Convite usa
+   `admin.auth.admin.generateLink({type: "invite"})` em vez de
+   `inviteUserByEmail` especificamente para não depender de SMTP
+   configurado no GoTrue self-hosted — o link de ação é mostrado uma vez
+   na UI para o ADMIN copiar e enviar manualmente (nenhum provedor de
+   e-mail obrigatório para convidar alguém).
+56. **Proteção do último ADMIN é feita na RPC, não no frontend** —
+   `admin_update_team_member` conta ADMINs ativos da organização
+   excluindo o próprio registro sendo editado; se chegar a zero ao
+   rebaixar ou desativar, levanta `QARVON_LAST_ADMIN_PROTECTED` antes de
+   qualquer escrita. Frontend nunca é a única barreira (CLAUDE.md §5).
+   `inviteTeamMember` também rejeita no TypeScript, antes do efeito
+   colateral (geração do link de convite), se o chamador não for ADMIN —
+   checagem redundante à da RPC subjacente, não substituta dela.
+57. **Central de integrações só reporta estado sustentado por dado
+   real** — nenhuma integração nova foi construída; a página agrega
+   leituras já existentes (`getMetaMarketingIntegrationSettings`,
+   `getMetaIntegrationSettings`, `sync_log`, `conversion_events`,
+   `google_calendar_connections`, `integration_credentials`,
+   `lead_submissions`, presença de variáveis de ambiente do Resend).
+   Dois cuidados específicos evitaram relatar estado inventado: (1) a
+   leitura de `integration_credentials` usa o client admin porque essa
+   tabela tem RLS habilitado mas nenhuma policy de `SELECT` para
+   `authenticated` — usar o client de sessão normal silenciosamente
+   devolveria vazio e reportaria "não configurada" mesmo com uma
+   credencial real cadastrada; (2) nenhum `slug` fixo é assumido para
+   essa tabela (`supabase/BOOTSTRAP.md` mostra que o slug é escolhido
+   livremente em cada provisionamento, ex. `'lp-qarvon'`) — a consulta
+   considera qualquer credencial da organização, nunca filtra por um
+   valor adivinhado. Resend nunca é reportado como "testado" (não existe
+   tabela de log de envios) — só como "credencial configurada" via
+   presença de env var.
+58. **Diagnóstico operacional reaproveita `sync_log` existente, sem
+   infraestrutura de observabilidade nova** — `/configuracoes/diagnostico`
+   mostra versão da aplicação (`package.json`), conectividade com o
+   banco (erro na própria query conta como "falha") e as últimas 10
+   linhas de `sync_log`. Identificadores de correlação de falhas da Meta
+   Marketing API (`lib/meta-marketing/observability.ts`) permanecem só
+   no console do servidor/EasyPanel — duplicá-los numa tabela criaria
+   uma segunda fonte de verdade de logs, o tipo de complexidade que
+   CLAUDE.md §17 pede para evitar sem necessidade comprovada.
+59. **Seletor de período de importação histórica da Meta Marketing
+   exposto na UI sem mudança de backend** — `runHistoricalImport` já
+   aceitava `options.months` (padrão 12, limitado por
+   `INSIGHTS_RETENTION_DAYS`); só foi adicionado um `<Select>` em
+   `ad-accounts-panel.tsx` com as opções pedidas pelo proprietário
+   (30/90/180/365 dias), sem tocar `lib/meta-marketing/sync.ts`.
+60. **Log de e-mail de agendamento nunca inclui o corpo da mensagem** —
+   `lib/scheduling/email.ts` registrava `bodyText` completo (que contém
+   o link de cancelamento/reagendamento com o token de ação em texto
+   puro — um bearer token que cancela/reagenda o compromisso de outra
+   pessoa) sempre que o Resend não estava configurado ou retornava erro.
+   Corrigido para nunca logar `bodyText` nem o endereço completo do
+   destinatário — apenas presença do destinatário, assunto e, em caso de
+   erro do provedor, o status HTTP (CLAUDE.md §5 — nunca registrar
+   segredo/token em log).

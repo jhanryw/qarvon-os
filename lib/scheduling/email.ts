@@ -31,9 +31,14 @@ export async function sendBookingEmail(input: BookingEmailInput): Promise<void> 
   }
 
   if (!apiKey || !from) {
+    // Nunca o corpo do e-mail aqui: bodyText inclui o link de
+    // cancelamento/reagendamento com o token de ação em texto puro
+    // (lib/scheduling/public-booking.ts) — um bearer token para cancelar/
+    // reagendar o compromisso de outra pessoa. "to" (e-mail do lead) só é
+    // registrado como presença, nunca o endereço completo.
     console.warn(
-      "sendBookingEmail: RESEND_API_KEY/SCHEDULING_EMAIL_FROM não configurados — e-mail não enviado, só registrado no log (provedor de e-mail ainda não contratado, ver docs/PROGRESS.md)",
-      { to: input.to, subject: input.subject, bodyText: input.bodyText },
+      "sendBookingEmail: RESEND_API_KEY/SCHEDULING_EMAIL_FROM não configurados — e-mail não enviado (provedor ainda não contratado, ver docs/PROGRESS.md)",
+      { hasRecipient: true, subject: input.subject },
     );
     return;
   }
@@ -45,12 +50,15 @@ export async function sendBookingEmail(input: BookingEmailInput): Promise<void> 
       body: JSON.stringify({ from, to: input.to, subject: input.subject, text: input.bodyText }),
     });
     if (!response.ok) {
+      // Corpo da resposta de erro do Resend nunca inclui o payload
+      // enviado (só a mensagem de erro do próprio provedor), mas
+      // registramos só o necessário para diagnóstico — nunca bodyText.
       console.error("sendBookingEmail: provedor de e-mail retornou erro", {
         status: response.status,
-        body: await response.text(),
+        subject: input.subject,
       });
     }
   } catch (error) {
-    console.error("sendBookingEmail: falha ao enviar e-mail", error);
+    console.error("sendBookingEmail: falha ao enviar e-mail", { subject: input.subject, error });
   }
 }

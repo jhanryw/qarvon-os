@@ -1827,3 +1827,101 @@ commit separado:
    restauração do Supabase self-hosted.
 
 Nenhuma delas foi iniciada nesta entrega.
+
+---
+
+## Etapa 2 — Equipe, integrações e diagnóstico — 2026-12-05
+
+Continuação da consolidação da V1 a partir da Etapa 1 (já entregue,
+não refeita). Commit local próprio desta etapa.
+
+### Implementado
+
+- **2.1 Gestão de equipe** (`/configuracoes/equipe`): convite seguro
+  (`admin.auth.admin.generateLink`, sem SMTP obrigatório), associação à
+  organização, edição de nome/papel/ativo, listagem com contagem de
+  tarefas de produção atribuídas. Duas RPCs novas
+  (`admin_create_team_member_profile`, `admin_update_team_member`,
+  migration `20261208120000_team_management_rpcs.sql`) protegem
+  auto-escalação de privilégio, desativação/rebaixamento do último
+  ADMIN e acesso cross-organização — validadas em Postgres local
+  descartável (criação, edição, rejeição cross-org, proteção do último
+  ADMIN em duas variações, rejeição de não-ADMIN).
+- **2.2/2.7 Central de integrações e Diagnóstico**
+  (`/configuracoes/integracoes`, `/configuracoes/diagnostico`):
+  agregação de estado real (nunca inventado) de Meta Marketing API,
+  Meta Conversions API, Google Calendar/Meet, Formulário comercial e
+  Resend — `lib/integrations-status/queries.ts`. Diagnóstico mostra
+  versão da aplicação, conectividade com o banco e últimas 10
+  sincronizações (`lib/diagnostics/queries.ts`).
+- **2.3 Meta Marketing API**: revisão confirmou discovery com
+  paginação, link/unlink de conta, sync manual, importação histórica,
+  sync incremental, tratamento de erro/rate-limit e controle de verba
+  já implementados em etapas anteriores. Único gap encontrado: a
+  importação histórica não expunha o período na UI — adicionado
+  seletor de 30/90/180/365 dias em `ad-accounts-panel.tsx`, reaproveitando
+  `options.months` que o backend já aceitava.
+- **2.4 Google Calendar/Meet**: revisão confirmou escopos (FreeBusy
+  incluso em `calendar.events`), renovação de token, conexão individual
+  por usuário, prevenção de conflito, criação/cancelamento/reagendamento
+  com Meet, timezone e tratamento de revogação (`GoogleAuthError.isInvalidGrant`)
+  já implementados. Callback URI confirmado no código
+  (`/api/google/oauth/callback`, lido de `GOOGLE_OAUTH_REDIRECT_URI`).
+  Guia de configuração criado: `docs/GOOGLE_SETUP.md`.
+- **2.5 Formulário comercial**: revisão confirmou idempotência por
+  `external_submission_id`, autenticação por Bearer token com hash,
+  tratamento de leads abandonados/progresso parcial e desqualificados
+  (`event_type`), log de atividade e conversão para cliente pelo
+  pipeline padrão. Roteiro de validação criado: `docs/FORM_COMERCIAL_SETUP.md`.
+  Nenhuma mudança no repositório da LP.
+- **2.6 Resend**: corrigida falha de segurança em
+  `lib/scheduling/email.ts` — o log de "provedor não configurado"
+  registrava o corpo completo do e-mail, que contém o token de
+  cancelamento/reagendamento em texto puro (um bearer token de outra
+  pessoa). Agora loga apenas presença do destinatário e assunto, nunca
+  o corpo nem o endereço completo; erros do provedor logam só o status
+  HTTP. Guia de configuração criado: `docs/RESEND_SETUP.md`.
+
+### Arquivos principais alterados/criados
+
+`supabase/migrations/20261208120000_team_management_rpcs.sql`,
+`lib/team/{schemas,mutations,queries}.ts` + teste,
+`app/(app)/configuracoes/equipe/*`,
+`lib/integrations-status/queries.ts`,
+`app/(app)/configuracoes/integracoes/*`,
+`lib/diagnostics/queries.ts`,
+`app/(app)/configuracoes/diagnostico/page.tsx`,
+`app/(app)/configuracoes/integracoes/meta-marketing/ad-accounts-panel.tsx`,
+`lib/scheduling/email.ts`, `lib/errors.ts`, `types/database.ts`,
+`app/(app)/configuracoes/settings-subnav.tsx`,
+`docs/{GOOGLE_SETUP,FORM_COMERCIAL_SETUP,RESEND_SETUP}.md`.
+
+### Banco
+
+Uma migration nova: `20261208120000_team_management_rpcs.sql` (duas
+RPCs `SECURITY DEFINER`, `search_path = ''`). Pendente de aplicação
+manual pelo proprietário no Supabase self-hosted.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (489 passed
+| 1 skipped — 5 testes novos de `lib/team/mutations.test.ts`),
+`npm run build` ✅ (41 rotas, incluindo `/configuracoes/equipe`,
+`/configuracoes/integracoes`, `/configuracoes/diagnostico`).
+
+### Pendências desta etapa (dependem do proprietário)
+
+- Aplicar `20261208120000_team_management_rpcs.sql` manualmente no
+  Supabase.
+- Convidar e validar os dois usuários operacionais restantes via
+  `/configuracoes/equipe` na aplicação hospedada.
+- Seguir os roteiros de validação manual em `docs/GOOGLE_SETUP.md`,
+  `docs/FORM_COMERCIAL_SETUP.md` e `docs/RESEND_SETUP.md` na VPS.
+- Nenhuma dessas integrações está validada em produção até confirmação
+  do proprietário.
+
+### Próxima etapa
+
+Etapa 3 — Automações e jobs (inventário de rotinas, cron do EasyPanel),
+iniciada na sequência sem interrupção, conforme instrução do
+proprietário.

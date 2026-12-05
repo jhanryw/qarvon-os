@@ -1758,6 +1758,24 @@ export type Database = {
         }
         Returns: { api_version: string; active: boolean; has_access_token: boolean }[]
       }
+      admin_create_team_member_profile: {
+        Args: {
+          p_user_id: string
+          p_name: string
+          p_email: string
+          p_role: Database["public"]["Enums"]["user_role"]
+        }
+        Returns: Database["public"]["Tables"]["profiles"]["Row"]
+      }
+      admin_update_team_member: {
+        Args: {
+          p_profile_id: string
+          p_name: string
+          p_role: Database["public"]["Enums"]["user_role"]
+          p_active: boolean
+        }
+        Returns: Database["public"]["Tables"]["profiles"]["Row"]
+      }
       update_organization_settings: {
         Args: {
           p_legal_name: string | null
