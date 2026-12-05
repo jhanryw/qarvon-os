@@ -668,17 +668,68 @@ sessão, depois que as migrations rodarem.
   lead LOST, histórico de interações) só é possível depois que o usuário
   rodar as 6 migrations listadas acima.
 
+## Validação ao vivo da Fase 3 (produção) — 2026-12-04
+
+Validado diretamente no navegador contra o dev server real: reordenação
+de etapas (persiste), exclusão de etapa com reatribuição (validado só
+com etapas de teste vazias — mover uma tarefa real para uma etapa de
+teste foi bloqueado pelo classificador de permissões do Claude Code;
+reatribuição com tarefas reais não foi validada ao vivo), drag-and-drop
+do calendário editorial (persiste), arquivamento e restauração (ambos
+ok). Bug real encontrado e corrigido: não havia nenhuma forma na UI de
+listar tarefas arquivadas — o filtro "Mostrar arquivadas" não existia em
+`/producao/todas`, tornando a restauração inalcançável na prática. Corrigido
+em `production-task-list-client.tsx`/`page.tsx` (checkbox `arquivadas=1`
++ badge "Arquivada"). Recorrência: duas movimentações consecutivas
+elegíveis geraram exatamente uma ocorrência nova cada, sem duplicação.
+
+## Correções de segurança/idempotência no fechamento (Fase 4) — 2026-12-04
+
+Dois problemas reais identificados antes da validação ao vivo do
+fechamento de lead, ambos corrigidos na migration (ainda não aplicada)
+`20261206100000_fix_close_lead_won_dedupe_and_idempotency.sql`:
+
+1. O `close_lead_won` original unificava cliente automaticamente por
+   nome igual (além de WhatsApp) — risco real de unir empresas diferentes
+   com nome parecido, apontado explicitamente pelo usuário. Corrigido:
+   unificação automática só por WhatsApp exato; nome-parecido virou
+   sugestão não-vinculante no modal de fechamento (`findClientNameMatches`
+   + seletor de rádio em `close-won-modal.tsx`), que o humano precisa
+   confirmar ou descartar.
+2. `client_services` era inserido a cada chamada de `close_lead_won` —
+   reenviar o fechamento para corrigir MRR/TCV duplicava os serviços.
+   Corrigido com `v_deal_already_existed` (checado antes do upsert),
+   serviços só são criados na primeira chamada.
+3. **Bug adicional encontrado na validação ao vivo** (2026-12-04): a
+   mesma função falhava com `DATABASE_ERROR` (`column "billing_type" is
+   of type public.client_service_billing_type but expression is of type
+   text`, Postgres 42804) ao tentar fechar um lead com serviço
+   selecionado — o `CASE` do `billing_type` não tinha cast para o enum.
+   Corrigido no mesmo arquivo de migration (ainda não aplicada) com
+   `::public.client_service_billing_type`. Esse mesmo bug existe na
+   função hoje em produção (migration já aplicada `20261206090500`), ou
+   seja, fechar qualquer lead com serviço selecionado falha até a nova
+   migration ser executada.
+
+**A validação ao vivo do fechamento de lead (seletor de cliente parecido,
+idempotência de correção) ficou bloqueada por este bug** — só pode ser
+concluída depois que o usuário rodar `20261206100000`. Um lead de teste
+("QA Teste Lead Um" / "QA Teste Empresa") ficou parado na etapa "Lead
+Novo" do pipeline real para reteste; pode ser apagado ou reaproveitado
+depois de rodar a migration.
+
 ## Próxima tarefa recomendada
 
 Fase 3 (módulo de Produção) **encerrada**, com uma migration pendente
 (`20261205120000`) que o usuário ainda precisa rodar para reordenação de
 etapas funcionar. Fase 4 (Comercial/CRM) com os itens 1/2/3/5/6/8/9/10/11
-implementados e validados por typecheck/lint/test/build (ver seção
-acima) — falta rodar as 6 migrations novas, validar ao vivo, e depois
-construir UI de propostas (item 7) e dashboard comercial (item 12). Meta
-Marketing pode ser validado em paralelo assim que houver app Meta for
-Developers real (`docs/META_SETUP.md`), com bloqueios documentados aqui,
-não silenciosos.
+implementados, mas a validação ao vivo do fechamento de lead está
+bloqueada pelo bug de `billing_type` acima — rodar `20261206100000` e
+reexecutar o fechamento do lead de teste é o primeiro passo antes de
+qualquer outra validação de Fase 4. Depois: UI de propostas (item 7) e
+dashboard comercial (item 12). Meta Marketing pode ser validado em
+paralelo assim que houver app Meta for Developers real
+(`docs/META_SETUP.md`), com bloqueios documentados aqui, não silenciosos.
 
 Histórico (pré-produção, mantido por referência): seguir
 `docs/DEPLOY_CHECKLIST.md` do início: provisionar a nova instância

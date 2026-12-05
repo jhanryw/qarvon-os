@@ -14,6 +14,7 @@ import {
 import { dispatchWonConversion } from "@/lib/integrations/meta/dispatch";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { countLeadsInStage } from "@/lib/pipeline/queries";
+import { findClientNameMatches, type Client } from "@/lib/clients/queries";
 import { AppError, type AppErrorCode } from "@/lib/errors";
 
 // Server Actions chamadas diretamente (não via <form action>) pelos
@@ -42,6 +43,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Nenhum pipeline configurado para esta organização.";
     case "LEAD_NOT_LOST":
       return "Este lead não está marcado como perdido.";
+    case "CLIENT_MATCH_AMBIGUOUS":
+      return "Mais de um cliente já cadastrado usa este WhatsApp. Escolha manualmente o cliente correto.";
     case "NOT_FOUND":
       return "Registro não encontrado.";
     case "VALIDATION_ERROR":
@@ -66,6 +69,12 @@ function toResult(error: unknown, logLabel: string): PipelineActionResult {
       // uma tentativa de navegação normal na sequência já cairia no
       // redirect de sessão de qualquer forma.
       return { success: false, message: "Sessão expirada. Recarregue a página.", code: error.code };
+    }
+    if (error.code === "DATABASE_ERROR") {
+      // DATABASE_ERROR é o fallback genérico de mapQarvonError para
+      // qualquer erro Postgres não-marcador — sem logar `cause` aqui, a
+      // causa real fica irrecuperável (a mensagem amigável nunca expõe SQL).
+      console.error(`${logLabel}: DATABASE_ERROR`, error.cause);
     }
     return { success: false, message: friendlyMessage(error.code), code: error.code };
   }
@@ -173,5 +182,20 @@ export async function checkStageLeadCountAction(
     }
     console.error("checkStageLeadCountAction: erro inesperado", error);
     return { error: "Não foi possível verificar os leads deste estágio." };
+  }
+}
+
+// Sugestão (nunca unificação automática) de cliente já cadastrado com
+// nome parecido, para o modal de fechamento oferecer antes de criar um
+// cliente novo — ver findClientNameMatches.
+export async function findClientNameMatchesAction(
+  name: string,
+): Promise<{ clients: Client[] } | { error: string }> {
+  try {
+    const clients = await findClientNameMatches(name);
+    return { clients };
+  } catch (error) {
+    console.error("findClientNameMatchesAction: erro inesperado", error);
+    return { error: "Não foi possível buscar clientes semelhantes." };
   }
 }

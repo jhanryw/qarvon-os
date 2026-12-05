@@ -139,3 +139,28 @@ export async function listClientServices(
   }
   return data;
 }
+
+// Fase 4, item 8: sugestão de cliente possivelmente já existente para a UI
+// oferecer ANTES de fechar um negócio — nunca usada para unificar
+// automaticamente (close_lead_won só unifica por WhatsApp exato, ver
+// migration 20261206100000). Nome parecido é só um candidato para o
+// humano confirmar ou descartar.
+export async function findClientNameMatches(name: string): Promise<Client[]> {
+  const term = name.trim();
+  if (!term) return [];
+
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("clients")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .ilike("trade_name", `%${escapeIlikeTerm(term)}%`)
+    .limit(5);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao buscar clientes semelhantes.", error);
+  }
+  return data ?? [];
+}

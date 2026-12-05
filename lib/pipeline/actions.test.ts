@@ -37,6 +37,9 @@ vi.mock("@/lib/pipeline/queries", () => ({ countLeadsInStage }));
 const { dispatchWonConversion } = vi.hoisted(() => ({ dispatchWonConversion: vi.fn() }));
 vi.mock("@/lib/integrations/meta/dispatch", () => ({ dispatchWonConversion }));
 
+const { findClientNameMatches } = vi.hoisted(() => ({ findClientNameMatches: vi.fn() }));
+vi.mock("@/lib/clients/queries", () => ({ findClientNameMatches }));
+
 const {
   moveLeadAction,
   closeLeadWonAction,

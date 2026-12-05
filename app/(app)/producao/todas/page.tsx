@@ -23,6 +23,7 @@ export default async function ProducaoTodasPage({
     priority: (params.prioridade as ProductionTaskPriority | undefined) || undefined,
     stageId: params.etapa || undefined,
     dueBefore: params.prazo || undefined,
+    includeArchived: params.arquivadas === "1",
   };
 
   let errorMessage: string | null = null;

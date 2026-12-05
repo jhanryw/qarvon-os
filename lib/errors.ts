@@ -21,6 +21,7 @@ export type AppErrorCode =
   | "STAGE_INACTIVE"
   | "LEAD_NOT_LOST"
   | "INVALID_CREDENTIAL"
+  | "CLIENT_MATCH_AMBIGUOUS"
   | "DATABASE_ERROR";
 
 // Erro de aplicação com código estável para a UI decidir como reagir.
@@ -66,6 +67,7 @@ const QARVON_ERROR_CODE_MAP: Record<string, AppErrorCode> = {
   QARVON_STAGE_INACTIVE: "STAGE_INACTIVE",
   QARVON_LEAD_NOT_LOST: "LEAD_NOT_LOST",
   QARVON_INVALID_CREDENTIAL: "INVALID_CREDENTIAL",
+  QARVON_CLIENT_MATCH_AMBIGUOUS: "CLIENT_MATCH_AMBIGUOUS",
 };
 
 export function mapQarvonError(

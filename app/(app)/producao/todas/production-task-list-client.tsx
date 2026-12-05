@@ -170,6 +170,17 @@ export function ProductionTaskListClient({
           />
         </div>
 
+        <div>
+          <label className="mb-1 flex items-center gap-2 text-xs text-foreground-muted">
+            <input
+              type="checkbox"
+              checked={searchParams.get("arquivadas") === "1"}
+              onChange={(event) => updateFilter("arquivadas", event.target.checked ? "1" : "")}
+            />
+            Mostrar arquivadas
+          </label>
+        </div>
+
         {hasFilters && (
           <Button type="button" variant="secondary" onClick={clearFilters}>
             Limpar filtros
@@ -202,7 +213,14 @@ export function ProductionTaskListClient({
                     rowTone(task),
                   )}
                 >
-                  <td className="px-4 py-2 text-foreground">{task.title}</td>
+                  <td className="px-4 py-2 text-foreground">
+                    {task.title}
+                    {task.archivedAt && (
+                      <span className="ml-2 rounded bg-foreground-muted/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground-muted">
+                        Arquivada
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2 text-foreground-secondary">{task.clientName ?? "—"}</td>
                   <td className="px-4 py-2 text-foreground-secondary">{task.stageName ?? "—"}</td>
                   <td className="px-4 py-2 text-foreground-secondary">{task.responsibleName ?? "—"}</td>

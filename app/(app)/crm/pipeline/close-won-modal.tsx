@@ -6,9 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { closeLeadWonAction } from "@/lib/pipeline/actions";
+import { closeLeadWonAction, findClientNameMatchesAction } from "@/lib/pipeline/actions";
 import type { PipelineBoardCard } from "@/lib/pipeline/queries";
-import type { ServiceType } from "@/lib/clients/queries";
+import type { Client, ServiceType } from "@/lib/clients/queries";
 
 export interface CloseWonValues {
   mrr: number | null;
@@ -41,14 +41,34 @@ export function CloseWonModal({
   const [tcv, setTcv] = useState("");
   const [note, setNote] = useState("");
   const [selectedServiceTypeIds, setSelectedServiceTypeIds] = useState<string[]>([]);
+  const [candidateClients, setCandidateClients] = useState<Client[]>([]);
+  const [chosenClientId, setChosenClientId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Ajuste de estado durante o render (mesmo padrão de production-board.tsx)
+  // em vez de useEffect: ao abrir para um card novo, busca clientes com
+  // nome parecido como SUGESTÃO — nunca unifica sozinho (close_lead_won só
+  // reaproveita cliente por WhatsApp exato; nome é só o humano decidindo).
+  const [matchedForCardId, setMatchedForCardId] = useState<string | null>(null);
+  if (card && card.id !== matchedForCardId) {
+    setMatchedForCardId(card.id);
+    setCandidateClients([]);
+    setChosenClientId(null);
+    const searchTerm = card.company || card.name;
+    void findClientNameMatchesAction(searchTerm).then((result) => {
+      if ("clients" in result) setCandidateClients(result.clients);
+    });
+  }
 
   function reset() {
     setMrr("");
     setTcv("");
     setNote("");
     setSelectedServiceTypeIds([]);
+    setChosenClientId(null);
+    setCandidateClients([]);
+    setMatchedForCardId(null);
     setError(null);
   }
 
@@ -95,6 +115,7 @@ export function CloseWonModal({
         tcv: tcvValue,
         note: note.trim() || null,
         serviceTypeIds: selectedServiceTypeIds.length > 0 ? selectedServiceTypeIds : null,
+        clientId: chosenClientId,
       });
 
       if (result.success) {
@@ -120,6 +141,36 @@ export function CloseWonModal({
             <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </p>
+          )}
+
+          {candidateClients.length > 0 && (
+            <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3">
+              <p className="mb-2 text-sm font-medium text-amber-900">
+                Encontramos cliente(s) com nome parecido. Este lead já é um deles?
+              </p>
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm text-neutral-700">
+                  <input
+                    type="radio"
+                    name="close-won-client-choice"
+                    checked={chosenClientId === null}
+                    onChange={() => setChosenClientId(null)}
+                  />
+                  Não — criar cliente novo
+                </label>
+                {candidateClients.map((client) => (
+                  <label key={client.id} className="flex items-center gap-2 text-sm text-neutral-700">
+                    <input
+                      type="radio"
+                      name="close-won-client-choice"
+                      checked={chosenClientId === client.id}
+                      onChange={() => setChosenClientId(client.id)}
+                    />
+                    Usar cliente existente: {client.trade_name}
+                  </label>
+                ))}
+              </div>
+            </div>
           )}
 
           <div className="mb-4">
