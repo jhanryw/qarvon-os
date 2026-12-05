@@ -1,0 +1,99 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { createRecurringExpenseTemplateAction } from "@/lib/finance/actions";
+import type { RecurringExpenseTemplate, FinancialCategory, CostCenter } from "@/lib/finance/queries";
+
+function formatMoney(value: string | number): string {
+  return Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+export function RecurringExpensesPanel({
+  initialTemplates,
+  categories,
+  costCenters,
+}: {
+  initialTemplates: RecurringExpenseTemplate[];
+  categories: FinancialCategory[];
+  costCenters: CostCenter[];
+}) {
+  const [templates, setTemplates] = useState(initialTemplates);
+  const [error, setError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+
+  const [supplierName, setSupplierName] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [costCenterId, setCostCenterId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [dueDay, setDueDay] = useState("5");
+  const [startsAt, setStartsAt] = useState(new Date().toISOString().slice(0, 10));
+
+  async function handleCreate() {
+    setError(null);
+    const result = await createRecurringExpenseTemplateAction({
+      supplierName,
+      categoryId: categoryId || null,
+      costCenterId: costCenterId || null,
+      amount: Number(amount),
+      dueDay: Number(dueDay),
+      startsAt,
+    });
+    if (result.status === "success" && result.template) {
+      setTemplates((prev) => [...prev, result.template!]);
+      setIsCreating(false);
+      setSupplierName("");
+      setAmount("");
+    } else {
+      setError(result.message ?? "Falha ao criar despesa recorrente.");
+    }
+  }
+
+  return (
+    <div>
+      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+      <div className="mb-4 flex justify-end">
+        {!isCreating && <Button type="button" onClick={() => setIsCreating(true)}>Nova despesa recorrente</Button>}
+      </div>
+
+      {isCreating && (
+        <div className="mb-4 rounded-md border border-neutral-200 p-3">
+          <div className="grid grid-cols-2 gap-2">
+            <Input placeholder="Fornecedor" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
+            <Input inputMode="decimal" placeholder="Valor mensal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">Sem categoria</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+            <Select value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)}>
+              <option value="">Sem centro de custo</option>
+              {costCenters.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+            <Input inputMode="numeric" placeholder="Dia de vencimento" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
+            <Input type="date" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
+          </div>
+          <div className="mt-2 flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setIsCreating(false)}>Cancelar</Button>
+            <Button type="button" onClick={handleCreate}>Salvar</Button>
+          </div>
+        </div>
+      )}
+
+      <ul className="space-y-2">
+        {templates.map((t) => (
+          <li key={t.id} className="rounded-md border border-neutral-200 p-3 text-sm">
+            {t.supplier_name} — {formatMoney(t.amount)}/mês · vencimento dia {t.due_day}
+            {!t.active && <span className="ml-2 text-xs text-foreground-muted">(inativa)</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

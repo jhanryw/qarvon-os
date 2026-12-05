@@ -1359,3 +1359,84 @@ minuta, abrir PDF, mudar status, assinar, renovar, isolamento por
 organização) **aguardando a aplicação de todas as 5 migrations de
 Contratos pelo usuário** — combinado explicitamente: eu não valido até
 ele confirmar que rodou as migrations no Supabase self-hosted.
+
+## Fase 7 — Financeiro: módulo inicial (2026-12-05)
+
+Lidos só `docs/specs/08-finance.md`, `docs/PRODUCT.md` §14-19 e
+`docs/METRICS.md` §24-36 (FINANCEIRO) — nenhuma auditoria geral.
+
+Novas migrations a aplicar, em ordem (depois das 5 de Contratos):
+
+16. `20261207100000_create_financial_accounts_and_categories.sql` —
+    `financial_accounts`, `financial_categories` (com `dre_group`:
+    GROSS_REVENUE/DEDUCTION do lado da receita, DIRECT_COST/
+    OPERATING_EXPENSE do lado da despesa — implementa a estrutura da
+    DRE de `docs/PRODUCT.md` §19 "configurável por categorias"),
+    `cost_centers`.
+17. `20261207100100_create_receivables.sql` — `receivables` +
+    `receivable_payments`, com índice único parcial
+    `(contract_id, competence_date)` para a geração idempotente a
+    partir de contratos.
+18. `20261207100200_create_payables.sql` — `payables` +
+    `payable_payments` + `recurring_expense_templates` (despesas fixas
+    não ligadas a contrato, ex. aluguel/SaaS), com o mesmo índice único
+    parcial para idempotência.
+
+Implementado (`lib/finance/*`, `app/(app)/financeiro/*`):
+
+1. Contas a receber/pagar — CRUD + registro de pagamento parcial
+   (status recalculado pela soma dos pagamentos: PENDING →
+   PARTIALLY_PAID → PAID; cancelamento só permitido sem pagamento
+   registrado).
+2. Categorias financeiras (REVENUE/EXPENSE + grupo da DRE) e centros de
+   custo.
+3. Despesas recorrentes (`recurring_expense_templates`) + geração
+   mensal idempotente (upsert com `ignoreDuplicates`, nunca duplica).
+4. Contas financeiras (nome/tipo/saldo inicial).
+5. Registro de recebimentos/pagamentos (`receivable_payments`/
+   `payable_payments`) — fatos de caixa imutáveis, sem policy de
+   update/delete.
+6. Pagamentos parciais (item 1).
+7. Inadimplência: "contas a receber/pagar vencidas" calculado na
+   consulta (`due_date` no passado + status ainda não liquidado) — ver
+   decisão sobre `OVERDUE` não ser um status armazenado.
+8. Fluxo de caixa: saldo de caixa (regime de caixa, soma de saldo
+   inicial + recebimentos − pagamentos até a data) e separação
+   realizado (recebido/pago) vs. previsto (a receber com vencimento no
+   período) em `/financeiro`.
+9. DRE gerencial (regime de competência): Receita Bruta → Receita
+   Líquida → Margem Bruta → Resultado Operacional, agrupada por
+   categoria. Lançamento sem categoria não entra em nenhum grupo (não é
+   somado por aproximação).
+10. MRR simplificado (soma de `contracts.monthly_value` ACTIVE/
+    RECURRING) — rotulado explicitamente como simplificado;
+    **Churn MRR, Net New MRR, CAC e LTV não foram implementados**
+    (`docs/METRICS.md` §33-36 pedem explicitamente histórico/
+    metodologia/custos que ainda não existem — não aproximar).
+11. Rentabilidade por cliente: receita por competência do cliente menos
+    só os custos diretamente atribuídos a ele (`payables.client_id`) —
+    custos indiretos/estrutura da agência não são rateados (dado
+    insuficiente para um rateio correto, registrado na própria tela).
+12. Dashboard financeiro em `/financeiro` com filtro de período
+    (hoje/7/30/60/90/personalizado) e botão único "Gerar contas do mês"
+    (contratos + despesas recorrentes, idempotente).
+
+Integração com contratos: `generateReceivablesFromActiveContracts`
+gera, por contrato ACTIVE, a mensalidade da competência atual
+(RECURRING) ou o valor único na competência de `starts_at` (ONE_TIME) —
+nunca regenera uma competência já existente; uma alteração no contrato
+só afeta a próxima geração, nunca os recebíveis já criados.
+
+**Dados fictícios identificáveis, não dados reais de cliente** —
+instrução do usuário seguida em qualquer teste futuro deste módulo.
+
+typecheck ✅ · lint ✅ · testes 467 passando ✅ · `npm run build` ✅
+(rotas `/financeiro`, `/financeiro/contas`, `/financeiro/receber`,
+`/financeiro/pagar`, `/financeiro/recorrencias` geradas sem erro).
+**Não validado ao vivo** — aguardando o usuário aplicar as 3 migrations
+acima (e as 5 de Contratos, se ainda não aplicadas).
+
+**Fora de escopo, por instrução explícita**: integração bancária,
+emissão fiscal/nota, contabilidade oficial. Verba de mídia dos
+clientes continua fora do financeiro da agência (nenhuma tabela de
+Fase 7 referencia orçamento de anúncios como receita).

@@ -503,3 +503,36 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    ainda (Resend também pendente), então um alerta "ao abrir a página"
    é a opção correta agora; revisitar se um canal de notificação
    assíncrona (e-mail/WhatsApp) for implementado.
+
+## Fase 7 — Financeiro
+
+37. **`financial_categories.dre_group` implementa a estrutura da DRE
+   diretamente no cadastro de categoria** (GROSS_REVENUE/DEDUCTION para
+   receita, DIRECT_COST/OPERATING_EXPENSE para despesa) — evita
+   inventar uma segunda classificação paralela; a mesma categoria usada
+   em `receivables`/`payables` já informa a DRE (`docs/PRODUCT.md`
+   §19, "estrutura configurável por categorias financeiras").
+38. **Status "OVERDUE" do spec original (`docs/PRODUCT.md` §16/§17)
+   não é armazenado** — vira um cálculo na consulta (`due_date` no
+   passado + status ainda `PENDING`/`PARTIALLY_PAID`). Um enum
+   exclusivo não consegue expressar "parcialmente pago E vencido" ao
+   mesmo tempo, e não há job/cron para fazer essa transição ainda.
+   `PARTIALLY_PAID` foi adicionado ao enum (além de PENDING/PAID/
+   CANCELLED do spec original) por pedido explícito do usuário
+   (pagamentos parciais, Fase 7 item 7).
+39. **Geração de contas a partir de contrato/recorrência é por ação
+   manual do usuário ("Gerar contas do mês"), não por cron** — mesma
+   razão de `docs/DECISIONS.md` #36 (sem worker/cron configurado);
+   idempotência garantida por índice único parcial + upsert com
+   `ignoreDuplicates`, não por verificação em duas etapas (evita corrida
+   entre checar e inserir).
+40. **MRR é a soma simples de `contracts.monthly_value` ativos** —
+   `docs/METRICS.md` §32 autoriza essa simplificação enquanto os
+   contratos forem simples (um valor mensal fixo); Churn MRR, Net New
+   MRR, CAC e LTV (§33-36) ficam explicitamente não implementados até
+   haver histórico contratual e metodologia aprovada suficientes.
+41. **Rentabilidade por cliente não rateia custo indireto** — só soma
+   `payables` com `client_id` preenchido; custos de estrutura (sem
+   cliente) ficam de fora do cálculo por cliente, visíveis separadamente
+   na DRE agregada. Ratear sem um critério definido seria estimar com
+   dado incompleto (`docs/specs/08-finance.md`, CLAUDE.md §7).
