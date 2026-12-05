@@ -1712,3 +1712,16 @@ Revisão final de prontidão da V1 sem ampliação de escopo e sem iniciar V2:
 - `npm run lint` ✅
 - `npm run test` ✅ (`44 passed | 1 skipped (45)` arquivos; `467 passed | 1 skipped (468)` testes — 1 integration skipped por design sem instância local)
 - `npx next build --webpack` ✅ (todas as 37 páginas/rotas compiladas); observação de ambiente: `npm run build` (Turbopack) falhou neste ambiente macOS durante spawn/IPC de worker PostCSS em `app/globals.css` (`node process exited before we could connect to it with exit status: 0`), devendo ser confirmado no container Linux do `Dockerfile` no EasyPanel.
+
+---
+
+## Metodologia permanente + correção do salvamento da Meta Marketing API (2026-12-05)
+
+- Metodologia de desenvolvimento e validação tornada permanente: `CLAUDE.md` §0 e `AGENTS.md` (novo), ver `docs/DECISIONS.md` #48. Ambiente oficial de validação funcional é a aplicação hospedada na VPS pelo EasyPanel; agente nunca lê `.env.local`, nunca pede credenciais reais locais, nunca acessa a VPS/banco de produção diretamente.
+- Investigação do erro "Não foi possível completar a operação" ao salvar `/configuracoes/integracoes/meta-marketing`: causa raiz é a falta total de log no caminho de erro (`mapQarvonError` sem `logSupabaseError`) somada a dois problemas estruturais — ver `docs/DECISIONS.md` #49 para o detalhamento completo (hipótese de `pgcrypto` fora do schema esperado, SQLSTATE `42883`, corrigida por `supabase/migrations/20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`; e limite de tamanho do token ampliado de 512 para 2048 caracteres em `lib/meta-marketing/schemas.ts`).
+- Observabilidade nova: `lib/meta-marketing/observability.ts` (classificação de erro + log sanitizado + `correlationId`), ver `docs/DECISIONS.md` #50. Wireado em `lib/meta-marketing/integration.ts`; `AppErrorCode` ganhou `CONFIGURATION_ERROR`/`ENCRYPTION_ERROR` (`lib/errors.ts`); UI (`app/(app)/configuracoes/integracoes/meta-marketing/actions.ts`) mostra mensagem diferenciada por categoria + `(ref: <correlationId>)`.
+- Testes de regressão novos: `lib/meta-marketing/observability.test.ts` (sanitização de log + classificação de erro), casos novos em `lib/meta-marketing/integration.test.ts` (pgcrypto 42883 → `ENCRYPTION_ERROR`, `QARVON_NO_ACCESS` → `NO_ACCESS`, ausência de `META_TOKEN_ENCRYPTION_KEY` → `CONFIGURATION_ERROR`).
+- Script de diagnóstico somente leitura para o proprietário rodar manualmente no Supabase: `scripts/diagnostics/meta-marketing-check.sql` (tabelas, assinatura/search_path das RPCs, schema do `pgcrypto`, permissões, constraints, RLS — nunca lê o token).
+- Roteiro de validação manual na VPS documentado em `docs/META_SETUP.md` §9.
+- Validação técnica nesta entrega: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (46 arquivos, 478 passed | 1 skipped), `npm run build` ✅ (Turbopack, 37 rotas).
+- **Pendências (dependem do proprietário):** aplicar `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql` manualmente no Supabase; rodar `scripts/diagnostics/meta-marketing-check.sql` para confirmar em qual schema o `pgcrypto` desta instância está instalado (consultas 3-4) antes de considerar a hipótese do `search_path` confirmada; testar o salvamento na aplicação hospedada e seguir o roteiro de `docs/META_SETUP.md` §9; **integração não declarada validada até essa confirmação** (CLAUDE.md §0).

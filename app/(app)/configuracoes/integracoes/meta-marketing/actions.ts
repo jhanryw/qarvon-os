@@ -42,17 +42,27 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Verifique os dados informados.";
     case "NOT_FOUND":
       return "Registro não encontrado.";
+    case "CONFIGURATION_ERROR":
+      return "Configuração do ambiente incompleta para esta integração. Verifique as variáveis necessárias no EasyPanel.";
+    case "ENCRYPTION_ERROR":
+      return "Falha ao proteger/decifrar o token no banco de dados. Verifique a chave de criptografia configurada.";
     default:
       return "Não foi possível completar a operação. Tente novamente.";
   }
 }
 
+// AppError.correlationId (quando presente) é anexado em entre parênteses
+// para o proprietário poder cruzar a mensagem exibida na UI com a linha
+// `[meta-marketing:error]` correspondente nos logs do servidor — nunca
+// expõe código/SQL/segredo, só o identificador curto.
 function mapError<T>(error: unknown, logLabel: string): ActionResult<T> {
   if (error instanceof z.ZodError) {
     return { success: false, message: error.issues[0]?.message ?? "Dados inválidos." };
   }
   if (error instanceof AppError) {
-    return { success: false, message: friendlyMessage(error.code) };
+    const base = friendlyMessage(error.code);
+    const message = error.correlationId ? `${base} (ref: ${error.correlationId})` : base;
+    return { success: false, message };
   }
   console.error(`${logLabel}: erro inesperado`, error);
   return { success: false, message: "Não foi possível completar a operação. Tente novamente." };

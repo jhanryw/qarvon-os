@@ -66,7 +66,31 @@ describe("upsertMetaMarketingIntegrationSettings", () => {
 
     await expect(
       upsertMetaMarketingIntegrationSettings({ accessToken: "novo-token" }),
-    ).rejects.toMatchObject({ code: "DATABASE_ERROR" });
+    ).rejects.toMatchObject({ code: "CONFIGURATION_ERROR" });
+  });
+
+  it("classifica erro de pgcrypto (42883) como ENCRYPTION_ERROR com correlationId", async () => {
+    createClient.mockResolvedValue(
+      fakeSupabase([], {
+        data: null,
+        error: { code: "42883", message: "function public.pgp_sym_encrypt(text, text) does not exist" },
+      }),
+    );
+
+    await expect(upsertMetaMarketingIntegrationSettings({ accessToken: "novo-token" })).rejects.toMatchObject({
+      code: "ENCRYPTION_ERROR",
+      correlationId: expect.any(String),
+    });
+  });
+
+  it("classifica erro de acesso negado (QARVON_NO_ACCESS) como NO_ACCESS", async () => {
+    createClient.mockResolvedValue(
+      fakeSupabase([], { data: null, error: { code: null, message: "QARVON_NO_ACCESS" } }),
+    );
+
+    await expect(upsertMetaMarketingIntegrationSettings({ active: true })).rejects.toMatchObject({
+      code: "NO_ACCESS",
+    });
   });
 
   it("salva sem exigir a chave quando nenhum token novo é enviado", async () => {

@@ -635,3 +635,71 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    inferência pelo nome do serviço contratado em `client_services` —
    mesmo princípio de não inferir usado na classificação financeira
    (`docs/DECISIONS.md` #44), aplicado aqui à visibilidade de módulos.
+
+## Metodologia e correção — salvamento da Meta Marketing API (2026-12-05)
+
+48. **Metodologia de desenvolvimento e validação tornada permanente**
+   (CLAUDE.md §0, `AGENTS.md` novo) — ambiente oficial de validação
+   funcional passa a ser exclusivamente a aplicação hospedada na VPS
+   pelo EasyPanel, conectada ao Supabase self-hosted; o agente nunca lê
+   `.env.local`, nunca solicita credenciais reais para ambiente local e
+   nunca tenta acessar a VPS/banco de produção diretamente. Migrations e
+   configuração de credenciais passam a ser sempre responsabilidade
+   manual do proprietário.
+49. **Causa raiz investigada do erro "Não foi possível completar a
+   operação" ao salvar a Meta Marketing API**: a Server Action
+   (`upsertMetaMarketingSettingsAction`) mapeava qualquer erro não
+   reconhecido de `mapQarvonError` para `DATABASE_ERROR`, que cai no
+   `default` de `friendlyMessage` (mensagem genérica) — e,
+   criticamente, **nenhum `console.error` era emitido nesse caminho**
+   (`upsertMetaMarketingIntegrationSettings` só chamava
+   `mapQarvonError`, nunca `logSupabaseError`), então a causa real nunca
+   chegava aos logs do servidor. Duas causas estruturais identificadas
+   por evidência de código (não presumidas):
+   - **Hipótese confirmada por leitura do schema do Postgres a ser
+     verificada pelo proprietário (`scripts/diagnostics/
+     meta-marketing-check.sql`, consultas 3-4)**: as RPCs
+     `upsert_meta_marketing_integration`/`get_meta_marketing_access_token`
+     usavam `set search_path = ''` e chamavam `pgp_sym_encrypt`/
+     `pgp_sym_decrypt` sem qualificar o schema; em instâncias Supabase
+     self-hosted onde `pgcrypto` já vem pré-instalado no schema
+     `extensions` (em vez de `public`), `create extension if not exists
+     pgcrypto` (migration `20260903120000`) é no-op e nenhum wrapper é
+     criado em `public` — a chamada falha com SQLSTATE `42883`
+     ("function ... does not exist"), mascarado pela mensagem genérica.
+     Corrigido pela migration `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`,
+     que recria as duas RPCs com `search_path = pg_catalog, public,
+     extensions` (resolve `pgp_sym_*` em qualquer um dos dois esquemas,
+     mantendo todo o restante do corpo qualificado explicitamente).
+     **Não confirmado neste ambiente** — depende do proprietário rodar a
+     migration e a consulta 3 do script de diagnóstico para confirmar em
+     qual schema o `pgcrypto` desta instância está instalado.
+   - **Limite de tamanho do token (`accessToken.max(512)`)**: tokens de
+     usuário de sistema da Meta podem exceder 512 caracteres; o Zod
+     rejeitava silenciosamente (erro de validação, não de banco) antes
+     mesmo de chamar a RPC. Ampliado para 512 → 2048 caracteres em
+     `lib/meta-marketing/schemas.ts`, com mensagem de erro explícita em
+     vez de falha genérica.
+   - **Versão `v27.0`**: não há constraint de banco nem enum restringindo
+     `api_version` (confirmado em `meta_marketing_integrations` — só
+     `not null default 'v24.0'`); o Zod só valida o formato `vNN.N` via
+     regex, que `v27.0` satisfaz. A versão é usada tanto no salvamento
+     (persistida como está) quanto nas chamadas HTTP subsequentes
+     (`MetaMarketingClient`, via `integration.api_version` lido de volta
+     da tabela) — não há descoberta de contas que ignore a versão salva.
+     Não identificada como causa do erro de salvamento.
+50. **Observabilidade nova e isolada em `lib/meta-marketing/observability.ts`**
+   — `classifyMetaMarketingDbError` traduz `{code, message}` do
+   Postgres/PostgREST em uma categoria segura (`validation`,
+   `configuration`, `authorization`, `encryption`, `persistence`,
+   `meta_api`) e uma mensagem amigável nova (`CONFIGURATION_ERROR`,
+   `ENCRYPTION_ERROR` adicionados a `AppErrorCode`); `logMetaMarketingFailure`
+   loga etapa, operação, RPC, categoria, código Postgres, presença de
+   variáveis de ambiente (nunca o valor) e um `correlationId` (UUID curto)
+   via `console.error`; `sanitizeLogMessage` redige padrões de token/
+   Bearer/JWT antes de qualquer log, como defesa em profundidade mesmo
+   quando a mensagem de erro do Postgres não deveria conter segredos. A
+   UI (`upsertMetaMarketingSettingsAction`) agora mostra uma mensagem
+   diferenciada por categoria e anexa `(ref: <correlationId>)` para o
+   proprietário cruzar com o log do servidor sem expor detalhes internos
+   do banco — nunca o token, a chave de criptografia ou o SQL cru.

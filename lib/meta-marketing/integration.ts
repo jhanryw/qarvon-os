@@ -1,9 +1,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
-import { AppError, mapQarvonError } from "@/lib/errors";
+import { AppError } from "@/lib/errors";
 import { metaMarketingIntegrationSettingsSchema } from "@/lib/meta-marketing/schemas";
 import { MetaMarketingClient } from "@/lib/meta-marketing/client";
+import {
+  classifyMetaMarketingDbError,
+  createCorrelationId,
+  logMetaMarketingFailure,
+} from "@/lib/meta-marketing/observability";
 
 export interface MetaMarketingIntegrationSettings {
   apiVersion: string;
@@ -19,7 +24,18 @@ export async function getMetaMarketingIntegrationSettings(): Promise<MetaMarketi
 
   const { data, error } = await supabase.rpc("get_meta_marketing_integration_settings");
   if (error) {
-    throw mapQarvonError(error, "Falha ao consultar configuração da Meta Marketing API.");
+    const correlationId = createCorrelationId();
+    const classified = classifyMetaMarketingDbError(error);
+    logMetaMarketingFailure({
+      correlationId,
+      stage: "rpc",
+      operation: "getMetaMarketingIntegrationSettings",
+      rpc: "get_meta_marketing_integration_settings",
+      category: classified.category,
+      pgCode: classified.pgCode,
+      rawMessage: error.message,
+    });
+    throw new AppError(classified.code, classified.safeMessage, error, correlationId);
   }
   const row = data?.[0];
   if (!row) {
@@ -35,9 +51,20 @@ export async function upsertMetaMarketingIntegrationSettings(
   const supabase = await createClient();
 
   if (parsed.accessToken != null && !process.env.META_TOKEN_ENCRYPTION_KEY) {
+    const correlationId = createCorrelationId();
+    logMetaMarketingFailure({
+      correlationId,
+      stage: "env_check",
+      operation: "upsertMetaMarketingIntegrationSettings",
+      category: "configuration",
+      pgCode: null,
+      rawMessage: "META_TOKEN_ENCRYPTION_KEY ausente neste ambiente.",
+    });
     throw new AppError(
-      "DATABASE_ERROR",
+      "CONFIGURATION_ERROR",
       "META_TOKEN_ENCRYPTION_KEY não configurado neste ambiente — não é possível salvar um novo token com segurança.",
+      undefined,
+      correlationId,
     );
   }
 
@@ -49,7 +76,18 @@ export async function upsertMetaMarketingIntegrationSettings(
   });
 
   if (error) {
-    throw mapQarvonError(error, "Falha ao salvar configuração da Meta Marketing API.");
+    const correlationId = createCorrelationId();
+    const classified = classifyMetaMarketingDbError(error);
+    logMetaMarketingFailure({
+      correlationId,
+      stage: "rpc",
+      operation: "upsertMetaMarketingIntegrationSettings",
+      rpc: "upsert_meta_marketing_integration",
+      category: classified.category,
+      pgCode: classified.pgCode,
+      rawMessage: error.message,
+    });
+    throw new AppError(classified.code, classified.safeMessage, error, correlationId);
   }
   const row = data?.[0];
   if (!row) {
@@ -78,9 +116,20 @@ export async function getMetaMarketingClientForOrganization(organizationId: stri
 
   const encryptionKey = process.env.META_TOKEN_ENCRYPTION_KEY;
   if (!encryptionKey) {
+    const correlationId = createCorrelationId();
+    logMetaMarketingFailure({
+      correlationId,
+      stage: "env_check",
+      operation: "getMetaMarketingClientForOrganization",
+      category: "configuration",
+      pgCode: null,
+      rawMessage: "META_TOKEN_ENCRYPTION_KEY ausente neste ambiente.",
+    });
     throw new AppError(
-      "DATABASE_ERROR",
+      "CONFIGURATION_ERROR",
       "META_TOKEN_ENCRYPTION_KEY não configurado neste ambiente — não é possível decifrar o token da Meta Marketing API.",
+      undefined,
+      correlationId,
     );
   }
 
@@ -90,7 +139,25 @@ export async function getMetaMarketingClientForOrganization(organizationId: stri
   });
 
   if (error || !accessToken) {
-    throw new AppError("META_NOT_CONFIGURED", "Token da Meta Marketing API não configurado ou não pôde ser decifrado.");
+    const correlationId = createCorrelationId();
+    const classified = error
+      ? classifyMetaMarketingDbError(error)
+      : { category: "encryption" as const, pgCode: null, code: "META_NOT_CONFIGURED" as const, safeMessage: "" };
+    logMetaMarketingFailure({
+      correlationId,
+      stage: "decrypt",
+      operation: "getMetaMarketingClientForOrganization",
+      rpc: "get_meta_marketing_access_token",
+      category: classified.category,
+      pgCode: classified.pgCode,
+      rawMessage: error?.message ?? "Token ausente ou não pôde ser decifrado (retorno vazio).",
+    });
+    throw new AppError(
+      "META_NOT_CONFIGURED",
+      "Token da Meta Marketing API não configurado ou não pôde ser decifrado.",
+      error,
+      correlationId,
+    );
   }
 
   return new MetaMarketingClient({ accessToken, apiVersion: integration.api_version });

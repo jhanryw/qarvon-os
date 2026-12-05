@@ -77,6 +77,34 @@ usada pela Conversions API, ver `.env.example`) precisa estar configurada
 no processo Next.js — sem ela, salvar um token novo ou decifrar um
 existente falha com um erro explícito (nunca silenciosamente).
 
+## 4.1 Troubleshooting: "Não foi possível completar a operação" ao salvar
+
+Se o passo 3 (Salvar) falhar com essa mensagem genérica, a causa real fica
+registrada no log do servidor (`console.error("[meta-marketing:error]", ...)`,
+nunca no token/segredo) com um `correlationId` de 8 caracteres — a própria
+UI mostra esse id entre parênteses (`ref: ...`) para cruzar com o log.
+Causas já identificadas:
+
+- **`category: "encryption"`, `pgCode: "42883"`** — a extensão `pgcrypto`
+  está instalada no schema `extensions` (padrão do Supabase self-hosted)
+  em vez de `public`, e `pgp_sym_encrypt`/`pgp_sym_decrypt` não eram
+  resolvidos pelo `search_path` das RPCs. Corrigido pela migration
+  `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`
+  (`search_path = pg_catalog, public, extensions`) — exige que o
+  proprietário execute essa migration manualmente (CLAUDE.md §0/§4).
+- **`category: "configuration"`** — `META_TOKEN_ENCRYPTION_KEY` ausente no
+  processo (EasyPanel). Conferir a variável nas env vars do serviço.
+- **`category: "encryption"` com mensagem "wrong key or corrupt data"** —
+  o token foi cifrado com uma `META_TOKEN_ENCRYPTION_KEY` diferente da
+  atual (chave trocada após o último save). Salvar o token novamente.
+- **`category: "authorization"`** — o usuário autenticado não é ADMIN da
+  organização.
+
+Ver `docs/DECISIONS.md` para o registro completo da investigação e
+`scripts/diagnostics/meta-marketing-check.sql` para consultas somente
+leitura que o proprietário pode rodar no Supabase para confirmar a causa
+antes de reportar.
+
 ## 5. Validar a conexão
 
 1. Na mesma tela, clicar em **"Buscar contas na Meta"**.
@@ -124,3 +152,30 @@ não agenda nada: ver `docs/DEPLOY_CHECKLIST.md` para o passo a passo
 completo de configuração no EasyPanel. Até essa configuração existir, a
 sincronização continua funcionando normalmente de forma manual (botão
 "Sincronizar agora").
+
+## 9. Roteiro de validação manual na VPS (após uma correção)
+
+Executar na aplicação hospedada pelo EasyPanel (nunca em localhost contra
+o banco de produção — CLAUDE.md §0), nesta ordem:
+
+1. Salvar a configuração (versão da API, token, "Integração ativa") e
+   confirmar que a tela passa a mostrar o token como configurado (sem
+   erro genérico).
+2. Recarregar a página e confirmar que o estado "configurado" persiste
+   (não é só otimismo de UI).
+3. Clicar em "Buscar contas na Meta" e confirmar que a(s) conta(s)
+   esperada(s) aparecem na tabela.
+4. Vincular uma conta de anúncio a um cliente existente.
+5. Clicar em "Sincronizar agora" para essa conta.
+6. Conferir em `/trafego-pago/[cliente]` se campanhas, conjuntos e
+   anúncios aparecem.
+7. Conferir se as métricas diárias importadas aparecem no dashboard.
+8. Comparar pelo menos um dia de métricas com o Gerenciador de Anúncios
+   da Meta (mesma conta, mesmo intervalo) — gasto, impressões, cliques.
+9. Confirmar que relatórios semanais e alertas (se já configurados) não
+   quebraram com a nova sincronização.
+10. Configurar o agendador periódico (`POST /api/jobs/meta-marketing-sync`)
+    no EasyPanel, conforme `docs/DEPLOY_CHECKLIST.md`.
+
+A integração é só leitura: nenhum desses passos deve criar, editar ou
+pausar campanhas/conjuntos/anúncios na Meta.

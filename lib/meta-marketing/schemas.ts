@@ -10,7 +10,13 @@ export const metaMarketingIntegrationSettingsSchema = z.object({
     .regex(/^v\d+\.\d+$/, "Versão inválida (formato esperado: vNN.N).")
     .optional()
     .nullable(),
-  accessToken: z.string().trim().min(1).max(512).optional().nullable(),
+  accessToken: z
+    .string()
+    .trim()
+    .min(1, "Informe um Access Token válido.")
+    .max(2048, "Access Token excede o tamanho máximo permitido (2048 caracteres).")
+    .optional()
+    .nullable(),
   active: z.boolean().optional().nullable(),
 });
 export type MetaMarketingIntegrationSettingsInput = z.infer<typeof metaMarketingIntegrationSettingsSchema>;

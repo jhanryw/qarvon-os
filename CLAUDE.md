@@ -23,7 +23,16 @@ irrelevante para a tarefa atual (economia de contexto).
 | Por que uma decisão foi tomada | `docs/DECISIONS.md` |
 | Checklist de segurança | `docs/SECURITY.md` |
 
-Esses documentos são a fonte de verdade do projeto.
+Esses documentos são a fonte de verdade do projeto. Ver também `AGENTS.md` para as regras permanentes de ambiente e fluxo de trabalho.
+
+# 0. Metodologia obrigatória de desenvolvimento e validação
+
+O ambiente oficial de validação funcional é a **aplicação hospedada na VPS pelo EasyPanel**, conectada ao **Supabase self-hosted**.
+
+- **Não utilizar `localhost` conectado ao banco de produção** para validações funcionais.
+- **Agente:** desenvolve, analisa e corrige o código; executa `typecheck`, `lint`, testes unitários com mocks/fixtures (`npm run test`) e build (`npm run build`).
+- **Proprietário:** executa migrations manualmente no Supabase, configura credenciais diretamente no EasyPanel, realiza os testes funcionais na aplicação hospedada e fornece logs de produção quando necessário para diagnóstico.
+- **Proibições estritas:** não solicitar credenciais reais para ambiente local; não ler valores das credenciais em `.env.local`; não usar credenciais de produção em testes locais; não solicitar Supabase MCP; não tentar acessar diretamente a VPS ou o banco de produção; não regenerar credenciais automaticamente; não fazer `push` ou deploy sem autorização explícita; não declarar integração validada até confirmação do proprietário na aplicação hospedada.
 
 # 1. Regra principal
 

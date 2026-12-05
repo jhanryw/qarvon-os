@@ -26,6 +26,8 @@ export type AppErrorCode =
   | "BOOKING_LINK_INVALID"
   | "BOOKING_SLOT_UNAVAILABLE"
   | "GOOGLE_NOT_CONNECTED"
+  | "CONFIGURATION_ERROR"
+  | "ENCRYPTION_ERROR"
   | "DATABASE_ERROR";
 
 // Erro de aplicação com código estável para a UI decidir como reagir.
@@ -35,12 +37,14 @@ export type AppErrorCode =
 export class AppError extends Error {
   readonly code: AppErrorCode;
   readonly cause?: unknown;
+  readonly correlationId?: string;
 
-  constructor(code: AppErrorCode, message: string, cause?: unknown) {
+  constructor(code: AppErrorCode, message: string, cause?: unknown, correlationId?: string) {
     super(message);
     this.name = "AppError";
     this.code = code;
     this.cause = cause;
+    this.correlationId = correlationId;
   }
 }
 
