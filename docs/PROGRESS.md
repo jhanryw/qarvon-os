@@ -757,6 +757,45 @@ Três leads de teste ("QA Teste Lead Um/Dois", clientes "QA Teste
 Empresa" x2) ficaram nos dados reais, claramente identificáveis — podem
 ser arquivados/excluídos quando quiser.
 
+## Validação da integração do formulário (2026-12-04)
+
+Repositório `lp-qarvon` **foi desativado pelo usuário** — não existe
+mais. O formulário em produção hoje é outro, em
+`https://form.qarvon.com/geral` (stack própria, não é o código que eu
+tinha editado na sessão anterior em lp-qarvon — aquele trabalho não tem
+mais efeito prático). Validado por teste real (autorizado pelo usuário,
+1 envio claramente de teste: nome "TESTE QA Qarvon OS", WhatsApp
+11999990099, Instagram @testeqarvonos):
+
+- Eventos de progresso: 4 chamadas `POST /api/forms/progress` (endpoint
+  próprio do form.qarvon.com, não do Qarvon OS diretamente — a
+  integração servidor-a-servidor acontece por trás dessa rota) — todas
+  200 OK, com `lead_id`/`session_id` estável entre elas.
+- Gate de qualificação por faturamento + investimento mínimo existe e
+  funciona (opção "Infelizmente não é o meu momento" visível, não
+  testada para não gerar lead desqualificado real).
+- Etapa final redireciona para
+  `https://qarvon-calcom.uxxkgy.easypanel.host/qarvon/<slug>` — **ou
+  seja, já existe uma instância Cal.com self-hosted real rodando no
+  EasyPanel para a Qarvon**, relevante diretamente para a Fase 5. O
+  redirect de teste caiu em **404** (link `/qarvon/30min` não configurado
+  ou domínio incorreto nessa instância) — bug real de infraestrutura,
+  fora do Qarvon OS, que vale reportar a quem administra o EasyPanel.
+- **Não encontrei o lead de teste em `/crm` deste Qarvon OS depois do
+  envio** (segue "2 leads cadastrados", só os de teste do fechamento).
+  Isso significa uma de duas coisas, que não consigo distinguir sem mais
+  acesso: (a) o form.qarvon.com em produção conversa com uma instância/
+  banco do Qarvon OS diferente deste ambiente de desenvolvimento, ou (b)
+  a chamada final de criação do lead falhou silenciosamente. Não
+  investiguei lendo `.env.local` de nenhum dos dois lados (bloqueado
+  pelo classificador de permissões do Claude Code, corretamente — são
+  credenciais). **Bloqueio externo, não código do Qarvon OS**: preciso
+  que o usuário confirme se form.qarvon.com aponta para este mesmo
+  Supabase self-hosted, ou me dê acesso a onde esse código/configuração
+  realmente vive.
+- Preservação de Google Sheets/n8n/Cal.com: nada foi desativado nesta
+  sessão.
+
 ## Próxima tarefa recomendada
 
 Fase 3 (módulo de Produção) **encerrada**, com uma migration pendente
