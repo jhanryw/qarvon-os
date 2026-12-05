@@ -656,24 +656,47 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    `mapQarvonError`, nunca `logSupabaseError`), então a causa real nunca
    chegava aos logs do servidor. Duas causas estruturais identificadas
    por evidência de código (não presumidas):
-   - **Hipótese confirmada por leitura do schema do Postgres a ser
-     verificada pelo proprietário (`scripts/diagnostics/
-     meta-marketing-check.sql`, consultas 3-4)**: as RPCs
+   - **Confirmado pelo proprietário em 2026-12-05, rodando
+     `scripts/diagnostics/meta-marketing-check.sql` na VPS**: as RPCs
      `upsert_meta_marketing_integration`/`get_meta_marketing_access_token`
-     usavam `set search_path = ''` e chamavam `pgp_sym_encrypt`/
-     `pgp_sym_decrypt` sem qualificar o schema; em instâncias Supabase
-     self-hosted onde `pgcrypto` já vem pré-instalado no schema
-     `extensions` (em vez de `public`), `create extension if not exists
-     pgcrypto` (migration `20260903120000`) é no-op e nenhum wrapper é
-     criado em `public` — a chamada falha com SQLSTATE `42883`
-     ("function ... does not exist"), mascarado pela mensagem genérica.
-     Corrigido pela migration `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`,
-     que recria as duas RPCs com `search_path = pg_catalog, public,
-     extensions` (resolve `pgp_sym_*` em qualquer um dos dois esquemas,
-     mantendo todo o restante do corpo qualificado explicitamente).
-     **Não confirmado neste ambiente** — depende do proprietário rodar a
-     migration e a consulta 3 do script de diagnóstico para confirmar em
-     qual schema o `pgcrypto` desta instância está instalado.
+     usavam `set search_path = ''` (deliberado, evita search_path
+     hijacking) e chamavam `public.pgp_sym_encrypt`/`public.pgp_sym_decrypt`
+     explicitamente qualificados para `public` — mas nesta instância
+     Supabase self-hosted `pgcrypto` está instalado no schema
+     `extensions` (confirmado: consultas 3 e 4 do script retornaram
+     `extensions`, nunca `public`), então `create extension if not
+     exists pgcrypto` (migration `20260903120000`) foi no-op e nenhum
+     wrapper existe em `public` — a chamada falha com SQLSTATE `42883`
+     ("function public.pgp_sym_encrypt(text, text) does not exist"),
+     mascarado pela mensagem genérica. Corrigido pela migration
+     `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`, que
+     recria as três RPCs **mantendo `search_path = ''`** e só troca a
+     qualificação de `public.pgp_sym_encrypt`/`public.pgp_sym_decrypt`
+     para `extensions.pgp_sym_encrypt`/`extensions.pgp_sym_decrypt` —
+     nenhuma outra linha muda (mesmas assinaturas, validações de
+     organização/ADMIN e permissões de execução; nenhum token
+     armazenado é tocado). Validado localmente (Postgres 17 isolado,
+     nunca contra produção): schema fixture replicando `pgcrypto` em
+     `extensions`, migration aplicada duas vezes (idempotente) e um
+     ciclo completo upsert → `extensions.pgp_sym_encrypt` →
+     `get_meta_marketing_access_token` → `extensions.pgp_sym_decrypt`
+     retornando o valor original.
+   - **Causa do erro de sintaxe `syntax error at or near "perform",
+     LINE 1` ao tentar aplicar a primeira versão da migration**: não é
+     um defeito do arquivo SQL (dollar-quoting `$$...$$` balanceado,
+     reproduzido e validado localmente byte a byte). O erro é consistente
+     com apenas a linha `perform public.raise_qarvon_error(...)` — de
+     dentro do corpo de uma função — ter sido enviada isoladamente ao
+     Postgres, não o script inteiro; reproduzido localmente enviando só
+     essa linha (`echo "perform ...;" | psql`), que produz exatamente o
+     mesmo erro. Causa provável: o SQL Editor usado interpretou os
+     limites de "instrução atual" por posição do cursor/próximo `;`,
+     sem reconhecer o bloco `$$...$$` como uma única string. Nenhuma
+     função foi alterada por essa tentativa — um erro de sintaxe é
+     rejeitado na análise, antes de qualquer efeito; confirmável com a
+     consulta 9 do script de diagnóstico (atualizado), que mostra se o
+     corpo atual das funções já referencia `extensions.pgp_sym_*` ou
+     ainda `public.pgp_sym_*`.
    - **Limite de tamanho do token (`accessToken.max(512)`)**: tokens de
      usuário de sistema da Meta podem exceder 512 caracteres; o Zod
      rejeitava silenciosamente (erro de validação, não de banco) antes

@@ -1725,3 +1725,13 @@ Revisão final de prontidão da V1 sem ampliação de escopo e sem iniciar V2:
 - Roteiro de validação manual na VPS documentado em `docs/META_SETUP.md` §9.
 - Validação técnica nesta entrega: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (46 arquivos, 478 passed | 1 skipped), `npm run build` ✅ (Turbopack, 37 rotas).
 - **Pendências (dependem do proprietário):** aplicar `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql` manualmente no Supabase; rodar `scripts/diagnostics/meta-marketing-check.sql` para confirmar em qual schema o `pgcrypto` desta instância está instalado (consultas 3-4) antes de considerar a hipótese do `search_path` confirmada; testar o salvamento na aplicação hospedada e seguir o roteiro de `docs/META_SETUP.md` §9; **integração não declarada validada até essa confirmação** (CLAUDE.md §0).
+
+### Correção da migration `20261207140000` (2026-12-05, continuação)
+
+- Proprietário confirmou via `scripts/diagnostics/meta-marketing-check.sql` na VPS: `pgcrypto` e `pgp_sym_encrypt`/`pgp_sym_decrypt` estão no schema `extensions` (não `public`), confirmando a hipótese da causa raiz.
+- Primeira versão da migration corretiva falhou ao ser aplicada (`syntax error at or near "perform", LINE 1`) — causa identificada: não é defeito do arquivo SQL (dollar-quoting validado localmente, byte a byte), e sim a ferramenta de execução tendo enviado apenas uma linha interna do corpo da função isoladamente, não o script inteiro (reproduzido localmente: `echo "perform ...;" | psql` produz o mesmo erro). Nenhuma função foi alterada por essa tentativa (erro de sintaxe é rejeitado antes de qualquer efeito).
+- Migration reescrita: mantém `search_path = ''` nas três RPCs (não amplia, como a versão anterior fazia) e só qualifica `pgp_sym_encrypt`/`pgp_sym_decrypt` para `extensions.*` em vez de `public.*`. Mesmas assinaturas, validações e permissões.
+- Validado localmente com Postgres 17 isolado (nunca contra produção): schema fixture replicando a condição real (`pgcrypto` em `extensions`), migration aplicada duas vezes com sucesso (idempotente), e um ciclo completo upsert→encrypt→decrypt confirmando o valor original do token.
+- Script de diagnóstico ganhou consulta 9: confirma, pela fonte das funções em `pg_proc` (nunca dados/segredos), se o corpo atual já referencia `extensions.pgp_sym_*` (migration aplicada) ou ainda `public.pgp_sym_*` (pendente).
+- `npm run typecheck`/`lint`/`test`/`build` revalidados após a reescrita da migration (nenhum código TypeScript foi alterado nesta parte, só o arquivo `.sql`).
+- **Pendência:** proprietário precisa colar o arquivo `.sql` inteiro de uma vez no SQL Editor (ou `psql -f`) e confirmar o salvamento na aplicação hospedada antes de a integração ser declarada validada.

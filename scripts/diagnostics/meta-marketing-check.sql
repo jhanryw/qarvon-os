@@ -82,3 +82,20 @@ select
   (s.access_token_encrypted is not null) as has_encrypted_token
 from public.meta_marketing_integrations i
 left join public.meta_marketing_secrets s using (organization_id);
+
+-- 9. Confirma se a migration 20261207140000 já foi aplicada com sucesso:
+--    o corpo das funções (fonte do pg_proc, nunca dados/segredos) deve
+--    conter "extensions.pgp_sym_encrypt"/"extensions.pgp_sym_decrypt" —
+--    se ainda aparecer "public.pgp_sym_" sem o schema `extensions`, a
+--    migration corretiva ainda não foi aplicada (ou falhou antes de
+--    recriar essa função específica). search_path continua vazio ('')
+--    nas três funções, por design (nenhuma mudança nesse ponto).
+select
+  p.proname as function_name,
+  p.prosrc like '%extensions.pgp_sym_encrypt%' or p.prosrc like '%extensions.pgp_sym_decrypt%' as uses_extensions_schema,
+  p.prosrc like '%public.pgp_sym_encrypt%' or p.prosrc like '%public.pgp_sym_decrypt%' as still_uses_public_schema,
+  p.proconfig as config_search_path
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('upsert_meta_marketing_integration', 'get_meta_marketing_access_token');

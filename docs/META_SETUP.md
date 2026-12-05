@@ -85,13 +85,22 @@ nunca no token/segredo) com um `correlationId` de 8 caracteres — a própria
 UI mostra esse id entre parênteses (`ref: ...`) para cruzar com o log.
 Causas já identificadas:
 
-- **`category: "encryption"`, `pgCode: "42883"`** — a extensão `pgcrypto`
-  está instalada no schema `extensions` (padrão do Supabase self-hosted)
-  em vez de `public`, e `pgp_sym_encrypt`/`pgp_sym_decrypt` não eram
-  resolvidos pelo `search_path` das RPCs. Corrigido pela migration
-  `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`
-  (`search_path = pg_catalog, public, extensions`) — exige que o
-  proprietário execute essa migration manualmente (CLAUDE.md §0/§4).
+- **`category: "encryption"`, `pgCode: "42883"`** — confirmado nesta
+  instância (`scripts/diagnostics/meta-marketing-check.sql`, consultas 3
+  e 4): a extensão `pgcrypto` está instalada no schema `extensions`
+  (padrão do Supabase self-hosted), não em `public`, e as RPCs chamavam
+  `public.pgp_sym_encrypt`/`public.pgp_sym_decrypt` (schema errado).
+  Corrigido pela migration `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`,
+  que só troca a qualificação para `extensions.pgp_sym_encrypt`/
+  `extensions.pgp_sym_decrypt` — `search_path = ''` continua vazio nas
+  três funções (preserva o isolamento original, não foi ampliado).
+  Exige que o proprietário execute essa migration manualmente
+  (CLAUDE.md §0/§4) **colando o arquivo inteiro de uma vez** no SQL
+  Editor (ou via `psql -f`) — se só uma linha/trecho for executado por
+  engano (ex.: cursor dentro do corpo da função + "executar instrução
+  atual"), o editor pode interpretar incorretamente os limites da
+  instrução dentro do bloco `$$...$$` e devolver `syntax error at or
+  near "perform"`, que não é um erro do arquivo em si.
 - **`category: "configuration"`** — `META_TOKEN_ENCRYPTION_KEY` ausente no
   processo (EasyPanel). Conferir a variável nas env vars do serviço.
 - **`category: "encryption"` com mensagem "wrong key or corrupt data"** —
