@@ -1,4 +1,5 @@
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
 import {
@@ -310,9 +311,21 @@ interface ActiveContractForBilling {
 // gerações futuras — nunca regenera ou edita uma competência já gerada
 // (CLAUDE.md §6, pedido explícito do usuário: preservar recebimentos
 // anteriores). ONE_TIME gera uma única vez (competência = starts_at).
+//
+// Core separado da sessão (recebe organizationId e o client já
+// resolvido) para ser reaproveitado tanto pela action manual (sessão do
+// usuário, RLS) quanto pelo job periódico entre organizações (client
+// admin, sem sessão — lib/jobs/financial-generation.ts).
 export async function generateReceivablesFromActiveContracts(): Promise<{ created: number }> {
   const { organizationId } = await getTenantContext();
   const supabase = await mutationClient();
+  return generateReceivablesForOrganization(organizationId, supabase);
+}
+
+export async function generateReceivablesForOrganization(
+  organizationId: string,
+  supabase: FinanceMutationClient,
+): Promise<{ created: number }> {
   const supabaseRead = supabase as unknown as {
     from(table: "contracts"): {
       select(columns: string): {
@@ -375,7 +388,7 @@ export async function generateReceivablesFromActiveContracts(): Promise<{ create
     contract_id: string | null;
     amount: string;
   }>;
-  await writeReceivableCategorySplits(organizationId, insertedReceivables);
+  await writeReceivableCategorySplits(organizationId, supabase, insertedReceivables);
 
   return { created: insertedReceivables.length };
 }
@@ -406,6 +419,7 @@ interface ServiceTypeDefaultCategoryRow {
 // nunca omitida da DRE.
 async function writeReceivableCategorySplits(
   organizationId: string,
+  supabase: FinanceMutationClient,
   insertedReceivables: Array<{ id: string; contract_id: string | null; amount: string }>,
 ): Promise<void> {
   const contractReceivables = insertedReceivables.filter(
@@ -413,7 +427,6 @@ async function writeReceivableCategorySplits(
   );
   if (contractReceivables.length === 0) return;
 
-  const supabase = await mutationClient();
   const readClient = supabase as unknown as {
     from(table: string): {
       select(columns: string): {
@@ -517,9 +530,17 @@ interface RecurringExpenseForBilling {
   ends_at: string | null;
 }
 
+// Core separado da sessão pelo mesmo motivo de generateReceivablesForOrganization.
 export async function generatePayablesFromRecurringExpenses(): Promise<{ created: number }> {
   const { organizationId } = await getTenantContext();
   const supabase = await mutationClient();
+  return generatePayablesForOrganization(organizationId, supabase);
+}
+
+export async function generatePayablesForOrganization(
+  organizationId: string,
+  supabase: FinanceMutationClient,
+): Promise<{ created: number }> {
   const supabaseRead = supabase as unknown as {
     from(table: "recurring_expense_templates"): {
       select(columns: string): {
@@ -567,4 +588,44 @@ export async function generatePayablesFromRecurringExpenses(): Promise<{ created
     throw new AppError("DATABASE_ERROR", "Falha ao gerar contas a pagar recorrentes.", upsertError);
   }
   return { created: Array.isArray(inserted) ? inserted.length : 0 };
+}
+
+export interface FinancialGenerationOrgResult {
+  organizationId: string;
+  receivablesCreated: number;
+  payablesCreated: number;
+  error: string | null;
+}
+
+// Varredura entre TODAS as organizações, usada exclusivamente pelo job
+// periódico (app/api/jobs/financial-generation), que roda sem sessão de
+// usuário — mesmo raciocínio de listAllAdAccountsDueForSync
+// (lib/meta-marketing/sync.ts): client admin, nunca um organization_id
+// recebido na requisição. Cada organização é isolada em seu próprio
+// try/catch — a falha de uma nunca impede a geração das demais.
+export async function generateFinancialRecordsForAllOrganizations(): Promise<FinancialGenerationOrgResult[]> {
+  const admin = createAdminClient();
+  const { data: organizations, error } = await admin.from("organizations").select("id");
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar organizações para geração financeira.", error);
+  }
+
+  const supabase = admin as unknown as FinanceMutationClient;
+  const results: FinancialGenerationOrgResult[] = [];
+  for (const org of organizations ?? []) {
+    try {
+      const receivables = await generateReceivablesForOrganization(org.id, supabase);
+      const payables = await generatePayablesForOrganization(org.id, supabase);
+      results.push({
+        organizationId: org.id,
+        receivablesCreated: receivables.created,
+        payablesCreated: payables.created,
+        error: null,
+      });
+    } catch (orgError) {
+      const message = orgError instanceof Error ? orgError.message : "Falha desconhecida.";
+      results.push({ organizationId: org.id, receivablesCreated: 0, payablesCreated: 0, error: message });
+    }
+  }
+  return results;
 }

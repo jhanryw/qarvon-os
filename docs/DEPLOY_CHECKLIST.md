@@ -134,9 +134,28 @@ npm run build
        ```
      - Expor `META_MARKETING_SYNC_SECRET` como variável de ambiente do Cron Job (mesmo valor do app principal).
      - Testar manualmente uma execução e conferir JSON `{"success": true, "checked": ..., "results": [...]}` e registros em `sync_log`.
-2. **Rotinas sem cron na V1 (comportamento intencional):**
-   - Geração mensal de contas a receber/pagar: acionada pelo botão **"Gerar contas do mês"** em `/financeiro`.
-   - Alertas de vencimento de contratos e clientes sem alinhamento recente: calculados na consulta ao abrir `/contratos` e `/dashboard`.
+2. **Geração de contas a receber/pagar (mensalidades contratuais e despesas recorrentes)**
+   (`POST /api/jobs/financial-generation`, adicionado na Etapa 3 — antes só o
+   botão manual **"Gerar contas do mês"** em `/financeiro` existia):
+   - Idempotente (índice único por competência) — rodar mais de uma vez no
+     mesmo dia/mês nunca duplica uma cobrança.
+   - Criar um serviço do tipo **Cron Job** no EasyPanel no mesmo projeto.
+   - Schedule: `0 6 * * *` (1x/dia, às 06:00 — qualquer horário serve, já
+     que só a competência do mês atual é considerada).
+   - Comando:
+     ```bash
+     curl -sf -X POST \
+       -H "Authorization: Bearer $FINANCIAL_JOBS_SECRET" \
+       https://<dominio-do-qarvon-os>/api/jobs/financial-generation
+     ```
+   - Expor `FINANCIAL_JOBS_SECRET` como variável de ambiente do app
+     principal e do Cron Job (gerar com `openssl rand -base64 32`).
+   - Testar manualmente uma execução e conferir JSON
+     `{"success": true, "checked": ..., "results": [...]}` com
+     `receivablesCreated`/`payablesCreated` por organização.
+3. **Rotinas sem cron na V1 (comportamento intencional):**
+   - Alertas de vencimento de contratos e clientes sem alinhamento recente: calculados na consulta ao abrir `/contratos` e `/dashboard` (nenhum envio de e-mail/notificação ainda — ver `docs/PROGRESS.md`, Etapa 3).
+   - Lembretes de reunião (agenda): não implementados nesta etapa — nenhuma rotina manual equivalente existia para automatizar (ver `docs/DECISIONS.md`).
 
 ---
 

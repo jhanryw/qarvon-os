@@ -834,3 +834,33 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    destinatário — apenas presença do destinatário, assunto e, em caso de
    erro do provedor, o status HTTP (CLAUDE.md §5 — nunca registrar
    segredo/token em log).
+61. **Geração de contas a receber/pagar automatizada entre
+   organizações, sem duplicar a regra de negócio** —
+   `generateReceivablesFromActiveContracts`/`generatePayablesFromRecurringExpenses`
+   (`lib/finance/mutations.ts`) dependiam de `getTenantContext()`
+   (sessão), incompatível com um job sem usuário logado. Em vez de
+   escrever uma segunda implementação, cada função foi dividida em um
+   núcleo parametrizado por `organizationId` + client (reaproveitado
+   tanto pela action manual, com o client de sessão/RLS, quanto pelo
+   novo job periódico `POST /api/jobs/financial-generation`, com o
+   client admin — mesmo padrão de `listAllAdAccountsDueForSync` em
+   `lib/meta-marketing/sync.ts`). Idempotência já existente (upsert +
+   índice único por competência) não foi alterada — só passou a ser
+   também exercitada entre organizações. Cada organização é isolada em
+   seu próprio try/catch, mesmo racional de isolamento de falha do job
+   de sincronização Meta.
+62. **"Geração de tarefas recorrentes" e "lembretes de reunião" não
+   automatizados nesta etapa — questão de negócio indefinida, não
+   esquecimento.** O briefing da Etapa 3 pedia para completar a
+   automação de rotinas *já existentes*. Revisão do código não encontrou
+   nenhuma rotina manual equivalente a "tarefa recorrente de produção"
+   (schema de `production_tasks` não tem conceito de recorrência — a
+   única recorrência modelada no banco é financeira,
+   `client_services.billing_type = RECURRING`) nem a "lembrete de
+   reunião" (nenhum envio de e-mail/notificação de lembrete existe hoje,
+   só o e-mail síncrono de confirmação/cancelamento/reagendamento via
+   Resend). Implementar qualquer uma das duas exigiria definir um
+   requisito novo (periodicidade de tarefa de produção? canal e
+   antecedência do lembrete?) — inventar essa regra sem definição do
+   proprietário violaria CLAUDE.md §1. Registrado aqui como decisão
+   pendente de escopo, não como pendência técnica.

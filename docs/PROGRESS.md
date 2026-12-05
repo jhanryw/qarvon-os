@@ -1925,3 +1925,81 @@ manual pelo proprietário no Supabase self-hosted.
 Etapa 3 — Automações e jobs (inventário de rotinas, cron do EasyPanel),
 iniciada na sequência sem interrupção, conforme instrução do
 proprietário.
+
+---
+
+## Etapa 3 — Automações e jobs — 2026-12-05
+
+Continuação da consolidação da V1 a partir da Etapa 2 (já entregue,
+commit próprio). Commit local próprio desta etapa.
+
+### Implementado
+
+- **Geração periódica de contas a receber/pagar**: novo endpoint
+  `POST /api/jobs/financial-generation` (mesmo padrão de autenticação e
+  isolamento de falha de `/api/jobs/meta-marketing-sync` — segredo
+  estático comparado via `timingSafeEqual`, uma organização com falha
+  nunca impede as demais). `generateReceivablesFromActiveContracts` e
+  `generatePayablesFromRecurringExpenses` (`lib/finance/mutations.ts`)
+  foram divididas em um núcleo parametrizado por `organizationId` +
+  client, reaproveitado tanto pela action manual existente (sessão)
+  quanto pela nova varredura entre organizações
+  (`generateFinancialRecordsForAllOrganizations`, client admin).
+  Idempotência (upsert + índice único por competência) inalterada.
+  Antes só existia o botão manual "Gerar contas do mês" em
+  `/financeiro` — permanece funcionando, sem mudança de comportamento.
+- Documentação de cron atualizada em `docs/DEPLOY_CHECKLIST.md` §7 e
+  nova variável `FINANCIAL_JOBS_SECRET` em `.env.example`.
+- Teste de regressão novo para a rota (`route.test.ts`, mesmo padrão do
+  job de sincronização Meta).
+
+### Avaliado e não automatizado (decisão registrada, não esquecimento)
+
+- **Geração de tarefas recorrentes de produção** e **lembretes de
+  reunião**: nenhuma rotina manual equivalente existe hoje no código
+  (sem conceito de recorrência em `production_tasks`, sem envio de
+  lembrete de reunião) — implementar qualquer uma das duas exigiria
+  definir um requisito de negócio novo, fora do que foi pedido
+  ("complete a automação de rotinas já existentes"). Ver
+  `docs/DECISIONS.md` #62.
+- **Sincronização periódica da Meta Marketing API**: já estava
+  implementada e documentada desde etapa anterior
+  (`/api/jobs/meta-marketing-sync`) — nenhuma mudança necessária.
+- **Alertas de vencimento de contrato/financeiro/follow-up de cliente**:
+  já calculados sob demanda ao abrir `/contratos` e `/dashboard` — não
+  existe hoje nenhum canal de envio proativo (e-mail/notificação) para
+  transformar em job periódico; criar um exigiria decidir canal e
+  cadência, fora do escopo desta etapa.
+
+### Arquivos principais alterados/criados
+
+`lib/finance/mutations.ts` (refatoração + `generateFinancialRecordsForAllOrganizations`),
+`app/api/jobs/financial-generation/{route.ts,route.test.ts}`,
+`docs/DEPLOY_CHECKLIST.md`, `.env.example`.
+
+### Banco
+
+Nenhuma migration nova nesta etapa.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (494 passed
+| 1 skipped — 5 testes novos da rota de geração financeira),
+`npm run build` ✅ (42 rotas, incluindo `/api/jobs/financial-generation`).
+
+### Pendências desta etapa (dependem do proprietário)
+
+- Configurar `FINANCIAL_JOBS_SECRET` no EasyPanel (app principal e Cron
+  Job) e criar o Cron Job seguindo `docs/DEPLOY_CHECKLIST.md` §7.
+- Testar manualmente uma execução na VPS e confirmar `receivablesCreated`/
+  `payablesCreated` corretos antes de confiar no job periódico.
+- Decidir (quando fizer sentido ao negócio) se "tarefas recorrentes de
+  produção" e "lembretes de reunião" entram como requisito novo — não
+  implementado por falta de definição, não por esquecimento.
+
+### Próxima etapa
+
+Etapa 4 — Consolidação financeira (receita contratada futura,
+alocações/rateios, atomicidade, pagamentos parciais concorrentes,
+renovação/rescisão) — iniciada na sequência, conforme instrução do
+proprietário.
