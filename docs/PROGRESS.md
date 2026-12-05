@@ -1139,6 +1139,31 @@ Agendamento` / `TESTE QA Proposta Edicao`) ficou com os dois itens
 duplicados nos dados reais — seguro de ignorar/excluir quando quiser,
 é dado de teste identificável.
 
+## Conversão de lead → cliente revalidada ao vivo (2026-12-05)
+
+Fechado o lead de teste `TESTE QA Fase5 Lead Agendamento` (MRR R$
+1.000,00 + Gestão de tráfego pago) como Ganho: criou cliente novo
+("QA Teste Empresa Agendamento", sem duplicar nenhum dos 3 clientes já
+existentes) com o `client_service` correto (`RECURRING`, R$ 1.000,00) —
+confirmado em `/clientes/[id]`. Dedupe automático por nome parecido não
+foi exercitado desta vez (nome do lead não é substring de nenhum cliente
+existente — `findClientNameMatches` usa `ilike '%nome do lead%'`,
+unidirecional, comportamento correto, não é bug).
+
+**Ainda não exercitado ao vivo** (gap de UI já registrado antes, não
+construído nesta etapa por não ter sido pedido): reenviar
+`close_lead_won` para o mesmo lead (idempotência de correção) e
+escolher explicitamente "Usar cliente existente" no seletor de sugestão
+— não há hoje um ponto de entrada na UI para reabrir o fechamento de um
+lead já `WON`. Lógica (`v_deal_already_existed`) permanece revisada só
+por código.
+
+Encontrado e **não corrigido** (fora do escopo desta etapa, só
+registrado): warning de hidratação no Kanban (`/crm/pipeline`) —
+"Router CloseWonModal" / mismatch de atributos SSR vs client, texto
+"hoje" como timestamp relativo provavelmente calculado diferente no
+servidor e no cliente. Não bloqueia nenhuma funcionalidade testada.
+
 ## Geração automática do link de agendamento após qualificação (2026-12-05)
 
 Implementado por instrução explícita do usuário, substituindo a decisão
