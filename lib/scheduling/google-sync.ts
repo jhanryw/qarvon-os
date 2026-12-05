@@ -18,6 +18,27 @@ interface GoogleSyncRpcClient {
   };
 }
 
+interface LeadEmailClient {
+  from(table: "leads"): {
+    select(columns: string): {
+      eq(column: string, value: string): { maybeSingle(): Promise<{ data: { email: string | null } | null; error: unknown }> };
+    };
+  };
+}
+
+// Decisão do proprietário: Resend não contratado na V1
+// (docs/DECISIONS.md) — os convidados externos (lead) são notificados
+// pela própria notificação nativa do Google Calendar (sendUpdates=all em
+// lib/google/calendar.ts), não por e-mail próprio. Sem efeito quando o
+// lead não tem e-mail cadastrado ou o appointment não tem lead_id
+// (reunião puramente interna).
+async function resolveAttendeeEmails(leadId: string | null): Promise<string[]> {
+  if (!leadId) return [];
+  const admin = createAdminClient() as unknown as LeadEmailClient;
+  const { data } = await admin.from("leads").select("email").eq("id", leadId).maybeSingle();
+  return data?.email ? [data.email] : [];
+}
+
 // Cria o evento correspondente no Google Calendar (com Google Meet) para
 // um appointment já criado no Supabase — chamado DEPOIS que a escrita
 // transacional já comitou, nunca antes (mesmo princípio de
@@ -42,6 +63,7 @@ export async function syncAppointmentToGoogle(appointment: Appointment): Promise
 
   try {
     const accessToken = await getValidGoogleAccessToken(appointment.owner_profile_id);
+    const attendeeEmails = await resolveAttendeeEmails(appointment.lead_id);
     const result = await createGoogleEvent(accessToken, {
       calendarId: connection.calendar_id,
       title: appointment.title,
@@ -49,6 +71,7 @@ export async function syncAppointmentToGoogle(appointment: Appointment): Promise
       startsAt: appointment.starts_at,
       endsAt: appointment.ends_at,
       timezone: "America/Sao_Paulo",
+      attendeeEmails,
       createMeetLink: appointment.source === "PUBLIC_BOOKING",
     });
 

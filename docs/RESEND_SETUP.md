@@ -1,8 +1,29 @@
 # Qarvon OS — Configuração do Resend (e-mail transacional)
 
+**Decisão do proprietário: Resend não é utilizado na V1** (`docs/DECISIONS.md`).
+Este documento existe para quando/se essa decisão mudar — não é um
+bloqueio para a entrada em operação. A integração é **efetivamente
+opcional**: nenhum fluxo do Qarvon OS depende de e-mail para funcionar.
+
+- **Convite de usuário** (`/configuracoes/equipe`) não depende de SMTP
+  nem de Resend — usa `admin.auth.admin.generateLink`, que só gera o
+  link de ativação; o ADMIN copia e envia manualmente (WhatsApp, etc.).
+  Nenhuma senha padrão é usada em nenhum ponto do fluxo.
+- **Convidados de reunião** (lead com e-mail cadastrado) são notificados
+  pela **notificação nativa do Google Calendar** (`sendUpdates=all` em
+  `lib/google/calendar.ts`) na criação, atualização e cancelamento do
+  evento — sem depender de e-mail próprio.
+- **Links de cancelamento/reagendamento** (`/agendar/cancelar/[token]`,
+  `/agendar/reagendar/[token]`) são acessíveis diretamente pela URL,
+  nunca apenas através do e-mail — funcionam independentemente do
+  Resend estar configurado.
+- **Lembretes personalizados de reunião por e-mail ficam fora da V1**
+  (decisão explícita do proprietário) — não implementados.
+
 Guia operacional para ativar o envio real de e-mails de agendamento
-(confirmação, cancelamento, reagendamento e lembrete — `lib/scheduling/email.ts`,
-chamado por `lib/scheduling/public-booking.ts` e `lib/events/dispatch.ts`).
+(confirmação, cancelamento, reagendamento — `lib/scheduling/email.ts`,
+chamado por `lib/scheduling/public-booking.ts` e `lib/events/dispatch.ts`),
+caso essa decisão mude no futuro.
 
 ## 1. Estado atual (antes de configurar)
 
@@ -48,7 +69,7 @@ credenciais reais).
 | Confirmação de agendamento | `lib/scheduling/public-booking.ts` (criação do compromisso pela agenda pública). |
 | Cancelamento | `lib/events/dispatch.ts`, reagindo ao evento de domínio de cancelamento. |
 | Reagendamento | `lib/events/dispatch.ts`, reagindo ao evento de domínio de reagendamento. |
-| Lembrete | A implementar na Etapa 3 (Automações e jobs) — hoje não existe um job periódico de lembrete; só os três fluxos acima disparam e-mail de forma síncrona ao evento. |
+| Lembrete | **Fora da V1** (decisão explícita do proprietário) — não implementado. |
 
 ## 5. Testes manuais (VPS)
 

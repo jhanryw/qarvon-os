@@ -44,6 +44,18 @@ A integração solicita exatamente (ver `GOOGLE_CALENDAR_SCOPES` em
 Nenhum escopo mais amplo é solicitado (CLAUDE.md §5 — menor privilégio
 possível).
 
+### Notificação de convidados sem Resend
+
+Como o Resend não foi contratado na V1 (decisão do proprietário,
+`docs/DECISIONS.md`), a criação/atualização/cancelamento de evento
+sempre envia `sendUpdates=all` para a API do Google Calendar
+(`lib/google/calendar.ts`) — é a própria notificação nativa do Google
+que avisa o convidado (lead, quando tem e-mail cadastrado) por e-mail,
+sem depender de nenhum provedor próprio. Isso só funciona quando o
+evento tem ao menos um `attendee` — reuniões puramente internas (sem
+lead associado) não geram notificação por e-mail a ninguém, só aparecem
+no calendário de quem está conectado.
+
 ## 3. Variáveis de ambiente no EasyPanel
 
 | Variável | Valor |

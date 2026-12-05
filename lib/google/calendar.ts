@@ -98,12 +98,19 @@ export async function createGoogleEvent(
     };
   }
 
-  const query = input.createMeetLink ? "?conferenceDataVersion=1" : "";
+  // sendUpdates=all: notificação nativa do Google para os convidados
+  // (criação/alteração/cancelamento) — decisão do proprietário de não
+  // contratar e-mail transacional (Resend) na V1 (docs/DECISIONS.md),
+  // reaproveitando o e-mail que o próprio Google já envia a quem está em
+  // "attendees". Sem efeito quando attendeeEmails está vazio (nenhum
+  // convidado externo ao dono do evento).
+  const params = new URLSearchParams({ sendUpdates: "all" });
+  if (input.createMeetLink) params.set("conferenceDataVersion", "1");
   const result = await googleFetch<{
     id: string;
     htmlLink: string;
     hangoutLink?: string;
-  }>(accessToken, `/calendars/${encodeURIComponent(input.calendarId)}/events${query}`, {
+  }>(accessToken, `/calendars/${encodeURIComponent(input.calendarId)}/events?${params.toString()}`, {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -125,9 +132,11 @@ export async function patchGoogleEvent(
   if (patch.startsAt) body.start = { dateTime: patch.startsAt, timeZone: patch.timezone };
   if (patch.endsAt) body.end = { dateTime: patch.endsAt, timeZone: patch.timezone };
 
+  // sendUpdates=all: mesmo racional de createGoogleEvent — notifica os
+  // convidados já salvos no evento sobre a alteração de horário.
   await googleFetch(
     accessToken,
-    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}`,
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}?sendUpdates=all`,
     { method: "PATCH", body: JSON.stringify(body) },
   );
 }
@@ -138,7 +147,7 @@ export async function deleteGoogleEvent(
   googleEventId: string,
 ): Promise<void> {
   const response = await fetch(
-    `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}`,
+    `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}?sendUpdates=all`,
     { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
   );
   // 404/410: o evento já não existe no Google (ex.: apagado manualmente) —
