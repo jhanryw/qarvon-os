@@ -3,6 +3,7 @@ import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
 import {
   createProposalSchema,
+  updateProposalSchema,
   updateProposalStatusSchema,
 } from "@/lib/proposals/schemas";
 import type { Proposal, ProposalStatus } from "@/lib/proposals/queries";
@@ -45,6 +46,13 @@ interface ProposalsMutationClient {
         };
       };
     };
+    update(payload: { title: string; note: string | null; total_value: number }): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          select(columns: string): { single(): Promise<{ data: Proposal | null; error: { message: string } | null }> };
+        };
+      };
+    };
     select(columns: string): {
       eq(column: string, value: string): {
         eq(column: string, value: string): {
@@ -63,6 +71,11 @@ interface ProposalsMutationClient {
         amount: number;
       }>,
     ): Promise<{ error: { message: string } | null }>;
+    delete(): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): Promise<{ error: { message: string } | null }>;
+      };
+    };
   };
 }
 
@@ -153,6 +166,95 @@ export async function createProposal(input: unknown): Promise<Proposal> {
   }
 
   return proposal;
+}
+
+// Editar itens/valores/título/observação só é permitido em DRAFT
+// (pendência registrada em docs/PROGRESS.md "Pendências do CRM" —
+// createProposal/updateProposalStatus existiam, editar não). Proposta
+// enviada/aceita/rejeitada preserva histórico comercial, nunca é
+// alterada silenciosamente (CLAUDE.md §6) — por isso o gate de status
+// aqui, não só na UI.
+export async function updateProposal(input: unknown): Promise<Proposal> {
+  const parsed = updateProposalSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as ProposalsMutationClient;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("proposals")
+    .select("*")
+    .eq("id", parsed.proposalId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar proposta.", existingError);
+  }
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Proposta não encontrada.");
+  }
+  if (existing.status !== "DRAFT") {
+    throw new AppError("VALIDATION_ERROR", "Só é possível editar propostas em rascunho.");
+  }
+
+  const serviceTypeIds = [...new Set(parsed.items.map((item) => item.serviceTypeId))];
+  const { data: validServiceTypes, error: serviceTypesError } = await supabase
+    .from("service_types")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("active", true)
+    .in("id", serviceTypeIds);
+
+  if (serviceTypesError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao validar os serviços.", serviceTypesError);
+  }
+  if ((validServiceTypes ?? []).length !== serviceTypeIds.length) {
+    throw new AppError("VALIDATION_ERROR", "Um ou mais serviços selecionados são inválidos.");
+  }
+
+  const totalValue = parsed.items.reduce((sum, item) => sum + item.amount, 0);
+
+  // Itens substituídos por completo (delete + insert), não diff
+  // item-a-item: proposta em rascunho não tem histórico próprio de item
+  // (só a proposta inteira, uma vez enviada, vira imutável) — mesmo
+  // princípio de simplicidade de CLAUDE.md §17, sem over-engineering
+  // para um caso que não precisa de granularidade maior.
+  const { error: deleteError } = await supabase
+    .from("proposal_items")
+    .delete()
+    .eq("proposal_id", parsed.proposalId)
+    .eq("organization_id", organizationId);
+  if (deleteError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar os serviços da proposta.", deleteError);
+  }
+
+  const { error: itemsError } = await supabase.from("proposal_items").insert(
+    parsed.items.map((item) => ({
+      organization_id: organizationId,
+      proposal_id: parsed.proposalId,
+      service_type_id: item.serviceTypeId,
+      description: item.description ?? null,
+      amount: item.amount,
+    })),
+  );
+  if (itemsError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao salvar os novos serviços da proposta.", itemsError);
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("proposals")
+    .update({ title: parsed.title, note: parsed.note ?? null, total_value: totalValue })
+    .eq("id", parsed.proposalId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+
+  if (updateError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar proposta.", updateError);
+  }
+  if (!updated) {
+    throw new AppError("DATABASE_ERROR", "Falha ao atualizar proposta.");
+  }
+  return updated;
 }
 
 export async function updateProposalStatus(input: unknown): Promise<Proposal> {

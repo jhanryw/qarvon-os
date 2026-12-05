@@ -1110,6 +1110,35 @@ chave para confirmar ponta a ponta.
 
 typecheck/testes (`lib/integrations/*`, 75 passando) — verdes.
 
+## Edição de propostas em rascunho (2026-12-05)
+
+Implementado: `updateProposal` (`lib/proposals/mutations.ts`) + action
+`updateProposalAction` + UI (`ProposalsPanel` ganhou modo de edição,
+reaproveitando o mesmo form de criação, pré-preenchido). Só propostas
+`DRAFT` podem ser editadas (gate tanto na mutation quanto, agora, no
+banco — ver bug abaixo); `SENT`/`ACCEPTED`/`REJECTED` continuam
+imutáveis, preservando histórico comercial (`CLAUDE.md` §6).
+
+**Bug real encontrado e corrigido na validação ao vivo**: `proposal_items`
+nunca teve policy de RLS para `DELETE` (decisão deliberada da migration
+original: "corrigir proposta enviada é criar uma nova"). A edição faz
+delete + insert dos itens — sob RLS, o delete sem policy correspondente
+é um **no-op silencioso** (sem erro, zero linhas afetadas), então o
+insert seguinte duplicava os itens em vez de substituí-los (confirmado
+ao vivo: editar o valor de R$ 1.500,00 para R$ 2.000,00 resultou nos
+**dois** itens persistidos, total incoerente). Corrigido com nova
+migration que autoriza `DELETE`/`UPDATE` em `proposal_items` só quando a
+proposta pai ainda está em `DRAFT` (mesma regra de negócio, agora também
+garantida no banco, não só na aplicação):
+
+11. `supabase/migrations/20261206130100_allow_proposal_items_delete_when_draft.sql`
+
+**Não revalidado ao vivo depois da correção** (precisa da migration
+acima aplicada primeiro). Lead/proposta de teste (`TESTE QA Fase5 Lead
+Agendamento` / `TESTE QA Proposta Edicao`) ficou com os dois itens
+duplicados nos dados reais — seguro de ignorar/excluir quando quiser,
+é dado de teste identificável.
+
 ## Geração automática do link de agendamento após qualificação (2026-12-05)
 
 Implementado por instrução explícita do usuário, substituindo a decisão

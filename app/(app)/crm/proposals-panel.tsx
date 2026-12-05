@@ -9,6 +9,7 @@ import {
   listProposalsByLeadAction,
   listServiceTypesForProposalAction,
   createProposalAction,
+  updateProposalAction,
   updateProposalStatusAction,
 } from "@/lib/proposals/actions";
 import type { ProposalWithItems, ProposalStatus } from "@/lib/proposals/queries";
@@ -49,6 +50,7 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
   const [proposals, setProposals] = useState<ProposalWithItems[] | null>(null);
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([]);
   const [isCreating, setIsCreating] = useState(false);
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
@@ -97,13 +99,29 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
     setNote("");
     setItems([emptyItem()]);
     setIsCreating(false);
+    setEditingProposalId(null);
+  }
+
+  function startEdit(proposal: ProposalWithItems) {
+    setError(null);
+    setIsCreating(false);
+    setEditingProposalId(proposal.id);
+    setTitle(proposal.title);
+    setNote(proposal.note ?? "");
+    setItems(
+      proposal.items.map((item) => ({
+        serviceTypeId: item.service_type_id,
+        description: item.description ?? "",
+        amount: String(item.amount),
+      })),
+    );
   }
 
   function updateItem(index: number, patch: Partial<DraftItem>) {
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   }
 
-  function handleCreate() {
+  function handleSave() {
     setError(null);
     const parsedItems = items
       .filter((item) => item.serviceTypeId)
@@ -119,17 +137,24 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
     }
 
     startTransition(async () => {
-      const result = await createProposalAction({
-        leadId,
-        title: title.trim(),
-        note: note.trim() || null,
-        items: parsedItems,
-      });
+      const result = editingProposalId
+        ? await updateProposalAction({
+            proposalId: editingProposalId,
+            title: title.trim(),
+            note: note.trim() || null,
+            items: parsedItems,
+          })
+        : await createProposalAction({
+            leadId,
+            title: title.trim(),
+            note: note.trim() || null,
+            items: parsedItems,
+          });
       if (result.status === "success") {
         resetDraft();
         reload();
       } else {
-        setError(result.message ?? "Falha ao criar proposta.");
+        setError(result.message ?? "Falha ao salvar proposta.");
       }
     });
   }
@@ -150,7 +175,7 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
     <div className="mt-6 border-t border-neutral-200 pt-4">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-neutral-900">Propostas comerciais</h3>
-        {!isCreating && (
+        {!isCreating && !editingProposalId && (
           <Button type="button" variant="secondary" onClick={() => setIsCreating(true)}>
             Nova proposta
           </Button>
@@ -163,8 +188,11 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
         </p>
       )}
 
-      {isCreating && (
+      {(isCreating || editingProposalId) && (
         <div className="mb-4 rounded-md border border-neutral-200 p-3">
+          <p className="mb-2 text-xs font-medium text-neutral-500">
+            {editingProposalId ? "Editando proposta (rascunho)" : "Nova proposta"}
+          </p>
           <Input
             placeholder="Título da proposta (ex.: Gestão de tráfego + Social)"
             value={title}
@@ -218,7 +246,7 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
             <Button type="button" variant="secondary" onClick={resetDraft} disabled={isPending}>
               Cancelar
             </Button>
-            <Button type="button" onClick={handleCreate} disabled={isPending}>
+            <Button type="button" onClick={handleSave} disabled={isPending}>
               Salvar proposta
             </Button>
           </div>
@@ -251,14 +279,24 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
 
             <div className="mt-2 flex gap-2">
               {proposal.status === "DRAFT" && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => handleStatusChange(proposal.id, "SENT")}
-                  disabled={isPending}
-                >
-                  Marcar como enviada
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => startEdit(proposal)}
+                    disabled={isPending}
+                  >
+                    Editar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => handleStatusChange(proposal.id, "SENT")}
+                    disabled={isPending}
+                  >
+                    Marcar como enviada
+                  </Button>
+                </>
               )}
               {proposal.status === "SENT" && (
                 <>

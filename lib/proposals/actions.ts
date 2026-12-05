@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { createProposal, updateProposalStatus } from "@/lib/proposals/mutations";
+import { createProposal, updateProposal, updateProposalStatus } from "@/lib/proposals/mutations";
 import { listProposalsByLead, type ProposalWithItems } from "@/lib/proposals/queries";
 import { listServiceTypes, type ServiceType } from "@/lib/clients/queries";
 import { AppError } from "@/lib/errors";
@@ -65,6 +65,22 @@ export async function createProposalAction(input: unknown): Promise<ProposalActi
     }
     console.error("createProposalAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível criar a proposta." };
+  }
+}
+
+export async function updateProposalAction(input: unknown): Promise<ProposalActionResult> {
+  try {
+    await updateProposal(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    }
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error) };
+    }
+    console.error("updateProposalAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível atualizar a proposta." };
   }
 }
 
