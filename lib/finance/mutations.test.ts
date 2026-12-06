@@ -20,6 +20,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 const {
   registerReceivablePayment,
   registerPayablePayment,
+  reverseReceivablePayment,
+  reversePayablePayment,
+  setRecurringExpenseTemplateActive,
   generateReceivablesForOrganization,
   generatePayablesForOrganization,
 } = await import("@/lib/finance/mutations");
@@ -316,5 +319,96 @@ describe("registerPayablePayment", () => {
         paidAt: "2026-01-10",
       }),
     ).rejects.toMatchObject({ code: "PAYMENT_EXCEEDS_AMOUNT" });
+  });
+});
+
+// Estorno (migration 20261209140000) — nunca apaga o pagamento, só marca
+// reversed_at/reversed_by; a recomputação real do status a partir da
+// soma dos pagamentos não estornados já foi validada em Postgres local
+// descartável (docs/DECISIONS.md #70/#71), aqui cobre-se só a chamada à
+// RPC e o mapeamento de erro.
+describe("reverseReceivablePayment", () => {
+  it("chama a RPC reverse_receivable_payment com o id do pagamento e devolve a conta atualizada", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id: "rec-1", status: "PENDING" }, error: null });
+    createClient.mockResolvedValue({ rpc });
+
+    const result = await reverseReceivablePayment({
+      paymentId: "44444444-4444-4444-8444-444444444444",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("reverse_receivable_payment", {
+      p_payment_id: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(result).toEqual({ id: "rec-1", status: "PENDING" });
+  });
+
+  it("mapeia QARVON_PAYMENT_ALREADY_REVERSED para PAYMENT_ALREADY_REVERSED", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "QARVON_PAYMENT_ALREADY_REVERSED" } });
+    createClient.mockResolvedValue({ rpc });
+
+    await expect(
+      reverseReceivablePayment({ paymentId: "44444444-4444-4444-8444-444444444444" }),
+    ).rejects.toMatchObject({ code: "PAYMENT_ALREADY_REVERSED" });
+  });
+});
+
+describe("reversePayablePayment", () => {
+  it("chama a RPC reverse_payable_payment com o id do pagamento e devolve a conta atualizada", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id: "pay-1", status: "PENDING" }, error: null });
+    createClient.mockResolvedValue({ rpc });
+
+    const result = await reversePayablePayment({
+      paymentId: "55555555-5555-4555-8555-555555555555",
+    });
+
+    expect(rpc).toHaveBeenCalledWith("reverse_payable_payment", {
+      p_payment_id: "55555555-5555-4555-8555-555555555555",
+    });
+    expect(result).toEqual({ id: "pay-1", status: "PENDING" });
+  });
+
+  it("mapeia QARVON_PAYMENT_ALREADY_REVERSED para PAYMENT_ALREADY_REVERSED", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "QARVON_PAYMENT_ALREADY_REVERSED" } });
+    createClient.mockResolvedValue({ rpc });
+
+    await expect(
+      reversePayablePayment({ paymentId: "55555555-5555-4555-8555-555555555555" }),
+    ).rejects.toMatchObject({ code: "PAYMENT_ALREADY_REVERSED" });
+  });
+});
+
+describe("setRecurringExpenseTemplateActive", () => {
+  it("atualiza active e devolve o template, isolado pela organização do chamador", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const single = vi.fn().mockResolvedValue({ data: { id: "66666666-6666-4666-8666-666666666601", active: false }, error: null });
+    const select = vi.fn(() => ({ single }));
+    const eqOrg = vi.fn(() => ({ select }));
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const update = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ update }));
+    createClient.mockResolvedValue({ from });
+
+    const result = await setRecurringExpenseTemplateActive({ templateId: "66666666-6666-4666-8666-666666666601", active: false });
+
+    expect(from).toHaveBeenCalledWith("recurring_expense_templates");
+    expect(update).toHaveBeenCalledWith({ active: false });
+    expect(eqId).toHaveBeenCalledWith("id", "66666666-6666-4666-8666-666666666601");
+    expect(eqOrg).toHaveBeenCalledWith("organization_id", "org-1");
+    expect(result).toEqual({ id: "66666666-6666-4666-8666-666666666601", active: false });
+  });
+
+  it("lança NOT_FOUND quando o template não existe nesta organização", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const single = vi.fn().mockResolvedValue({ data: null, error: null });
+    const select = vi.fn(() => ({ single }));
+    const eqOrg = vi.fn(() => ({ select }));
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const update = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ update }));
+    createClient.mockResolvedValue({ from });
+
+    await expect(
+      setRecurringExpenseTemplateActive({ templateId: "66666666-6666-4666-8666-666666666601", active: true }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

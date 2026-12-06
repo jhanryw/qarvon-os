@@ -130,6 +130,54 @@ export async function addProductionTaskComment(input: unknown): Promise<Producti
   return data;
 }
 
+// Comentário não tem valor de negócio fora da tarefa — exclusão
+// definitiva (policy production_task_comments_delete_own_org, migration
+// 20261209140000), diferente da tarefa em si (arquivada, nunca
+// apagada quando já tem histórico).
+export async function deleteProductionTaskComment(commentId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { error } = await supabase
+    .from("production_task_comments")
+    .delete()
+    .eq("id", commentId)
+    .eq("organization_id", organizationId);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir comentário.", error);
+  }
+}
+
+// "Exclusão" = arquivamento (archived_at) é o caminho normal para uma
+// tarefa que já tem comentário/histórico — preserva o CLAUDE.md §6.
+// Mas uma tarefa cadastrada por engano, sem nenhum comentário/histórico
+// ainda, pode ser apagada de verdade (Etapa 4 do pedido do proprietário
+// — arquivar não deve ser o único caminho quando não há nada a
+// preservar). Sem ON DELETE CASCADE no schema: se existir qualquer
+// comentário/histórico de etapa, o Postgres rejeita com erro de FK.
+export async function deleteProductionTask(taskId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { error } = await supabase
+    .from("production_tasks")
+    .delete()
+    .eq("id", taskId)
+    .eq("organization_id", organizationId);
+
+  if (error) {
+    if (error.code === "23503") {
+      throw new AppError(
+        "HAS_DEPENDENCIES",
+        "Esta tarefa já tem comentários ou histórico e não pode ser excluída — arquive-a em vez de excluir.",
+        error,
+      );
+    }
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir tarefa.", error);
+  }
+}
+
 // "Exclusão" = arquivamento (archived_at), nunca DELETE — CLAUDE.md §6.
 export async function archiveProductionTask(input: unknown): Promise<ProductionTask> {
   const parsed = archiveProductionTaskSchema.parse(input);

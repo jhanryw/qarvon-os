@@ -298,3 +298,47 @@ export async function updateProposalStatus(input: unknown): Promise<Proposal> {
   }
   return updated;
 }
+
+// Exclusão definitiva, só para rascunhos (policy proposals_delete_draft_own_org,
+// migration 20261209140000) — proposta já enviada/aceita/rejeitada é
+// histórico comercial e nunca é apagada (CLAUDE.md §6). 0 linhas
+// afetadas (sem erro) quando a proposta não está em DRAFT — a policy de
+// RLS filtra silenciosamente, por isso a checagem explícita abaixo.
+export async function deleteProposal(proposalId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  // types/database.ts (gerado antes da criação de proposals/contracts)
+  // não lista essas tabelas — mesmo motivo pelo qual createProposal/
+  // updateProposalStatus acima usam ProposalsMutationClient em vez do
+  // client tipado real. Cast mínimo só para o delete.
+  const supabase = (await createSupabaseClient()) as unknown as {
+    from(table: "proposals"): {
+      delete(): {
+        eq(column: string, value: string): {
+          eq(column: string, value: string): {
+            select(columns: string): Promise<{
+              data: Array<{ id: string }> | null;
+              error: { message: string } | null;
+            }>;
+          };
+        };
+      };
+    };
+  };
+
+  const { data, error } = await supabase
+    .from("proposals")
+    .delete()
+    .eq("id", proposalId)
+    .eq("organization_id", organizationId)
+    .select("id");
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir proposta.", error);
+  }
+  if (!data || data.length === 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Só é possível excluir propostas em rascunho (DRAFT).",
+    );
+  }
+}

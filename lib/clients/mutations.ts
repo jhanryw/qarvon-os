@@ -247,3 +247,62 @@ export async function setServiceTypeDefaultCategory(
   }
   return data;
 }
+
+export interface ClientDeletionBlocker {
+  reason: string;
+  blockingCount: number;
+}
+
+// Lista o que impede a exclusão de um cliente ANTES de tentar o DELETE
+// (RPC get_client_deletion_blockers, migration 20261209140000) — a UI
+// usa isto para mostrar ao usuário o motivo exato, em vez de deixar o
+// Postgres devolver um erro de FK genérico.
+export async function getClientDeletionBlockers(
+  clientId: string,
+): Promise<ClientDeletionBlocker[]> {
+  const supabase = await createSupabaseClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "get_client_deletion_blockers",
+      args: { p_client_id: string },
+    ): Promise<{
+      data: Array<{ reason: string; blocking_count: number }> | null;
+      error: { message: string } | null;
+    }>;
+  };
+
+  const { data, error } = await rpcClient.rpc("get_client_deletion_blockers", {
+    p_client_id: clientId,
+  });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao verificar dependências do cliente.", error);
+  return (data ?? [])
+    .filter((row) => row.blocking_count > 0)
+    .map((row) => ({ reason: row.reason, blockingCount: row.blocking_count }));
+}
+
+// Exclusão definitiva — só é possível quando não há nenhuma dependência
+// (contrato, conta, tarefa, compromisso, campanha vinculada...): nenhuma
+// FK do schema usa ON DELETE CASCADE, então o próprio Postgres rejeita o
+// DELETE com erro de FK se existir qualquer dependente (CLAUDE.md §6 —
+// nunca destruir histórico comercial/financeiro silenciosamente).
+export async function deleteClient(clientId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { error } = await supabase
+    .from("clients")
+    .delete()
+    .eq("id", clientId)
+    .eq("organization_id", organizationId);
+
+  if (error) {
+    if (error.code === "23503") {
+      throw new AppError(
+        "HAS_DEPENDENCIES",
+        "Este cliente tem registros vinculados e não pode ser excluído.",
+        error,
+      );
+    }
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir cliente.", error);
+  }
+}

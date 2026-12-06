@@ -553,6 +553,50 @@ export async function terminateContract(input: unknown): Promise<Contract> {
   return updated;
 }
 
+// Exclusão definitiva, só para rascunhos (policy contracts_delete_draft_own_org,
+// migration 20261209140000) — contrato já formalizado/ativo/encerrado é
+// fato de negócio e nunca é apagado, só encerrado/rescindido
+// (terminateContract acima). 0 linhas afetadas (sem erro) quando o
+// contrato não está em DRAFT — RLS filtra silenciosamente.
+export async function deleteContract(contractId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  // types/database.ts (gerado antes da criação de contracts) não lista
+  // essa tabela — mesmo motivo pelo qual terminateContract acima usa
+  // ContractsMutationClient em vez do client tipado real. Cast mínimo
+  // só para o delete.
+  const supabase = (await createSupabaseClient()) as unknown as {
+    from(table: "contracts"): {
+      delete(): {
+        eq(column: string, value: string): {
+          eq(column: string, value: string): {
+            select(columns: string): Promise<{
+              data: Array<{ id: string }> | null;
+              error: { message: string } | null;
+            }>;
+          };
+        };
+      };
+    };
+  };
+
+  const { data, error } = await supabase
+    .from("contracts")
+    .delete()
+    .eq("id", contractId)
+    .eq("organization_id", organizationId)
+    .select("id");
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir contrato.", error);
+  }
+  if (!data || data.length === 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Só é possível excluir contratos em rascunho (DRAFT).",
+    );
+  }
+}
+
 // Referência da assinatura (link do documento assinado — Google Drive —
 // e data). Não armazena o arquivo em si no Supabase (CLAUDE.md §13/
 // docs/ARCHITECTURE.md §18.1, mesmo padrão de clients.drive_links):

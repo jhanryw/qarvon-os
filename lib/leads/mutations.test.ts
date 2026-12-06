@@ -7,7 +7,9 @@ vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 
-const { createLead, updateLead } = await import("@/lib/leads/mutations");
+const { createLead, updateLead, getLeadDeletionBlockers, deleteLead } = await import(
+  "@/lib/leads/mutations"
+);
 
 type FakeResponse = { data: unknown; error: unknown };
 
@@ -293,5 +295,53 @@ describe("updateLead", () => {
       temperature: "HOT",
       next_action: "Ligar amanhã",
     });
+  });
+});
+
+// RPC get_lead_deletion_blockers (migration 20261209140000) — mesmo
+// racional de getClientDeletionBlockers (lib/clients/mutations.test.ts).
+describe("getLeadDeletionBlockers", () => {
+  it("chama a RPC e devolve só os motivos com blocking_count > 0", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        { reason: "deals", blocking_count: 0 },
+        { reason: "proposals", blocking_count: 1 },
+      ],
+      error: null,
+    });
+    createClient.mockResolvedValue({ rpc });
+
+    const result = await getLeadDeletionBlockers(LEAD_ID);
+
+    expect(rpc).toHaveBeenCalledWith("get_lead_deletion_blockers", { p_lead_id: LEAD_ID });
+    expect(result).toEqual([{ reason: "proposals", blockingCount: 1 }]);
+  });
+});
+
+describe("deleteLead", () => {
+  it("exclui o lead isolado pela organização do chamador", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const eqOrg = vi.fn().mockResolvedValue({ error: null });
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const del = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ delete: del }));
+    createClient.mockResolvedValue({ from });
+
+    await deleteLead(LEAD_ID);
+
+    expect(from).toHaveBeenCalledWith("leads");
+    expect(eqId).toHaveBeenCalledWith("id", LEAD_ID);
+    expect(eqOrg).toHaveBeenCalledWith("organization_id", "org-1");
+  });
+
+  it("mapeia violação de FK (23503) para HAS_DEPENDENCIES", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const eqOrg = vi.fn().mockResolvedValue({ error: { code: "23503", message: "fk violation" } });
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const del = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ delete: del }));
+    createClient.mockResolvedValue({ from });
+
+    await expect(deleteLead(LEAD_ID)).rejects.toMatchObject({ code: "HAS_DEPENDENCIES" });
   });
 });

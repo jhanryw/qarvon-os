@@ -2364,3 +2364,70 @@ tabelas de configuração/integração (`pipelines`, `production_stages`,
 - Etapa 3-6 do pedido (exclusão individual pela UI, regras de
   integridade, estorno, testes automatizados) ainda em andamento nesta
   mesma sessão.
+
+## Limpeza de dados de teste — Etapa 4 (exclusão/cancelamento/estorno, backend)
+
+### Implementado
+
+- Migration `20261209140000_deletion_cancellation_and_reversal_rpcs.sql`:
+  RPCs `reverse_receivable_payment`/`reverse_payable_payment` (estorno de
+  pagamento sem apagar a linha original, recálculo de status); policies
+  de DELETE restritas a DRAFT para `proposals`/`contract_versions`/
+  `contracts`; policies de DELETE por organização para `clients`/`leads`
+  (protegidas por FK RESTRICT, sem `ON DELETE CASCADE` em lugar
+  nenhum do schema); RPCs de diagnóstico
+  `get_client_deletion_blockers`/`get_lead_deletion_blockers`; policies
+  de DELETE para o histórico próprio de um lead
+  (`lead_stage_history`/`lead_activities`/`lead_submissions`/
+  `lead_attribution`/`public_booking_links`) e para
+  `production_tasks`/`production_task_comments`/
+  `production_task_stage_history`.
+- Mutations TypeScript (seguindo o padrão já existente em cada módulo):
+  `reverseReceivablePayment`/`reversePayablePayment`/
+  `setRecurringExpenseTemplateActive` (`lib/finance/mutations.ts`);
+  `getClientDeletionBlockers`/`deleteClient` (`lib/clients/mutations.ts`);
+  `getLeadDeletionBlockers`/`deleteLead` (`lib/leads/mutations.ts`);
+  `deleteProposal` (`lib/proposals/mutations.ts`); `deleteContract`
+  (`lib/contracts/mutations.ts`); `deleteProductionTask`/
+  `deleteProductionTaskComment` (`lib/production/mutations.ts`).
+- Novo código de erro `PAYMENT_ALREADY_REVERSED`/`HAS_DEPENDENCIES`
+  (`lib/errors.ts`) e mapeamento de `QARVON_PAYMENT_NOT_FOUND`/
+  `QARVON_PAYMENT_ALREADY_REVERSED`.
+- Decisões de design registradas em `docs/DECISIONS.md` #71.
+
+### Arquivos principais alterados
+
+`supabase/migrations/20261209140000_deletion_cancellation_and_reversal_rpcs.sql`
+(novo), `lib/errors.ts`, `lib/finance/{schemas,mutations}.ts`,
+`lib/clients/mutations.ts`, `lib/leads/mutations.ts`,
+`lib/proposals/mutations.ts`, `lib/contracts/mutations.ts`,
+`lib/production/mutations.ts`, testes novos em
+`lib/{finance,clients,leads,proposals,contracts,production}/mutations.test.ts`,
+`docs/DECISIONS.md`.
+
+### Banco
+
+1 migration nova: `20261209140000_deletion_cancellation_and_reversal_rpcs.sql`.
+
+### Validação técnica
+
+Validado em Postgres local descartável (107 migrations reais +
+a nova) com dados fictícios: registro e estorno de pagamento com
+recálculo de status, estorno duplicado rejeitado, RPCs de bloqueio com
+contagem correta, exclusão de cliente/proposta DRAFT sem dependência,
+exclusão de proposta SENT bloqueada pela RLS, exclusão de cliente/lead
+com dependência bloqueada por FK RESTRICT. `npm run typecheck` ✅,
+`npm run lint` ✅, `npm run test` ✅ (555 testes), `npm run build` ✅.
+
+### Pendências
+
+- **Etapa 3** (auditoria sistemática de TODAS as telas de cadastro, não
+  só os módulos citados no pedido) — não iniciada.
+- **Etapa 5** (padronizar Editar/Excluir/Arquivar/Cancelar/Estornar/
+  Restaurar nas listagens/telas de detalhe, com confirmação explícita)
+  — nenhuma tela de UI foi alterada nesta etapa; as mutations acima
+  ainda não têm botão/formulário algum as chamando.
+  `recurring_expense_templates` (toggle de recorrência) idem: mutation
+  pronta, sem UI.
+- Relatório final de 9 partes do pedido original — ainda não compilado
+  (depende de concluir Etapas 3 e 5).

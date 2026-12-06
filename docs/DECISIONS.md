@@ -1083,3 +1083,59 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    execução sem erro, 0 linhas afetadas), preservação de tabelas de
    configuração/integração, e que `ad_accounts` fica sem vínculo mas não
    é removido.
+71. **Exclusão/cancelamento/estorno — autonomia do proprietário para
+   corrigir registros, sem SQL (migration `20261209140000`).** Princípio
+   geral (CLAUDE.md §6): um registro SEM efeito de negócio ainda
+   registrado pode ser excluído de verdade; um registro que JÁ
+   representa um fato de negócio nunca é apagado — tem
+   cancelamento/encerramento ou estorno em vez de DELETE.
+   - **Estorno de pagamentos** (`reverse_receivable_payment`/
+     `reverse_payable_payment`): nunca apaga a linha do pagamento — marca
+     `reversed_at`/`reversed_by` e recalcula o status da conta a partir
+     da soma dos pagamentos NÃO estornados. Mesmo padrão de lock
+     (`select ... for update`) das RPCs de pagamento atômico
+     (`20261209110000`), para não haver condição de corrida entre um
+     novo pagamento e um estorno simultâneos.
+   - **Exclusão definitiva de rascunhos**: `proposals`/`contracts`/
+     `contract_versions` em DRAFT ganham policy de DELETE restrita a
+     esse status (mesmo padrão de
+     `20261206130100_allow_proposal_items_delete_when_draft.sql`).
+     Proposta/contrato já formalizado continua imutável — exclusão
+     silenciosamente bloqueada pela RLS (0 linhas afetadas, sem erro de
+     permissão), nunca um DELETE físico.
+   - **Exclusão de clientes/leads/tarefas de produção/comentários sem
+     dependência**: nenhuma FK do schema usa `ON DELETE CASCADE`
+     (auditado em todas as migrations) — a policy de DELETE só precisa
+     isolar por organização; o próprio Postgres rejeita a exclusão com
+     erro de FK se existir qualquer dependente, sem a policy precisar
+     enumerar cada caso.
+   - **RPCs de diagnóstico** `get_client_deletion_blockers`/
+     `get_lead_deletion_blockers` (SQL `stable`, SECURITY INVOKER, não
+     DEFINER — cada contagem já roda sob as policies de SELECT normais
+     do chamador): mostram à UI o que impede a exclusão ANTES de
+     tentar o DELETE, em vez de um erro de FK genérico.
+   - **Despesa recorrente**: `setRecurringExpenseTemplateActive`
+     (`lib/finance/mutations.ts`) reaproveita a coluna `active` já
+     existente — `generatePayablesForOrganization` já filtra
+     `active = true`; desativar interrompe a recorrência sem apagar o
+     template nem as contas já geradas.
+   - **Tarefa de produção**: "exclusão" continua sendo arquivamento
+     (`archived_at`) quando já há comentário/histórico — mas uma tarefa
+     sem nenhum comentário/histórico ainda pode ser excluída de verdade
+     (`deleteProductionTask`), por FK RESTRICT. Comentários não têm
+     valor de negócio fora da tarefa — exclusão definitiva sempre
+     (`deleteProductionTaskComment`).
+   Validado em Postgres local descartável (107 migrations reais +
+   `20261209140000`, dados fictícios): registro e estorno de pagamento
+   com recálculo de status (PAID → estornado → PENDING), estorno duplo
+   rejeitado (`QARVON_PAYMENT_ALREADY_REVERSED`), `get_client_deletion_
+   blockers`/`get_lead_deletion_blockers` com contagem correta, exclusão
+   de cliente/proposta DRAFT sem dependência, exclusão de proposta SENT
+   bloqueada pela RLS (0 linhas), exclusão de cliente/lead com
+   dependência bloqueada por FK RESTRICT. `npm run typecheck`/`lint`/
+   `test`/`build` passam (555 testes, incluindo os novos para as
+   mutations TypeScript). UI (telas de exclusão/cancelamento/estorno,
+   padronização Editar/Excluir/Arquivar/Cancelar/Estornar/Restaurar) e
+   a auditoria sistemática de todas as telas de cadastro (Etapas 3 e 5
+   do pedido) ainda não foram implementadas nesta etapa — ver
+   `docs/PROGRESS.md`.

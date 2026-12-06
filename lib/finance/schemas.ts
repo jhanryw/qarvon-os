@@ -44,6 +44,11 @@ export const cancelReceivableSchema = z.object({
 });
 export type CancelReceivableInput = z.infer<typeof cancelReceivableSchema>;
 
+export const reverseReceivablePaymentSchema = z.object({
+  paymentId: z.string().uuid(),
+});
+export type ReverseReceivablePaymentInput = z.infer<typeof reverseReceivablePaymentSchema>;
+
 export const createPayableSchema = z.object({
   supplierName: z.string().trim().min(1).max(200),
   clientId: z.string().uuid().optional().nullable(),
@@ -69,6 +74,19 @@ export const cancelPayableSchema = z.object({
   payableId: z.string().uuid(),
 });
 export type CancelPayableInput = z.infer<typeof cancelPayableSchema>;
+
+export const reversePayablePaymentSchema = z.object({
+  paymentId: z.string().uuid(),
+});
+export type ReversePayablePaymentInput = z.infer<typeof reversePayablePaymentSchema>;
+
+export const setRecurringExpenseTemplateActiveSchema = z.object({
+  templateId: z.string().uuid(),
+  active: z.boolean(),
+});
+export type SetRecurringExpenseTemplateActiveInput = z.infer<
+  typeof setRecurringExpenseTemplateActiveSchema
+>;
 
 export const createRecurringExpenseTemplateSchema = z.object({
   supplierName: z.string().trim().min(1).max(200),

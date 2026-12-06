@@ -11,6 +11,8 @@ const {
   createClient: createClientRecord,
   updateClient,
   createClientService,
+  getClientDeletionBlockers,
+  deleteClient,
 } = await import("@/lib/clients/mutations");
 
 type FakeResponse = { data: unknown; error: unknown };
@@ -172,5 +174,56 @@ describe("createClientService", () => {
       billing_type: "RECURRING",
       amount: 1500,
     });
+  });
+});
+
+// RPC get_client_deletion_blockers (migration 20261209140000) — a
+// contagem/recálculo real já foi validada em Postgres local
+// descartável; aqui cobre-se só a chamada e o filtro de blocking_count
+// > 0 (a UI só deve mostrar motivos que de fato bloqueiam).
+describe("getClientDeletionBlockers", () => {
+  it("chama a RPC e devolve só os motivos com blocking_count > 0", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        { reason: "contracts", blocking_count: 2 },
+        { reason: "receivables", blocking_count: 0 },
+        { reason: "payables", blocking_count: 0 },
+      ],
+      error: null,
+    });
+    createClient.mockResolvedValue({ rpc });
+
+    const result = await getClientDeletionBlockers(CLIENT_ID);
+
+    expect(rpc).toHaveBeenCalledWith("get_client_deletion_blockers", { p_client_id: CLIENT_ID });
+    expect(result).toEqual([{ reason: "contracts", blockingCount: 2 }]);
+  });
+});
+
+describe("deleteClient", () => {
+  it("exclui o cliente isolado pela organização do chamador", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const eqOrg = vi.fn().mockResolvedValue({ error: null });
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const del = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ delete: del }));
+    createClient.mockResolvedValue({ from });
+
+    await deleteClient(CLIENT_ID);
+
+    expect(from).toHaveBeenCalledWith("clients");
+    expect(eqId).toHaveBeenCalledWith("id", CLIENT_ID);
+    expect(eqOrg).toHaveBeenCalledWith("organization_id", "org-1");
+  });
+
+  it("mapeia violação de FK (23503) para HAS_DEPENDENCIES", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const eqOrg = vi.fn().mockResolvedValue({ error: { code: "23503", message: "fk violation" } });
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const del = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ delete: del }));
+    createClient.mockResolvedValue({ from });
+
+    await expect(deleteClient(CLIENT_ID)).rejects.toMatchObject({ code: "HAS_DEPENDENCIES" });
   });
 });

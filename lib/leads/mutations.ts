@@ -299,3 +299,59 @@ export async function updateLead(
   }
   return data;
 }
+
+export interface LeadDeletionBlocker {
+  reason: string;
+  blockingCount: number;
+}
+
+// Mesmo racional de getClientDeletionBlockers (lib/clients/mutations.ts)
+// — RPC get_lead_deletion_blockers (migration 20261209140000).
+export async function getLeadDeletionBlockers(
+  leadId: string,
+): Promise<LeadDeletionBlocker[]> {
+  const supabase = await createClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "get_lead_deletion_blockers",
+      args: { p_lead_id: string },
+    ): Promise<{
+      data: Array<{ reason: string; blocking_count: number }> | null;
+      error: { message: string } | null;
+    }>;
+  };
+
+  const { data, error } = await rpcClient.rpc("get_lead_deletion_blockers", {
+    p_lead_id: leadId,
+  });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao verificar dependências do lead.", error);
+  return (data ?? [])
+    .filter((row) => row.blocking_count > 0)
+    .map((row) => ({ reason: row.reason, blockingCount: row.blocking_count }));
+}
+
+// Exclusão definitiva de um lead sem dependências — mesmo racional de
+// deleteClient: sem ON DELETE CASCADE no schema, o Postgres rejeita o
+// DELETE com erro de FK se houver deal/proposta/compromisso/vínculo de
+// agendamento público ainda apontando para este lead.
+export async function deleteLead(leadId: string): Promise<void> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("leads")
+    .delete()
+    .eq("id", leadId)
+    .eq("organization_id", organizationId);
+
+  if (error) {
+    if (error.code === "23503") {
+      throw new AppError(
+        "HAS_DEPENDENCIES",
+        "Este lead tem registros vinculados e não pode ser excluído.",
+        error,
+      );
+    }
+    throw new AppError("DATABASE_ERROR", "Falha ao excluir lead.", error);
+  }
+}

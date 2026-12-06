@@ -9,10 +9,13 @@ import {
   createReceivableSchema,
   registerReceivablePaymentSchema,
   cancelReceivableSchema,
+  reverseReceivablePaymentSchema,
   createPayableSchema,
   registerPayablePaymentSchema,
   cancelPayableSchema,
+  reversePayablePaymentSchema,
   createRecurringExpenseTemplateSchema,
+  setRecurringExpenseTemplateActiveSchema,
 } from "@/lib/finance/schemas";
 import { getReceivableById, getPayableById } from "@/lib/finance/queries";
 import type {
@@ -173,6 +176,30 @@ export async function cancelReceivable(input: unknown): Promise<Receivable> {
   return updated as Receivable;
 }
 
+// Estorno de um pagamento registrado por engano — nunca apaga a linha
+// original (CLAUDE.md §6: pagamentos são auditáveis), só marca
+// reversed_at/reversed_by e recalcula o status da conta a partir da
+// soma dos pagamentos NÃO estornados (RPC reverse_receivable_payment,
+// migration 20261209140000 — mesmo padrão de lock de
+// registerReceivablePayment).
+export async function reverseReceivablePayment(input: unknown): Promise<Receivable> {
+  const parsed = reverseReceivablePaymentSchema.parse(input);
+  const supabase = await mutationClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "reverse_receivable_payment",
+      args: { p_payment_id: string },
+    ): Promise<{ data: Receivable | null; error: { message: string } | null }>;
+  };
+
+  const { data, error } = await rpcClient.rpc("reverse_receivable_payment", {
+    p_payment_id: parsed.paymentId,
+  });
+  if (error) throw mapQarvonError(error, "Falha ao estornar o recebimento.");
+  if (!data) throw new AppError("DATABASE_ERROR", "Falha ao estornar o recebimento.");
+  return data;
+}
+
 export async function createPayable(input: unknown): Promise<Payable> {
   const parsed = createPayableSchema.parse(input);
   const { organizationId } = await getTenantContext();
@@ -249,6 +276,26 @@ export async function cancelPayable(input: unknown): Promise<Payable> {
   return updated as Payable;
 }
 
+// Mesmo racional de auditoria de reverseReceivablePayment — RPC
+// reverse_payable_payment (migration 20261209140000).
+export async function reversePayablePayment(input: unknown): Promise<Payable> {
+  const parsed = reversePayablePaymentSchema.parse(input);
+  const supabase = await mutationClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "reverse_payable_payment",
+      args: { p_payment_id: string },
+    ): Promise<{ data: Payable | null; error: { message: string } | null }>;
+  };
+
+  const { data, error } = await rpcClient.rpc("reverse_payable_payment", {
+    p_payment_id: parsed.paymentId,
+  });
+  if (error) throw mapQarvonError(error, "Falha ao estornar o pagamento.");
+  if (!data) throw new AppError("DATABASE_ERROR", "Falha ao estornar o pagamento.");
+  return data;
+}
+
 export async function createRecurringExpenseTemplate(input: unknown): Promise<RecurringExpenseTemplate> {
   const parsed = createRecurringExpenseTemplateSchema.parse(input);
   const { organizationId } = await getTenantContext();
@@ -271,6 +318,30 @@ export async function createRecurringExpenseTemplate(input: unknown): Promise<Re
     .single();
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao criar despesa recorrente.", error);
   if (!data) throw new AppError("DATABASE_ERROR", "Falha ao criar despesa recorrente.");
+  return data as RecurringExpenseTemplate;
+}
+
+// Interromper a recorrência: generatePayablesForOrganization (abaixo)
+// já filtra "active = true" ao gerar as contas do mês — desativar aqui
+// é suficiente para parar novas gerações sem apagar o template nem as
+// contas já geradas (histórico preservado, CLAUDE.md §6). Reativar
+// (active: true) retoma a geração normalmente a partir do próximo mês.
+export async function setRecurringExpenseTemplateActive(
+  input: unknown,
+): Promise<RecurringExpenseTemplate> {
+  const parsed = setRecurringExpenseTemplateActiveSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await mutationClient();
+
+  const { data, error } = await supabase
+    .from("recurring_expense_templates")
+    .update({ active: parsed.active })
+    .eq("id", parsed.templateId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao atualizar a despesa recorrente.", error);
+  if (!data) throw new AppError("NOT_FOUND", "Despesa recorrente não encontrada.");
   return data as RecurringExpenseTemplate;
 }
 
