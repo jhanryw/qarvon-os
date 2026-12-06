@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
-import { getClientById } from "@/lib/clients/queries";
+import { getClientById, type Client } from "@/lib/clients/queries";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import {
   getAggregatedMetricsForEntities,
@@ -19,6 +19,7 @@ import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
 import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
 import { recordMetaMarketingAlerts } from "@/lib/meta-marketing/mutations";
 import { AppError } from "@/lib/errors";
+import { createCorrelationId } from "@/lib/meta-marketing/observability";
 import { FiltersBar } from "@/app/(app)/trafego-pago/[clientId]/filters-bar";
 import { MetricsSection } from "@/app/(app)/trafego-pago/[clientId]/metrics-section";
 import { EntityTables, type CampaignRow, type AdSetRow, type AdRow } from "@/app/(app)/trafego-pago/[clientId]/entity-tables";
@@ -28,6 +29,7 @@ import { ReportsSection } from "@/app/(app)/trafego-pago/[clientId]/reports-sect
 import { OptimizationLogSection } from "@/app/(app)/trafego-pago/[clientId]/optimization-log-section";
 import { computeBudgetSummary } from "@/lib/meta-marketing/budget";
 import type { AggregatedMetrics } from "@/lib/meta-marketing/types";
+import { OperationalErrorCard } from "@/components/ui/operational-error-card";
 
 interface ClientTrafficDashboardPageProps {
   params: Promise<{ clientId: string }>;
@@ -70,7 +72,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   const { clientId } = await params;
   const query = await searchParams;
 
-  let client;
+  let client: Client;
   try {
     client = await getClientById(clientId);
   } catch (error) {
@@ -100,8 +102,16 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   let adSetRows: AdSetRow[] = [];
   let adRows: AdRow[] = [];
   const syncAlerts: Alert[] = [];
+  // Hotfix P0 (digest "3164626847"): uma falha ao carregar métricas (ex.:
+  // db-max-rows mal configurado no EasyPanel) não pode mais derrubar a
+  // página inteira — isola o erro desta seção, mantendo sidebar, filtros e
+  // as demais seções (verba, relatórios, histórico) renderizando
+  // normalmente. `metricsError` distingue "falha ao carregar" de "sem
+  // dados" (CLAUDE.md/seção 2.3) — nunca tratado como zero silencioso.
+  let metricsError: { description: string; correlationId: string } | null = null;
 
   if (selectedAccount) {
+    try {
     [currentMetrics, previousMetrics] = await Promise.all([
       getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since, until }),
       getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: previousSince, until: previousUntil }),
@@ -159,6 +169,22 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       const alert = evaluateSyncFailureAlert(client.trade_name, lastSync.status as "RUNNING" | "SUCCESS" | "FAILED", lastSync.error);
       if (alert) syncAlerts.push(alert);
     }
+    } catch (error) {
+      const correlationId = createCorrelationId();
+      console.error(`ClientTrafficDashboardPage: falha ao carregar métricas (correlationId=${correlationId})`, error);
+      metricsError = {
+        description:
+          error instanceof AppError
+            ? error.message
+            : "Ocorreu uma falha inesperada ao consultar as métricas desta conta.",
+        correlationId,
+      };
+      currentMetrics = EMPTY_METRICS;
+      previousMetrics = EMPTY_METRICS;
+      campaignRows = [];
+      adSetRows = [];
+      adRows = [];
+    }
   }
 
   const currentDerived = computeDerivedMetrics(currentMetrics);
@@ -175,30 +201,50 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   // (docs/DATABASE.md §"Fase 2", evita subcontar verba de período
   // multi-conta).
   const budgetAlerts: Alert[] = [];
-  const budgetSummaries = await Promise.all(
-    activePeriods.map(async (period, index) => {
-      const accountIds = periodAccountIds[index];
-      const elapsedUntil = today < period.ends_at ? today : period.ends_at;
-      const accountMetrics = await Promise.all(
-        accountIds.map((accountId) =>
-          getAggregatedMetricsForEntity("AD_ACCOUNT", accountId, { since: period.starts_at, until: elapsedUntil }),
-        ),
-      );
-      const consumed = accountMetrics.reduce((total, metrics) => total + metrics.spend, 0);
-      const summary = computeBudgetSummary(
-        {
-          startsAt: period.starts_at,
-          endsAt: period.ends_at,
-          plannedAmount: period.planned_amount,
-          extraAdjustments: period.extra_adjustments,
-        },
-        consumed,
-        today,
-      );
-      budgetAlerts.push(...evaluateBudgetAlerts(summary, client.trade_name));
-      return { period, summary, accountIds };
-    }),
-  );
+  let budgetSummaries: Awaited<ReturnType<typeof computeBudgetSummaries>> = [];
+  let budgetError: { description: string; correlationId: string } | null = null;
+
+  async function computeBudgetSummaries() {
+    return Promise.all(
+      activePeriods.map(async (period, index) => {
+        const accountIds = periodAccountIds[index];
+        const elapsedUntil = today < period.ends_at ? today : period.ends_at;
+        const accountMetrics = await Promise.all(
+          accountIds.map((accountId) =>
+            getAggregatedMetricsForEntity("AD_ACCOUNT", accountId, { since: period.starts_at, until: elapsedUntil }),
+          ),
+        );
+        const consumed = accountMetrics.reduce((total, metrics) => total + metrics.spend, 0);
+        const summary = computeBudgetSummary(
+          {
+            startsAt: period.starts_at,
+            endsAt: period.ends_at,
+            plannedAmount: period.planned_amount,
+            extraAdjustments: period.extra_adjustments,
+          },
+          consumed,
+          today,
+        );
+        budgetAlerts.push(...evaluateBudgetAlerts(summary, client.trade_name));
+        return { period, summary, accountIds };
+      }),
+    );
+  }
+
+  try {
+    budgetSummaries = await computeBudgetSummaries();
+  } catch (error) {
+    const correlationId = createCorrelationId();
+    console.error(`ClientTrafficDashboardPage: falha ao carregar verba (correlationId=${correlationId})`, error);
+    budgetError = {
+      description:
+        error instanceof AppError
+          ? error.message
+          : "Ocorreu uma falha inesperada ao consultar o controle de verba.",
+      correlationId,
+    };
+    budgetSummaries = [];
+  }
 
   const optimizationLogs = await listOptimizationLogsForClient(clientId);
   const alerts = dedupeAlerts([...syncAlerts, ...budgetAlerts]);
@@ -245,35 +291,53 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
 
           {selectedAccount && (
             <>
-              <MetricsSection
-                currency={selectedAccount.currency}
-                current={currentMetrics}
-                currentDerived={currentDerived}
-                previous={previousMetrics}
-                previousDerived={previousDerived}
-                lastSyncedAt={selectedAccount.last_synced_at}
-              />
-              <Card>
-                <EntityTables
-                  currency={selectedAccount.currency}
-                  campaigns={campaignRows}
-                  adSets={adSetRows}
-                  ads={adRows}
+              {metricsError ? (
+                <OperationalErrorCard
+                  title="Não foi possível carregar as métricas desta conta agora"
+                  description={metricsError.description}
+                  correlationId={metricsError.correlationId}
                 />
-              </Card>
+              ) : (
+                <>
+                  <MetricsSection
+                    currency={selectedAccount.currency}
+                    current={currentMetrics}
+                    currentDerived={currentDerived}
+                    previous={previousMetrics}
+                    previousDerived={previousDerived}
+                    lastSyncedAt={selectedAccount.last_synced_at}
+                  />
+                  <Card>
+                    <EntityTables
+                      currency={selectedAccount.currency}
+                      campaigns={campaignRows}
+                      adSets={adSetRows}
+                      ads={adRows}
+                    />
+                  </Card>
+                </>
+              )}
             </>
           )}
         </>
       )}
 
-      <Card>
-        <BudgetSection
-          clientId={clientId}
-          adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name, currency: account.currency }))}
-          budgetSummaries={budgetSummaries}
-          closedPeriods={budgetPeriods.filter((period) => period.status !== "ACTIVE")}
+      {budgetError ? (
+        <OperationalErrorCard
+          title="Não foi possível carregar o controle de verba agora"
+          description={budgetError.description}
+          correlationId={budgetError.correlationId}
         />
-      </Card>
+      ) : (
+        <Card>
+          <BudgetSection
+            clientId={clientId}
+            adAccounts={adAccounts.map((account) => ({ id: account.id, name: account.name, currency: account.currency }))}
+            budgetSummaries={budgetSummaries}
+            closedPeriods={budgetPeriods.filter((period) => period.status !== "ACTIVE")}
+          />
+        </Card>
+      )}
 
       {selectedAccount && (
         <Card>

@@ -95,3 +95,109 @@ describe("getAggregatedMetricsForEntities", () => {
     ).rejects.toThrow(/incompleta/i);
   });
 });
+
+// Hotfix P0 (bug confirmado em produção, digest "3164626847"): a conta
+// real tinha 1.158 anúncios. A RPC (fase 4) já reduz o retorno a no
+// máximo 1 linha por entidade, mas 1.158 linhas ainda excedem
+// db-max-rows=1000 do PostgREST — a mesma classe de truncamento que a
+// RPC deveria ter eliminado, só que no nível de "1 linha por entidade"
+// em vez de "1 linha por dia por entidade". A correção processa
+// entityIds em lotes de 300 (bem abaixo de qualquer db-max-rows
+// plausível), nunca numa única chamada.
+function fakeRowFor(entityId: string) {
+  return {
+    entity_id: entityId,
+    spend: 1,
+    impressions: 10,
+    clicks: null,
+    leads: null,
+    conversations_started: null,
+    purchases: null,
+    conversion_value: null,
+    add_to_cart: null,
+  };
+}
+
+function idsFor(count: number, prefix = "ad"): string[] {
+  return Array.from({ length: count }, (_, i) => `${prefix}-${i}`);
+}
+
+describe("getAggregatedMetricsForEntities — lotes (hotfix contas com muitas entidades)", () => {
+  it.each([999, 1000, 1001])(
+    "%i entidades: processa em lotes de no máximo 300, nenhuma entidade perdida",
+    async (count) => {
+      let rpcCalls = 0;
+      createClient.mockResolvedValue({
+        rpc: (_name: string, args: { p_entity_ids: string[] }) => {
+          rpcCalls++;
+          expect(args.p_entity_ids.length).toBeLessThanOrEqual(300);
+          return Promise.resolve({ data: args.p_entity_ids.map(fakeRowFor), error: null });
+        },
+      });
+
+      const ids = idsFor(count);
+      const result = await getAggregatedMetricsForEntities("AD", ids, { since: "2026-01-01", until: "2026-12-06" });
+
+      expect(rpcCalls).toBe(Math.ceil(count / 300));
+      expect(result.size).toBe(count);
+    },
+  );
+
+  it("1.158 entidades (cenário real do bug): processa em lotes, nunca uma única chamada com mais de 300 ids, e nenhuma entidade é perdida ou duplicada", async () => {
+    let rpcCalls = 0;
+    const batchSizes: number[] = [];
+    createClient.mockResolvedValue({
+      rpc: (_name: string, args: { p_entity_ids: string[] }) => {
+        rpcCalls++;
+        batchSizes.push(args.p_entity_ids.length);
+        expect(args.p_entity_ids.length).toBeLessThanOrEqual(300);
+        return Promise.resolve({ data: args.p_entity_ids.map(fakeRowFor), error: null });
+      },
+    });
+
+    const ids = idsFor(1158);
+    const result = await getAggregatedMetricsForEntities("AD", ids, { since: "2026-01-01", until: "2026-12-06" });
+
+    expect(rpcCalls).toBe(4); // ceil(1158 / 300)
+    expect(batchSizes.reduce((a, b) => a + b, 0)).toBe(1158);
+    expect(result.size).toBe(1158);
+    // Nenhum entityId duplicado ou ausente no resultado final.
+    expect(new Set(ids).size).toBe(result.size);
+    for (const id of ids) {
+      expect(result.has(id)).toBe(true);
+    }
+  });
+
+  it("5.000 entidades: todos os lotes completos, nenhuma entidade omitida", async () => {
+    let rpcCalls = 0;
+    createClient.mockResolvedValue({
+      rpc: (_name: string, args: { p_entity_ids: string[] }) => {
+        rpcCalls++;
+        return Promise.resolve({ data: args.p_entity_ids.map(fakeRowFor), error: null });
+      },
+    });
+
+    const ids = idsFor(5000);
+    const result = await getAggregatedMetricsForEntities("AD", ids, { since: "2026-01-01", until: "2026-12-06" });
+
+    expect(rpcCalls).toBe(Math.ceil(5000 / 300));
+    expect(result.size).toBe(5000);
+  });
+
+  it("um lote truncado (db-max-rows abaixo do tamanho do lote) falha alto, identificando o lote problemático", async () => {
+    let call = 0;
+    createClient.mockResolvedValue({
+      rpc: (_name: string, args: { p_entity_ids: string[] }) => {
+        call++;
+        // Simula truncamento apenas no segundo lote.
+        const rows = call === 2 ? args.p_entity_ids.slice(0, 100).map(fakeRowFor) : args.p_entity_ids.map(fakeRowFor);
+        return Promise.resolve({ data: rows, error: null });
+      },
+    });
+
+    const ids = idsFor(700); // 3 lotes de até 300
+    await expect(
+      getAggregatedMetricsForEntities("AD", ids, { since: "2026-01-01", until: "2026-12-06" }),
+    ).rejects.toThrow(/incompleta/i);
+  });
+});

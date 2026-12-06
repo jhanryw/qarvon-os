@@ -2998,3 +2998,84 @@ hipótese; Storage/Realtime confirmados sem uso pelo código, mas sem
 confirmação do proprietário sobre arquivos carregados manualmente;
 avaliação de capacidade é qualitativa, sem dados reais suficientes
 para recomendar um cenário específico.
+
+## Hotfix P0 — truncamento de métricas em contas com muitas entidades (digest "3164626847")
+
+### Problema confirmado em produção
+
+Rota `/trafego-pago/[clientId]` quebrava com erro de servidor (tela
+preta, em inglês, sem sidebar) para uma conta real com 1.158 anúncios.
+Log: `Resposta incompleta da agregação de métricas (1000 de 1158
+entidades) — verifique db-max-rows na configuração do EasyPanel`,
+`correlationId: undefined`.
+
+Causa raiz: a RPC `get_aggregated_metrics_for_entities` (fase 4) já
+reduz o resultado a no máximo 1 linha por entidade, mas essa resposta
+ainda passa pelo PostgREST como qualquer consulta — uma única chamada
+com 1.158 `entity_ids` gera 1.158 linhas de retorno, truncadas em 1.000
+pelo `db-max-rows=1000` do EasyPanel. Mesma classe de truncamento da
+fase 3, agora no nível "1 linha por entidade" em vez de "1 linha por
+dia por entidade" — o número de entidades de uma conta não tem limite
+superior natural (ao contrário dos dias de um período, sempre ≤ 365).
+
+### Solução implementada
+
+- `lib/meta-marketing/queries.ts`: `getAggregatedMetricsForEntities`
+  agora processa `entityIds` em lotes de `ENTITY_BATCH_SIZE = 300`
+  (bem abaixo de qualquer `db-max-rows` plausível — 3,3x de margem
+  sobre o valor real que causou o bug), nunca em uma única chamada à
+  RPC. O guard de truncamento por lote é preservado (falha alto, nunca
+  aproxima — CLAUDE.md §7) e passa a registrar `correlationId`
+  (`createCorrelationId()`, mesmo padrão de
+  `lib/meta-marketing/observability.ts`) nos dois pontos de `AppError`
+  deste fluxo — antes ausente no log de produção.
+- `app/(app)/trafego-pago/[clientId]/page.tsx`: o carregamento de
+  métricas por campanha/conjunto/anúncio e o cálculo de resumos de
+  verba passam a ser isolados em try/catch próprios. Uma falha em
+  qualquer um dos dois não derruba mais a página inteira — sidebar,
+  cabeçalho, filtros, alertas e as demais seções continuam
+  renderizando; só a seção afetada mostra `OperationalErrorCard`
+  (mensagem em português, identificador de diagnóstico, ação "Tentar
+  novamente" via `router.refresh()`, preservando filtros na URL).
+  Nunca confunde falha de carga com ausência de dados: em caso de
+  erro, as linhas de métricas não são substituídas por zeros visíveis
+  ao usuário como se fossem reais — a seção vira um estado de erro
+  explícito.
+- `components/ui/operational-error-card.tsx` (novo): componente
+  reutilizável para esse padrão de erro isolado por seção.
+- `app/(app)/error.tsx` (novo): rede de segurança para qualquer erro
+  não tratado explicitamente em rotas operacionais — renderiza dentro
+  de `app/(app)/layout.tsx`, preservando sidebar; antes não existia
+  nenhum `error.tsx` no projeto.
+
+### Testes
+
+`lib/meta-marketing/queries.test.ts`: lotes nos limites 999/1000/1001;
+cenário real exato (1.158 — 4 lotes, soma dos lotes = total, nenhuma
+entidade perdida ou duplicada); estresse com 5.000 entidades (17
+lotes); lote truncado identifica o problema e falha alto. Os demais
+itens da matriz de testes (período de 365 dias, múltiplas
+campanhas/conjuntos/anúncios reais, contas sem métricas, entidades
+arquivadas/sem entrega, valores nulos, ranking, comparação de período,
+isolamento entre organizações) já são cobertos pelos testes
+existentes da fase 3/4 para a lógica de agregação por entidade em si —
+o lote apenas particiona `entityIds`, sem alterar essa lógica.
+
+### Validação
+
+`npx tsc --noEmit` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (596
+testes + 1 skip, +4 novos), `npm run build` ✅. Reprodução real do bug
+e da correção feita com PostgreSQL + PostgREST locais e descartáveis,
+dados fictícios, nunca contra produção.
+
+### Pendências reais
+
+- Validação funcional na aplicação hospedada (EasyPanel) pendente de
+  confirmação do proprietário — este hotfix não altera schema nem
+  requer migration, pode ser validado diretamente após deploy.
+- `ReportsSection` e `OptimizationLogSection`, quando a seção de
+  métricas falha, continuam usando os valores vazios (`EMPTY_METRICS`)
+  para o período selecionado — aceitável porque o erro já é
+  explicitamente sinalizado acima na página; não foi adicionado um
+  estado de erro próprio a cada uma dessas seções secundárias nesta
+  etapa.

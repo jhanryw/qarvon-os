@@ -2,7 +2,9 @@ import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
 import { measurePerf } from "@/lib/observability/performance-logging";
+import { createCorrelationId } from "@/lib/meta-marketing/observability";
 import { sumAggregatedMetrics } from "@/lib/meta-marketing/budget";
+import type { Database } from "@/types/database";
 import type {
   Ad,
   AdAccount,
@@ -208,6 +210,27 @@ export async function listMetricsForEntity(
 // em vez de apenas detectá-lo, e reduzindo o volume de dados transferido.
 // A RPC é SECURITY INVOKER — RLS de ad_metrics_daily continua se aplicando
 // normalmente, como se a consulta fosse feita diretamente.
+//
+// Hotfix P0 (bug confirmado em produção, digest "3164626847"): a RPC
+// reduz o resultado a no máximo 1 linha por entidade pedida, mas essa
+// resposta ainda passa pelo PostgREST como qualquer consulta — uma conta
+// com 1.158 entidades gera 1.158 linhas de retorno, que o PostgREST
+// trunca em 1.000 quando db-max-rows=1000 está configurado (exatamente o
+// mesmo mecanismo que afetava as linhas cruas antes da RPC, só que agora
+// no nível de "1 linha por entidade" em vez de "1 linha por dia por
+// entidade"). O número de entidades de uma conta não tem limite superior
+// natural (ao contrário dos dias de um período, sempre ≤ 365) — por
+// isso processamos entityIds em lotes, nunca em uma única chamada.
+const ENTITY_BATCH_SIZE = 300;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    batches.push(items.slice(i, i + size));
+  }
+  return batches;
+}
+
 export async function getAggregatedMetricsForEntities(
   entityType: MetricEntityType,
   entityIds: string[],
@@ -218,32 +241,45 @@ export async function getAggregatedMetricsForEntities(
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
-  const { data, error } = await measurePerf("meta_marketing.getAggregatedMetricsForEntities", async () =>
-    supabase.rpc("get_aggregated_metrics_for_entities", {
-      p_organization_id: organizationId,
-      p_entity_type: entityType,
-      p_entity_ids: entityIds,
-      p_since: options.since,
-      p_until: options.until,
-    }),
-  );
+  const batches = chunk(entityIds, ENTITY_BATCH_SIZE);
+  type AggregatedMetricsRpcRow =
+    Database["public"]["Functions"]["get_aggregated_metrics_for_entities"]["Returns"][number];
+  const rowByEntityId = new Map<string, AggregatedMetricsRpcRow>();
 
-  if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);
-  }
+  await measurePerf("meta_marketing.getAggregatedMetricsForEntities", async () => {
+    for (const batch of batches) {
+      const { data, error } = await supabase.rpc("get_aggregated_metrics_for_entities", {
+        p_organization_id: organizationId,
+        p_entity_type: entityType,
+        p_entity_ids: batch,
+        p_since: options.since,
+        p_until: options.until,
+      });
 
-  // A RPC retorna no máximo 1 linha por entityId (LEFT JOIN a partir de
-  // unnest), nunca mais linhas do que entityIds pedidos — mas, por
-  // segurança, nunca confiar silenciosamente em menos linhas do que o
-  // esperado: cada entityId ausente do retorno teria sido omitido pelo
-  // PostgREST, o que esta RPC não deveria permitir (CLAUDE.md §7).
-  const rowByEntityId = new Map(data.map((row) => [row.entity_id, row]));
-  if (rowByEntityId.size < entityIds.length) {
-    throw new AppError(
-      "DATABASE_ERROR",
-      `Resposta incompleta da agregação de métricas (${rowByEntityId.size} de ${entityIds.length} entidades) — verifique db-max-rows na configuração do EasyPanel.`,
-    );
-  }
+      if (error) {
+        throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error, createCorrelationId());
+      }
+
+      // A RPC retorna no máximo 1 linha por entityId DO LOTE (LEFT JOIN a
+      // partir de unnest) — nunca mais linhas do que o lote pedido. Cada
+      // lote é mantido bem abaixo de qualquer db-max-rows plausível
+      // justamente para que a verificação abaixo nunca dispare em uso
+      // normal; se disparar mesmo assim, é sinal de um db-max-rows
+      // configurado abaixo de ENTITY_BATCH_SIZE — falhar alto, nunca
+      // aproximar (CLAUDE.md §7).
+      if (data.length < batch.length) {
+        throw new AppError(
+          "DATABASE_ERROR",
+          `Resposta incompleta da agregação de métricas (${data.length} de ${batch.length} entidades neste lote) — verifique db-max-rows na configuração do EasyPanel (deve ser maior que ${ENTITY_BATCH_SIZE}).`,
+          undefined,
+          createCorrelationId(),
+        );
+      }
+      for (const row of data) {
+        rowByEntityId.set(row.entity_id, row);
+      }
+    }
+  });
 
   const result = new Map<string, AggregatedMetrics>();
   for (const entityId of entityIds) {
