@@ -1,0 +1,111 @@
+# Qarvon OS — Auditoria objetiva de UX e arquitetura de informação
+
+Auditoria direcionada a problemas reais de uso, não um levantamento
+exaustivo de cada tela (já existe documentação técnica ampla em
+`docs/PRODUCT.md`, `docs/specs/*.md`, `docs/PERFORMANCE.md`). Serve ao
+desenvolvimento das etapas seguintes — cada achado aqui tem uma ação
+correspondente registrada em `docs/PROGRESS.md`.
+
+## Metodologia
+
+Leitura direta do código das rotas de maior uso diário (tráfego pago,
+visão geral, financeiro, navegação) e simulação das rotinas descritas no
+briefing (proprietário, Yasmim, Heitor), sem necessidade de banco real —
+os problemas identificados são estruturais (hierarquia de informação,
+navegação, presença de erro), visíveis no próprio JSX/estrutura de
+página.
+
+## Achados e ações
+
+### 1. Navegação (`components/layout/sidebar.tsx`)
+
+**Achado**: a estrutura de grupos já é muito próxima da proposta do
+briefing — "Área pessoal" (Visão geral), "Operação" (Clientes, Tráfego
+pago, Produção), "Gestão" (Comercial, Contratos, Financeiro, Agenda),
+"Sistema" (Configurações). A sidebar já é escura (`bg-graphite`),
+recolhível e sem itens "em breve". Não há reorganização estrutural
+necessária — o problema real não é a arquitetura da sidebar, é a
+ausência da identidade visual (ação 1) e a falta de uma visão
+"Meu trabalho" cross-módulo (existe `/producao/minhas-tarefas`, mas é
+específico de produção, não cobre comercial/financeiro).
+
+**Ação**: logo oficial na sidebar (concluído nesta sessão — ver
+`docs/PROGRESS.md`). "Meu trabalho" fica para a etapa 5 (reaproveitando
+`/producao/minhas-tarefas` como base, não recriando do zero).
+
+### 2. Tráfego pago — página de listagem (`app/(app)/trafego-pago/page.tsx` + `dashboard-view.tsx`)
+
+**Achado concreto, maior problema do módulo**: a página inicial do
+módulo mostra só uma tabela técnica de contas (nome, moeda, status,
+última sincronização) sem nenhum indicador, gráfico ou link — as linhas
+da tabela não são clicáveis. Para ver qualquer resultado, o usuário
+precisa primeiro ir em Clientes, abrir o cliente, só então chegar ao
+dashboard com métricas (`/trafego-pago/[clientId]`). Isso é exatamente
+a "página intermediária desnecessária" descrita no briefing (seção 9.1)
+e viola o critério de aceitação "ver números gerais de tráfego
+imediatamente ao abrir o módulo" / "alcançar resultados de uma conta em
+até 2 cliques" (seção 21).
+
+**Ação (prioridade desta sessão)**: redesenhar a página de listagem
+para mostrar indicadores consolidados (todas as contas) e tornar cada
+linha um link direto para `/trafego-pago/[clientId]?accountId=...`.
+
+### 3. Dashboard de cliente (`app/(app)/trafego-pago/[clientId]/page.tsx`)
+
+**Achado**: a hierarquia já existe (indicadores → gráficos ainda
+ausentes nesta página → tabelas de campanha/conjunto/anúncio → verba →
+relatório → log de otimização) e já foi reforçada nesta sessão com
+tratamento de erro isolado por seção (hotfix P0). **Lacuna real**: não
+há nenhum gráfico de evolução temporal nesta página (seção 9.7 do
+briefing) — só números consolidados e tabelas. É a maior lacuna
+funcional do módulo mais crítico do sistema.
+
+**Ação**: etapa 3 (reformulação do tráfego pago) inclui ao menos os
+gráficos de evolução diária de investimento e de resultados, usando a
+base de gráficos já existente no projeto (ver `package.json` /
+componentes de chart já usados em `ManagedDashboard`/`FinanceDashboard`
+— reaproveitar, não introduzir biblioteca nova, CLAUDE.md §13).
+
+### 4. Visão geral (`app/(app)/dashboard/page.tsx` + `managerial-dashboard.tsx`)
+
+**Achado**: já existe um "Dashboard gerencial" com indicadores reais,
+filtro de período e links para os módulos — cobre boa parte do que o
+briefing pede para "Visão geral" (seção 7). Não é um redesenho do zero;
+é consolidação/conexão com os demais módulos à medida que cada um for
+revisado (ex.: linkar para a nova página de tráfego pago com
+indicadores).
+
+### 5. Financeiro (`app/(app)/financeiro/page.tsx`)
+
+**Achado**: módulo já tem dashboard + navegação por sub-rotas
+(Contas e categorias / A receber / A pagar / Recorrências) via botões no
+cabeçalho — estrutura razoável, mas os botões competem visualmente com o
+título sem hierarquia clara, e não há uma visão unificada de
+"Lançamentos" (seção 16) que combine os quatro recortes num só lugar com
+filtros. Fica para a etapa 7 (financeiro/histórico/exclusões).
+
+### 6. Relatórios (`app/(app)/trafego-pago/[clientId]/reports-section.tsx`)
+
+**Achado**: já existe um gerador de relatório semanal (modelos por
+grupo, seleção/reordenação de métricas, comparação de período, cópia
+para área de transferência) — cobre boa parte da seção 11 do briefing.
+Falta: múltiplos modelos predefinidos nomeados (seção 11.2), blocos
+configuráveis de ranking de anúncios (seção 11.6) e salvar modelo
+padrão por conta. Não é construção do zero — é extensão do gerador
+existente (`lib/meta-marketing/reports.ts`).
+
+### 7. Calendário (`/agenda`) e integração Google
+
+**Achado**: não auditado em profundidade nesta sessão (evitando
+auditoria excessiva sem avanço de implementação, conforme orientação do
+proprietário). Será auditado no início da etapa 6, lendo
+`app/(app)/agenda/page.tsx` e `lib/calendar/*` diretamente antes de
+qualquer mudança, para não duplicar lógica existente.
+
+## Não escopo desta auditoria
+
+Esta auditoria não repete o que já está em `docs/PERFORMANCE.md` (fases
+1–4), nem reabre decisões já registradas em `docs/DECISIONS.md`. Cada
+etapa de implementação (2 em diante) faz sua própria leitura pontual do
+código afetado antes de alterar — não há uma segunda rodada de
+auditoria geral prevista.

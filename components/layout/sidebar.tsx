@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -88,10 +89,29 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
       )}
     >
       <div className="flex items-center justify-between border-b border-white/10 px-3 py-4">
-        {!collapsed && (
+        {collapsed ? (
+          // Logo oficial exige fundo escuro (docs/DESIGN_SYSTEM.md §4) — a
+          // sidebar já é escura (bg-graphite), então é a superfície natural
+          // para ela, sem precisar de uma área preta dedicada adicional.
+          <Image
+            src="/brand/qarvon-logo.png"
+            alt="Qarvon"
+            width={24}
+            height={12}
+            className="mx-auto h-auto w-6"
+            priority
+          />
+        ) : (
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">Qarvon OS</p>
-            <p className="truncate text-xs text-white/50">{organizationName}</p>
+            <Image
+              src="/brand/qarvon-logo.png"
+              alt="Qarvon"
+              width={108}
+              height={54}
+              className="h-7 w-auto"
+              priority
+            />
+            <p className="mt-1 truncate text-xs text-white/50">{organizationName}</p>
           </div>
         )}
         <button

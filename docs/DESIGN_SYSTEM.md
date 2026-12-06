@@ -132,3 +132,23 @@ Item de navegação só aparece quando o módulo correspondente existe
 (nunca uma página vazia "em breve" — `CLAUDE.md` §3). Breadcrumbs quando
 a profundidade de navegação justificar (ex.: dentro de um cliente
 individual).
+
+## 9. Logo
+
+Arquivo oficial: `public/brand/qarvon-logo.png` (1000×500, fundo
+transparente, wordmark "Qarvon" com "Qa" em cinza claro, "rv" em
+verde-água e "on" em verde escuro).
+
+- **Uso exclusivo sobre superfícies pretas ou suficientemente escuras**
+  (ex.: `bg-graphite` da sidebar). Nunca sobre fundo claro/branco — o "Qa"
+  claro fica ilegível.
+- Nunca inverter, recolorir, esticar (sempre preservar proporção 2:1) ou
+  recriar como texto genérico.
+- Nenhum efeito (sombra, brilho, borda) — aplicar como está.
+- A sidebar (`components/layout/sidebar.tsx`) já é uma superfície escura
+  (`bg-graphite`) — não foi necessária uma área preta dedicada adicional
+  nem um modo escuro geral do app só para acomodar a logo.
+- Tamanho mínimo legível observado: ~24px de altura (estado recolhido da
+  sidebar). Abaixo disso o arquivo atual perde nitidez — se um favicon
+  precisar de um símbolo isolado menor, isso exige um arquivo dedicado
+  (não resolvido nesta etapa; ver `docs/PROGRESS.md`).
