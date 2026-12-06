@@ -3160,17 +3160,55 @@ exigem aprovação explícita antes de prosseguir.
   iniciada; inclui a validação visual mais ampla (múltiplos cenários
   fictícios, screenshots) pedida no briefing §23.
 
+### ETAPA 3 — concluída na maior parte (atualização após continuação)
+
+Landing (`/trafego-pago`) e dashboard individual
+(`/trafego-pago/[clientId]`) revisados a fundo nesta continuação —
+matriz completa de requisitos em `docs/UX_AUDIT.md`. Resumo:
+
+- **Landing**: ganhou seletor de período + comparação com período
+  anterior (`period-filter-bar.tsx`), controle de verba (cards por
+  cliente, reaproveitando `computeBudgetSummary`) e alertas
+  (reaproveitando `evaluateBudgetAlerts`/`evaluateSyncFailureAlert`/
+  `dedupeAlerts` — mesmas funções do dashboard individual, nenhuma
+  lógica nova). Única lacuna restante: nenhum gráfico de evolução
+  próprio da landing (só o dashboard individual tem).
+- **Dashboard individual**: ganhou `EvolutionChart` (SVG próprio, sem
+  biblioteca — **correção de uma suposição errada** registrada
+  anteriormente neste arquivo: não existe nenhuma biblioteca de
+  gráfico no projeto; verificado via grep em `package.json` antes de
+  escrever código) e `EntityTables` ganhou busca, ordenação por coluna
+  e distinção explícita "com entrega" / "sem entrega no período"
+  (derivada dos números do período, nunca do status cadastral da
+  entidade). Lacuna restante: as 3 tabelas (campanhas/conjuntos/
+  anúncios) continuam lado a lado, sem drill-down clicável
+  campanha→conjuntos→anúncios filtrados (navegação hierárquica real
+  pedida no briefing).
+- Commits: `187682b` (landing), `f45edd3` (dashboard individual).
+- **Validação visual real** (não só mockup HTML, por pedido explícito
+  do proprietário): rota temporária `app/dev-preview/**` fora de
+  `app/(app)/` (sem auth/sidebar), componentes reais com dados
+  fictícios (incluindo 60 anúncios, metade sem entrega), rodada no
+  dev server real, verificada via navegador (hierarquia, alertas,
+  busca interativa testada), **removida ao final** — não é rota do
+  produto.
+
 ### Próxima ação exata (para retomar sem repetir decisões)
 
-Continuar a ETAPA 3 (parte 2): adicionar gráfico(s) de evolução diária
-de investimento/resultados em
-`app/(app)/trafego-pago/[clientId]/metrics-section.tsx` (ou um novo
-componente irmão), reaproveitando a biblioteca de gráficos já usada no
-projeto (verificar import em `managerial-dashboard.tsx`/
-`finance-dashboard.tsx` antes de adicionar dependência nova). Dados já
-disponíveis via `ad_metrics_daily` — decidir se a série diária é
-buscada direto (sem RPC de agregação, que já reduz a 1 linha total) ou
-se precisa de uma nova função/RPC específica para série temporal.
+ETAPA 3 está praticamente completa — as duas lacunas acima (gráfico na
+landing; drill-down hierárquico real entre campanha/conjunto/anúncio)
+ficam para quando se voltar a este módulo, não bloqueiam avançar.
+Próxima ação: **ETAPA 4 — construtor avançado de relatórios**,
+estendendo `lib/meta-marketing/reports.ts` e
+`app/(app)/trafego-pago/[clientId]/reports-section.tsx` (já existem e
+cobrem modelo + seleção/reordenação de métricas + comparação) com: os
+6 modelos nomeados do briefing (§11.2), seleção de campanhas/conjuntos
+(todos/específicos/ativos/com entrega), bloco de ranking de anúncios
+(Top 3/5/10/personalizado/todos, critério de ordenação configurável,
+usando TODAS as entidades elegíveis — nunca só a primeira página),
+salvar modelo padrão por conta, e um guard explícito que bloqueia a
+geração quando os dados de origem estiverem incompletos/indisponíveis
+(mesmo princípio do `metricsError` já aplicado à página).
 
 ### Migrations pendentes (ordem de aplicação)
 
@@ -3194,4 +3232,18 @@ aplicação hospedada feita ou declarada.
 ### Commits desta sessão (ETAPAs 0–3)
 
 `158171e` (hotfix P0), `2463aec` (correção ReportsSection),
-`01b52aa` (ETAPA 1+2), `38520e9` (ETAPA 3 parte 1).
+`01b52aa` (ETAPA 1+2), `38520e9` (ETAPA 3 parte 1), `187682b`
+(ETAPA 3 parte 2 — landing), `f45edd3` (ETAPA 3 parte 3 — dashboard
+individual), mais este commit de documentação.
+
+### Validação (atualização — após ETAPA 3 completa)
+
+`npx tsc --noEmit` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (596
+testes + 1 skip — sem testes unitários novos nesta etapa, mudanças são
+de apresentação/composição client-side sobre dados já testados),
+`npm run build` ✅ (confirma que as rotas `dev-preview/*` foram
+removidas, não vazaram para o build). Validação visual feita
+renderizando os componentes reais (não mockup) no dev server local,
+com dados fictícios — screenshots conferidos via navegador, interações
+(busca) testadas de fato, não assumidas. Nenhuma validação na
+aplicação hospedada feita ou declarada.

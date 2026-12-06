@@ -102,6 +102,45 @@ proprietário). Será auditado no início da etapa 6, lendo
 `app/(app)/agenda/page.tsx` e `lib/calendar/*` diretamente antes de
 qualquer mudança, para não duplicar lógica existente.
 
+## Matriz de requisitos — Tráfego pago (ETAPA 3)
+
+Estados: **Não iniciado** / **Parcialmente implementado** / **Implementado** / **Implementado e validado** (código + testes/typecheck/lint/build + conferência visual real, não só mockup).
+
+### Landing (`/trafego-pago`)
+
+| Requisito | Estado |
+|---|---|
+| Indicadores consolidados | Implementado e validado |
+| Gráficos de evolução desde a página inicial | **Não iniciado** — só o dashboard individual tem gráfico; a landing não tem série temporal própria |
+| Seletor de período | Implementado e validado |
+| Comparação com período anterior | Implementado e validado |
+| Lista de contas com acesso direto | Implementado e validado |
+| Investimento e resultados individuais (por conta, na tabela) | Implementado e validado |
+| Controle de verba | Implementado e validado |
+| Status da sincronização | Implementado e validado (última sincronização por conta; não há um indicador explícito de sucesso/falha do último job além do alerta de falha) |
+| Vinculação rápida de contas | Implementado e validado |
+| Alertas relevantes | Implementado e validado |
+
+### Dashboard individual (`/trafego-pago/[clientId]`)
+
+| Requisito | Estado |
+|---|---|
+| Gráficos de evolução diária | Implementado e validado |
+| Seleção de métricas (no gráfico) | Implementado e validado |
+| Comparação entre períodos | Implementado e validado (já existia) |
+| Indicadores principais | Implementado e validado (já existia) |
+| Controle de verba | Implementado e validado (já existia) |
+| Navegação hierárquica Conta→Campanha→Conjunto→Anúncio | **Parcialmente implementado** — as 3 tabelas existem e mostram nomes reais, mas lado a lado (sem drill-down clicável campanha→conjuntos→anúncios filtrados); briefing pede navegação hierárquica real |
+| Busca, filtros e ordenação | Implementado e validado (busca por nome + ordenação por coluna; falta filtro por status/entrega como controle explícito, hoje só visual) |
+| Nomes reais das entidades | Implementado e validado (já existia) |
+| Acesso direto à geração de relatórios | Implementado (já existia — seção de relatório na mesma página); não validado visualmente nesta rodada |
+| Diferenciação ativo vs. com entrega no período | Implementado e validado |
+| Erro isolado por seção (hotfix P0) | Implementado e validado |
+
+### Construtor de relatórios, demais etapas
+
+**Não iniciado.** Ver `docs/PROGRESS.md` para o estado e a próxima ação exata — não implementado nesta sessão por limite de tempo/escopo, não por decisão de reduzir o pedido.
+
 ## Não escopo desta auditoria
 
 Esta auditoria não repete o que já está em `docs/PERFORMANCE.md` (fases
