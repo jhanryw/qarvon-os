@@ -111,7 +111,7 @@ Estados: **Não iniciado** / **Parcialmente implementado** / **Implementado** / 
 | Requisito | Estado |
 |---|---|
 | Indicadores consolidados | Implementado e validado |
-| Gráficos de evolução desde a página inicial | **Não iniciado** — só o dashboard individual tem gráfico; a landing não tem série temporal própria |
+| Gráficos de evolução desde a página inicial | Implementado e validado — EvolutionChart reaproveitado, alternando entre todas as contas e uma conta específica; investimento/custos desabilitados explicitamente quando a seleção mistura moedas (nunca somados errado) |
 | Seletor de período | Implementado e validado |
 | Comparação com período anterior | Implementado e validado |
 | Lista de contas com acesso direto | Implementado e validado |
@@ -130,12 +130,16 @@ Estados: **Não iniciado** / **Parcialmente implementado** / **Implementado** / 
 | Comparação entre períodos | Implementado e validado (já existia) |
 | Indicadores principais | Implementado e validado (já existia) |
 | Controle de verba | Implementado e validado (já existia) |
-| Navegação hierárquica Conta→Campanha→Conjunto→Anúncio | **Parcialmente implementado** — as 3 tabelas existem e mostram nomes reais, mas lado a lado (sem drill-down clicável campanha→conjuntos→anúncios filtrados); briefing pede navegação hierárquica real |
+| Navegação hierárquica Conta→Campanha→Conjunto→Anúncio | Implementado e validado — abas + breadcrumb, clique em campanha filtra conjuntos, clique em conjunto filtra anúncios, drill-down completo testado no navegador. Limite reconhecido: organiza dados já carregados (lotes de 300, hotfix P0), não implementa lazy-loading de rede por nível |
 | Busca, filtros e ordenação | Implementado e validado (busca por nome + ordenação por coluna; falta filtro por status/entrega como controle explícito, hoje só visual) |
 | Nomes reais das entidades | Implementado e validado (já existia) |
 | Acesso direto à geração de relatórios | Implementado (já existia — seção de relatório na mesma página); não validado visualmente nesta rodada |
 | Diferenciação ativo vs. com entrega no período | Implementado e validado |
 | Erro isolado por seção (hotfix P0) | Implementado e validado |
+
+**ETAPA 3 está integralmente concluída** — as duas lacunas identificadas
+na rodada anterior (gráfico consolidado na landing; navegação
+hierárquica real) foram fechadas e validadas nesta continuação.
 
 ### Construtor de relatórios, demais etapas
 

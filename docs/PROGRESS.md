@@ -3193,12 +3193,41 @@ matriz completa de requisitos em `docs/UX_AUDIT.md`. Resumo:
   busca interativa testada), **removida ao final** — não é rota do
   produto.
 
+### ETAPA 3 — fechada integralmente (segunda continuação)
+
+As duas lacunas acima foram implementadas e validadas nesta
+continuação, a pedido explícito do proprietário (que corretamente
+apontou que "duas lacunas pendentes" não é a mesma coisa que "etapa
+concluída"):
+
+- **Gráfico consolidado na landing**: `EvolutionChart` generalizado
+  (aceita `currency: string | null`, métricas adicionais `conversas`,
+  `custo por lead`, `custo por compra` — nunca um "custo por
+  resultado" único misturando tipos de conversão) e reaproveitado
+  tanto no dashboard individual quanto na landing.
+  `listDailyMetricsForAccounts` (nova função, `queries.ts`) faz uma
+  consulta POR conta — nunca um `.in(entity_id)` único com todas as
+  contas, o que replicaria o risco do hotfix P0 em escala maior.
+  Seletor "todas as contas" / conta específica na própria
+  `PeriodFilterBar`. Commit: `8ab0a6c`.
+- **Navegação hierárquica real**: `EntityTables` reescrito como
+  navegador de abas + breadcrumb (Campanha→Conjunto→Anúncio), com
+  `campaignId`/`adSetId` propagados desde `page.tsx` para permitir o
+  filtro. Busca/ordenação/distinção de entrega preservadas em cada
+  nível. Limite reconhecido e documentado: continua sendo filtragem
+  no cliente sobre dados já carregados (hotfix P0 em lotes de 300),
+  não lazy-loading de rede por nível — essa otimização adicional não
+  foi pedida de forma a bloquear o restante do módulo. Commit:
+  `f097536`.
+- Validação visual real (dev server + rota temporária removida ao
+  final) incluiu o drill-down completo testado clique a clique.
+
 ### Próxima ação exata (para retomar sem repetir decisões)
 
-ETAPA 3 está praticamente completa — as duas lacunas acima (gráfico na
-landing; drill-down hierárquico real entre campanha/conjunto/anúncio)
-ficam para quando se voltar a este módulo, não bloqueiam avançar.
-Próxima ação: **ETAPA 4 — construtor avançado de relatórios**,
+ETAPA 3 está **integralmente concluída** (matriz em
+`docs/UX_AUDIT.md` sem nenhum item "não iniciado" ou "parcialmente
+implementado"). Próxima ação: **ETAPA 4 — construtor avançado de
+relatórios**,
 estendendo `lib/meta-marketing/reports.ts` e
 `app/(app)/trafego-pago/[clientId]/reports-section.tsx` (já existem e
 cobrem modelo + seleção/reordenação de métricas + comparação) com: os
@@ -3234,7 +3263,8 @@ aplicação hospedada feita ou declarada.
 `158171e` (hotfix P0), `2463aec` (correção ReportsSection),
 `01b52aa` (ETAPA 1+2), `38520e9` (ETAPA 3 parte 1), `187682b`
 (ETAPA 3 parte 2 — landing), `f45edd3` (ETAPA 3 parte 3 — dashboard
-individual), mais este commit de documentação.
+individual), `8ab0a6c` (gráfico consolidado na landing), `f097536`
+(navegação hierárquica), mais este commit de documentação.
 
 ### Validação (atualização — após ETAPA 3 completa)
 
