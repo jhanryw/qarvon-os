@@ -2230,3 +2230,87 @@ continua aberto mesmo com a RPC já existindo.
 `npm run typecheck` ✅, `npm run lint` ✅, `npm run build` ✅ (nenhum
 código TS alterado, só migration SQL). Validação SQL local descartável
 confirmando `DROP POLICY` aplica sem erro.
+
+## Correção — Google Calendar não conectava em produção — 2026-12-05
+
+### Causa identificada
+
+Dois bugs separados, confirmados por tentativa real do proprietário em produção:
+
+1. **Redirecionamento para hostname interno**: `app/api/google/oauth/callback/route.ts`
+   construía os redirecionamentos (sucesso e erro) com `new URL(path, request.url)`.
+   Atrás do proxy reverso do EasyPanel, `request.url` resolve para o
+   hostname interno do container (`https://0.0.0.0:3000/...`, confirmado
+   no log de erro reportado), nunca o domínio público.
+2. **`save_failed`**: log de produção confirmou `SQLSTATE 42883`
+   (`function public.pgp_sym_encrypt(text, text) does not exist`) — a RPC
+   `upsert_google_calendar_connection` chamava `public.pgp_sym_encrypt`/
+   `public.pgp_sym_decrypt` com `search_path = ''`, mas `pgcrypto` está
+   instalado no schema `extensions` nesta instância, não em `public`.
+   Mesma causa raiz já corrigida para a Meta Marketing API
+   (`20261207140000`), nunca aplicada ao Google Calendar.
+
+### Implementado
+
+- `lib/google/oauth.ts`: nova função `getPublicAppOrigin()`, deriva a
+  origem pública de `GOOGLE_OAUTH_REDIRECT_URI` — nunca `request.url`,
+  `request.nextUrl.origin` ou headers `Host`/`X-Forwarded-Host`.
+- `app/api/google/oauth/callback/route.ts`: os dois redirecionamentos
+  (`redirectWithError` e o de sucesso) agora usam `getPublicAppOrigin()`.
+  Logs de erro (`console.error`) tornados estruturados
+  (`organizationId`/`profileId`/mensagem), nunca incluindo
+  token/code/chave de cifragem.
+- **Auditoria global** (buscando `pgp_sym_encrypt`/`pgp_sym_decrypt` em
+  todas as migrations): encontradas MAIS DUAS funções com o mesmo bug,
+  nunca corrigidas — `upsert_meta_integration`/`get_meta_access_token`
+  (Meta Conversions API/CAPI, a integração mais antiga; a correção
+  anterior tratou só `meta_marketing_*`). Corrigidas na mesma migration.
+- Migration nova: `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`
+  — corrige as 4 funções (`upsert_google_calendar_connection`,
+  `get_google_refresh_token`, `upsert_meta_integration`,
+  `get_meta_access_token`) para `extensions.pgp_sym_encrypt`/
+  `extensions.pgp_sym_decrypt`. Mesmas assinaturas/grants/
+  `SECURITY DEFINER`/`search_path = ''`; nenhum token existente tocado.
+- Testes novos: `lib/google/oauth.test.ts` (3 testes —
+  `getPublicAppOrigin`) e `app/api/google/oauth/callback/route.test.ts`
+  (6 testes — redirecionamento sempre para a origem pública em todos os
+  casos de erro e sucesso, nunca para o hostname interno; falha de RPC
+  termina em `save_failed` sem vazar segredos no log; persistência da
+  conexão; preservação do cookie anti-CSRF).
+
+### Arquivos alterados
+
+`lib/google/oauth.ts`, `lib/google/oauth.test.ts` (novo),
+`app/api/google/oauth/callback/route.ts`,
+`app/api/google/oauth/callback/route.test.ts` (novo),
+`supabase/migrations/20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`
+(novo), `docs/DECISIONS.md`, `docs/DEPLOY_CHECKLIST.md`.
+
+### Banco
+
+Uma migration nova (ver acima). Validada em Postgres local descartável
+com `pgcrypto` instalado em `extensions` e dados fictícios — roundtrip
+real de cifragem/decifragem para as duas integrações corrigidas,
+incluindo o caso de chave errada (deve falhar, confirmado). Pendente de
+aplicação manual pelo proprietário — **pré-requisito para o Google
+Calendar conectar**.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (536 passed
+| 1 skipped — 9 testes novos), `npm run build` ✅.
+
+### Instruções de validação manual em produção
+
+1. Aplicar `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`.
+2. Em `/configuracoes/agenda`, autorizar o Google novamente — confirmar
+   que o redirecionamento final vai para o domínio público real (nunca
+   `0.0.0.0` ou IP interno) e termina em `?google_connected=1`.
+3. Validar criação de evento com Meet e cálculo de horários livres.
+4. Se a Meta Conversions API já tinha um token salvo antes desta
+   correção, reconfigurar o token em `/configuracoes/integracoes/meta`
+   (a tentativa anterior pode ter falhado silenciosamente).
+
+### Pendências
+
+- Validação manual acima pelo proprietário.

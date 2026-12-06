@@ -1003,3 +1003,51 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    insere nessas tabelas diretamente (só leitura, em
    `lib/finance/metrics.ts`/`queries.ts`). Validado localmente (Postgres
    descartável) que a migration remove as duas policies sem erro.
+69. **Validação do Google Calendar em produção — dois bugs reais
+   encontrados e corrigidos separadamente.**
+   - **Redirecionamento para o hostname interno do container.**
+     `app/api/google/oauth/callback/route.ts` construía todo
+     redirecionamento (sucesso e erro) com `new URL(path, request.url)`.
+     Atrás do proxy reverso do EasyPanel, o processo Next.js só vê o
+     hostname interno do container (confirmado nos logs de produção:
+     `https://0.0.0.0:3000/...`), nunca o domínio público — o navegador
+     do usuário era redirecionado para um endereço que não existe fora
+     do container. Corrigido com `getPublicAppOrigin()`
+     (`lib/google/oauth.ts`), que deriva a origem de
+     `GOOGLE_OAUTH_REDIRECT_URI` (a única variável já configurada e
+     verificada contra o Google Cloud Console) — nunca
+     `request.url`/`request.nextUrl.origin` nem o header
+     `Host`/`X-Forwarded-Host` (controlado pelo cliente). O fluxo de
+     `start/route.ts` e a troca do `code` por token já usavam
+     `GOOGLE_OAUTH_REDIRECT_URI` corretamente; só os redirecionamentos
+     internos do callback tinham o problema. Proteção anti-CSRF (cookie
+     `google_oauth_state`) e os cookies do fluxo preservados sem
+     alteração.
+   - **`save_failed`: pgcrypto não resolvido em `extensions`.** Logs de
+     produção confirmaram `SQLSTATE 42883`:
+     `function public.pgp_sym_encrypt(text, text) does not exist` — o
+     mesmo problema já corrigido para a Meta Marketing API em
+     `20261207140000_fix_meta_marketing_pgcrypto_search_path.sql`
+     (pgcrypto instalado em `extensions`, não em `public`, nesta
+     instância). As RPCs do Google Calendar
+     (`upsert_google_calendar_connection`, `get_google_refresh_token`)
+     nunca tinham sido corrigidas. Auditoria global (buscando
+     `pgp_sym_encrypt`/`pgp_sym_decrypt` em todas as migrations)
+     encontrou **mais duas funções com o mesmo bug, nunca corrigidas**:
+     `upsert_meta_integration`/`get_meta_access_token` — a integração
+     Meta Conversions API (CAPI), mais antiga que a Meta Marketing API,
+     e que a correção anterior não cobriu (tratou só
+     `meta_marketing_*`). Corrigidas as quatro funções na mesma migration
+     (`20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`)
+     — só a qualificação de schema muda (`extensions.pgp_sym_*`), mesmas
+     assinaturas/grants/`SECURITY DEFINER`/`search_path = ''`, nenhum
+     token existente tocado. Validado localmente (Postgres descartável,
+     `pgcrypto` instalado em `extensions`) com roundtrip real de
+     cifragem/decifragem para as duas integrações, incluindo o caso de
+     chave errada (deve falhar, nunca decifrar silenciosamente errado).
+   - Logs de erro do callback (`console.error`) tornados estruturados:
+     incluem `organizationId`/`profileId`/código do erro da RPC, nunca o
+     `refresh_token`, o `code` OAuth ou a chave de cifragem.
+   Nenhuma chave foi rotacionada, nenhuma credencial real foi usada,
+   nenhuma migration antiga foi editada — correção via migration nova,
+   validação só em Postgres local descartável com dados fictícios.

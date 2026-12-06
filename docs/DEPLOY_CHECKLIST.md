@@ -8,6 +8,9 @@ Checklist operacional para a publicação da **V1** do Qarvon OS em produção n
 > [!IMPORTANT]
 > **Correção crítica de segurança/disponibilidade (Etapa 5, `docs/DECISIONS.md` #67):** até esta versão, `proxy.ts` redirecionava para `/login` qualquer visitante sem sessão em `/agendar/*` (link público de agendamento comercial) e em `/api/jobs/*` (os três jobs periódicos abaixo), pois o matcher só excluía `api/health`/`api/integrations` e `isPublicPath` só conhece `/login`. Na prática isso bloqueava totalmente o agendamento público de reuniões e os três cron jobs (toda chamada `POST` virava `405` depois do redirect). Corrigido adicionando `agendar` e `api/jobs` à exclusão do matcher. **Validar explicitamente após o deploy** (seção 9, itens 1 e 6) que `/agendar/[token]` e os três `POST /api/jobs/*` respondem sem redirecionar para `/login`.
 
+> [!IMPORTANT]
+> **Correção crítica — Google Calendar nunca conectava em produção (`docs/DECISIONS.md` #69):** confirmado com uma tentativa real do proprietário, dois bugs separados: (1) o callback OAuth redirecionava para o hostname interno do container (`https://0.0.0.0:3000/...`), nunca o domínio público — corrigido para usar a origem derivada de `GOOGLE_OAUTH_REDIRECT_URI`; (2) a RPC `upsert_google_calendar_connection` falhava com `SQLSTATE 42883` (`function public.pgp_sym_encrypt(text, text) does not exist`) porque `pgcrypto` está instalado no schema `extensions` nesta instância, não em `public` — **mesma causa raiz já corrigida para a Meta Marketing API**, mas nunca aplicada ao Google Calendar nem à Meta Conversions API (CAPI) mais antiga, que tinha o mesmo bug latente. Corrigido pela migration `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql` — **aplicar antes de tentar conectar o Google Calendar novamente**; sem ela, o erro `save_failed` se repete.
+
 ---
 
 ## 1. Backup prévio (obrigatório antes de mexer no banco ou container)
@@ -27,7 +30,7 @@ Checklist operacional para a publicação da **V1** do Qarvon OS em produção n
 
 ## 2. Conferência e aplicação de migrations
 
-O repositório possui **106 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261209120000_remove_direct_payment_insert_policies.sql`.
+O repositório possui **107 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`.
 
 1. Conferir quais migrations já foram aplicadas no banco self-hosted antes de rodar novas:
    - Especialmente atenção às migrations mais recentes (finalização da V1, ainda não aplicadas em nenhum ambiente conforme este documento é escrito):
@@ -49,6 +52,12 @@ O repositório possui **106 migrations** em `supabase/migrations/`, da `20260903
        anterior**, nunca isoladamente: sem ela, o bypass de atomicidade
        descrito em `docs/DECISIONS.md` #68 continua aberto mesmo com a
        RPC já existindo)
+     - `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql`
+       (corrige `pgp_sym_encrypt`/`pgp_sym_decrypt` para
+       `extensions.pgp_sym_*` em 4 funções: as duas do Google Calendar
+       e as duas da Meta Conversions API/CAPI, mais antiga —
+       **pré-requisito para o Google Calendar conectar em produção**,
+       `docs/DECISIONS.md` #69)
 2. Aplicar **em ordem estrita de nome (`YYYYMMDDHHMMSS`)**, usando `supabase_admin` (ou usuário superuser/dono das tabelas do Supabase — ver `supabase/README.md`):
    ```bash
    # Opção 1: psql direto (parando no primeiro erro)
@@ -202,11 +211,14 @@ npm run build
   - Enviar 1 submissão de teste identificável e verificar entrada em `lead_form_events` / `/crm`.
 - [ ] **Google Calendar / Meet** (`/configuracoes/agenda`):
   - Cadastrar `GOOGLE_OAUTH_REDIRECT_URI` exata no Google Cloud Console.
-  - Conectar a conta Google de cada membro da equipe e validar cálculo de horários livres + criação de evento com Meet.
+  - **Aplicar `20261209130000_fix_google_pgcrypto_and_audit_other_integrations.sql` antes de tentar conectar** — sem ela, a autorização termina em `google_error=save_failed` (`docs/DECISIONS.md` #69).
+  - Conectar a conta Google de cada membro da equipe e **confirmar que o redirecionamento final usa o domínio público** (nunca `0.0.0.0` ou um IP interno) e termina em `?google_connected=1`, sem `google_error` na URL.
+  - Validar cálculo de horários livres + criação de evento com Meet.
 - [ ] **Meta Marketing API** (`/configuracoes/integracoes/meta-marketing`):
   - Seguir `docs/META_SETUP.md`: criar App Business + System User (`ads_read` apenas, nunca `ads_management`), salvar token na UI, clicar "Buscar contas na Meta", vincular clientes, importar histórico, sincronizar e **conferir manualmente números (`spend`, `impressions`, `clicks`, `leads`, `conversations_started`, `purchases`) contra o Meta Ads Manager**.
 - [ ] **Meta Conversions API** (`/configuracoes/integracoes/meta`):
   - Configurar Pixel ID e access token se aplicável; validar disparo em `conversion_events` ao fechar um lead como Ganho.
+  - Esta integração tinha o mesmo bug de pgcrypto do Google Calendar, corrigido na mesma migration `20261209130000` — se já havia um token salvo antes desta migration, **confirmar que ele ainda é lido corretamente** (reconfigurar o token se a primeira tentativa de salvar tiver falhado silenciosamente antes da correção).
 - [ ] **E-mail transacional (Resend)**:
   - Quando contratado, configurar `RESEND_API_KEY` e `SCHEDULING_EMAIL_FROM` (domínio verificado) e testar recebimento de confirmação/cancelamento/reagendamento.
 

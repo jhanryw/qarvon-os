@@ -26,6 +26,21 @@ function requireEnv(name: string): string {
   return value;
 }
 
+// Origem pública confiável para montar redirecionamentos absolutos nas
+// rotas de callback — nunca request.url/request.nextUrl.origin (atrás de
+// um proxy reverso como o do EasyPanel, o processo Next.js só vê o
+// hostname interno do container, ex. 0.0.0.0:3000, nunca o domínio
+// público) e nunca o header Host/X-Forwarded-Host (controlado pelo
+// cliente, não é uma fonte confiável de origem). GOOGLE_OAUTH_REDIRECT_URI
+// já precisa ser o domínio público exato cadastrado no Google Cloud
+// Console — reaproveitar essa mesma variável para a origem é a única
+// fonte já configurada e verificada que não depende de confiar em nada
+// vindo da requisição.
+export function getPublicAppOrigin(): string {
+  const redirectUri = requireEnv("GOOGLE_OAUTH_REDIRECT_URI");
+  return new URL(redirectUri).origin;
+}
+
 export function buildGoogleAuthUrl(state: string): string {
   const params = new URLSearchParams({
     client_id: requireEnv("GOOGLE_OAUTH_CLIENT_ID"),
