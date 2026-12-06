@@ -109,6 +109,78 @@ export async function getProjectedReceivables(period: PeriodRange): Promise<numb
   return sumAmount(data);
 }
 
+function countOverlapMonths(rangeStartMonth: string, rangeEndMonth: string): number {
+  // rangeStartMonth/rangeEndMonth: "YYYY-MM" normalizados ao dia 1 — conta
+  // meses-calendário inclusive, mesma granularidade de "uma mensalidade
+  // por competência" usada em generateReceivablesFromActiveContracts
+  // (nunca fração de mês por dia).
+  const [startYear, startMonth] = rangeStartMonth.split("-").map(Number);
+  const [endYear, endMonth] = rangeEndMonth.split("-").map(Number);
+  return (endYear - startYear) * 12 + (endMonth - startMonth) + 1;
+}
+
+function toMonthKey(date: string): string {
+  return date.slice(0, 7); // "YYYY-MM"
+}
+
+interface ContractedFutureRevenueRow {
+  billing_type: "ONE_TIME" | "RECURRING";
+  monthly_value: string | null;
+  total_value: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+// Receita contratada futura (CLAUDE.md §7, Etapa 4 — não existe no
+// dicionário até agora; adicionada aqui e documentada em
+// docs/METRICS.md). Diferente de "receita prevista" (§98 acima, baseada
+// em receivables JÁ gerados) e de "MRR" (getMrr, só o valor mensal
+// corrente, sem horizonte): esta métrica soma o valor CONTRATADO que
+// ainda vai se tornar receita dentro do horizonte [period.from,
+// period.to] selecionado, mesmo que o receivable daquela competência
+// ainda não tenha sido gerado.
+//
+// Regra crítica (pedido explícito do proprietário): um contrato
+// RECURRING de prazo indeterminado (ends_at nulo) NUNCA é projetado
+// além do horizonte selecionado — representar isso como receita
+// garantida "para sempre" seria inventar um número que não existe
+// (CLAUDE.md §7). O horizonte (period.to) é sempre o limite superior
+// efetivo, contrato com ends_at ou não.
+export async function getContractedFutureRevenue(period: PeriodRange): Promise<number> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await metricsClient();
+  const { data, error } = await supabase
+    .from("contracts")
+    .select("billing_type, monthly_value, total_value, starts_at, ends_at")
+    .eq("organization_id", organizationId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular receita contratada futura.", error);
+
+  let total = 0;
+  for (const contract of (data ?? []) as unknown as ContractedFutureRevenueRow[]) {
+    if (contract.billing_type === "ONE_TIME") {
+      if (contract.total_value && contract.starts_at && contract.starts_at >= period.from && contract.starts_at <= period.to) {
+        total += Number(contract.total_value);
+      }
+      continue;
+    }
+
+    if (!contract.monthly_value || !contract.starts_at) continue;
+    // Limite efetivo = o MENOR entre o fim do contrato (se houver) e o
+    // fim do horizonte selecionado — nunca o inverso, mesmo com
+    // vigência indeterminada.
+    const effectiveEndMonth = contract.ends_at
+      ? toMonthKey(contract.ends_at < period.to ? contract.ends_at : period.to)
+      : toMonthKey(period.to);
+    const effectiveStartMonth = toMonthKey(contract.starts_at > period.from ? contract.starts_at : period.from);
+    if (effectiveStartMonth > effectiveEndMonth) continue;
+
+    const months = countOverlapMonths(effectiveStartMonth, effectiveEndMonth);
+    total += Number(contract.monthly_value) * months;
+  }
+  return total;
+}
+
 // 29. Contas a receber vencidas — due_date no passado, ainda não
 // liquidada (nenhum job marca OVERDUE, ver migration de receivables).
 export async function getOverdueReceivables(asOf: string): Promise<number> {

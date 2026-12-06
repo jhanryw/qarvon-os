@@ -43,6 +43,7 @@ import {
   getCompetenceRevenue,
   getCompetenceExpenses,
   getProjectedReceivables,
+  getContractedFutureRevenue,
   getOverdueReceivables,
   getOverduePayables,
   getCashBalance,
@@ -62,6 +63,9 @@ export interface FinanceActionResult {
 
 function friendlyMessage(error: AppError): string {
   if (error.code === "VALIDATION_ERROR" || error.code === "NOT_FOUND") return error.message;
+  if (error.code === "PAYMENT_EXCEEDS_AMOUNT") return "O valor pago excederia o total da conta.";
+  if (error.code === "RECEIVABLE_CANCELLED") return "Esta conta a receber foi cancelada.";
+  if (error.code === "PAYABLE_CANCELLED") return "Esta conta a pagar foi cancelada.";
   return "Não foi possível concluir a operação. Tente novamente.";
 }
 
@@ -275,6 +279,7 @@ export interface FinanceDashboardResult extends FinanceActionResult {
     competenceRevenue: number;
     competenceExpenses: number;
     projectedReceivables: number;
+    contractedFutureRevenue: number;
     overdueReceivables: number;
     overduePayables: number;
     cashBalance: number;
@@ -294,6 +299,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       competenceRevenue,
       competenceExpenses,
       projectedReceivables,
+      contractedFutureRevenue,
       overdueReceivables,
       overduePayables,
       cashBalance,
@@ -307,6 +313,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       getCompetenceRevenue(period),
       getCompetenceExpenses(period),
       getProjectedReceivables(period),
+      getContractedFutureRevenue(period),
       getOverdueReceivables(today),
       getOverduePayables(today),
       getCashBalance(today),
@@ -323,6 +330,7 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
         competenceRevenue,
         competenceExpenses,
         projectedReceivables,
+        contractedFutureRevenue,
         overdueReceivables,
         overduePayables,
         cashBalance,

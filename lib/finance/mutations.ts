@@ -1,7 +1,7 @@
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
-import { AppError } from "@/lib/errors";
+import { AppError, mapQarvonError } from "@/lib/errors";
 import {
   createFinancialAccountSchema,
   createFinancialCategorySchema,
@@ -115,47 +115,41 @@ export async function createReceivable(input: unknown): Promise<Receivable> {
   return data as Receivable;
 }
 
-// Pagamento parcial: status recalculado a partir da soma de todos os
-// pagamentos já registrados, nunca sobrescrito diretamente — mesmo
-// valor usado pelo dashboard (lib/finance/queries.ts:attachPaidAmounts),
-// uma única fonte de verdade (CLAUDE.md §9).
+// Pagamento parcial: a RPC register_receivable_payment (migration
+// 20261209110000) faz o `select ... for update` + validação + insert +
+// recálculo de status em uma única transação — corrige uma falha real
+// de atomicidade em pagamentos concorrentes para a MESMA conta (duas
+// chamadas simultâneas liam o total pago antes de qualquer uma
+// commitar, passando a validação individualmente e permitindo
+// overpayment; validado com teste de concorrência real em Postgres
+// local descartável, ver docs/DECISIONS.md). Nunca calcular o status
+// no TypeScript a partir de uma leitura anterior ao insert.
 export async function registerReceivablePayment(input: unknown): Promise<Receivable> {
   const parsed = registerReceivablePaymentSchema.parse(input);
-  const { organizationId } = await getTenantContext();
   const supabase = await mutationClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "register_receivable_payment",
+      args: {
+        p_receivable_id: string;
+        p_financial_account_id: string;
+        p_amount: number;
+        p_paid_at: string;
+        p_note: string | null;
+      },
+    ): Promise<{ data: Receivable | null; error: { message: string } | null }>;
+  };
 
-  const existing = await getReceivableById(parsed.receivableId);
-  if (existing.status === "CANCELLED") {
-    throw new AppError("VALIDATION_ERROR", "Esta conta a receber foi cancelada.");
-  }
-  const totalPaid = existing.paidAmount + parsed.amount;
-  if (totalPaid > Number(existing.amount) + 0.01) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `O valor pago excederia o total da conta (${existing.amount}). Já pago: ${existing.paidAmount}.`,
-    );
-  }
-
-  const { error: paymentError } = await supabase.from("receivable_payments").insert({
-    organization_id: organizationId,
-    receivable_id: parsed.receivableId,
-    financial_account_id: parsed.financialAccountId,
-    amount: parsed.amount,
-    paid_at: parsed.paidAt,
-    note: parsed.note ?? null,
+  const { data, error } = await rpcClient.rpc("register_receivable_payment", {
+    p_receivable_id: parsed.receivableId,
+    p_financial_account_id: parsed.financialAccountId,
+    p_amount: parsed.amount,
+    p_paid_at: parsed.paidAt,
+    p_note: parsed.note ?? null,
   });
-  if (paymentError) throw new AppError("DATABASE_ERROR", "Falha ao registrar o recebimento.", paymentError);
-
-  const newStatus = totalPaid >= Number(existing.amount) - 0.01 ? "PAID" : "PARTIALLY_PAID";
-  const { data: updated, error: updateError } = await supabase
-    .from("receivables")
-    .update({ status: newStatus })
-    .eq("id", parsed.receivableId)
-    .eq("organization_id", organizationId)
-    .select("*")
-    .single();
-  if (updateError) throw new AppError("DATABASE_ERROR", "Falha ao atualizar status da conta a receber.", updateError);
-  return updated as Receivable;
+  if (error) throw mapQarvonError(error, "Falha ao registrar o recebimento.");
+  if (!data) throw new AppError("DATABASE_ERROR", "Falha ao registrar o recebimento.");
+  return data;
 }
 
 export async function cancelReceivable(input: unknown): Promise<Receivable> {
@@ -204,43 +198,34 @@ export async function createPayable(input: unknown): Promise<Payable> {
   return data as Payable;
 }
 
+// Mesmo racional de atomicidade de registerReceivablePayment — RPC
+// register_payable_payment (migration 20261209110000).
 export async function registerPayablePayment(input: unknown): Promise<Payable> {
   const parsed = registerPayablePaymentSchema.parse(input);
-  const { organizationId } = await getTenantContext();
   const supabase = await mutationClient();
+  const rpcClient = supabase as unknown as {
+    rpc(
+      fn: "register_payable_payment",
+      args: {
+        p_payable_id: string;
+        p_financial_account_id: string;
+        p_amount: number;
+        p_paid_at: string;
+        p_note: string | null;
+      },
+    ): Promise<{ data: Payable | null; error: { message: string } | null }>;
+  };
 
-  const existing = await getPayableById(parsed.payableId);
-  if (existing.status === "CANCELLED") {
-    throw new AppError("VALIDATION_ERROR", "Esta conta a pagar foi cancelada.");
-  }
-  const totalPaid = existing.paidAmount + parsed.amount;
-  if (totalPaid > Number(existing.amount) + 0.01) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `O valor pago excederia o total da conta (${existing.amount}). Já pago: ${existing.paidAmount}.`,
-    );
-  }
-
-  const { error: paymentError } = await supabase.from("payable_payments").insert({
-    organization_id: organizationId,
-    payable_id: parsed.payableId,
-    financial_account_id: parsed.financialAccountId,
-    amount: parsed.amount,
-    paid_at: parsed.paidAt,
-    note: parsed.note ?? null,
+  const { data, error } = await rpcClient.rpc("register_payable_payment", {
+    p_payable_id: parsed.payableId,
+    p_financial_account_id: parsed.financialAccountId,
+    p_amount: parsed.amount,
+    p_paid_at: parsed.paidAt,
+    p_note: parsed.note ?? null,
   });
-  if (paymentError) throw new AppError("DATABASE_ERROR", "Falha ao registrar o pagamento.", paymentError);
-
-  const newStatus = totalPaid >= Number(existing.amount) - 0.01 ? "PAID" : "PARTIALLY_PAID";
-  const { data: updated, error: updateError } = await supabase
-    .from("payables")
-    .update({ status: newStatus })
-    .eq("id", parsed.payableId)
-    .eq("organization_id", organizationId)
-    .select("*")
-    .single();
-  if (updateError) throw new AppError("DATABASE_ERROR", "Falha ao atualizar status da conta a pagar.", updateError);
-  return updated as Payable;
+  if (error) throw mapQarvonError(error, "Falha ao registrar o pagamento.");
+  if (!data) throw new AppError("DATABASE_ERROR", "Falha ao registrar o pagamento.");
+  return data;
 }
 
 export async function cancelPayable(input: unknown): Promise<Payable> {
@@ -302,6 +287,7 @@ interface ActiveContractForBilling {
   total_value: string | null;
   billing_day: number | null;
   starts_at: string | null;
+  ends_at: string | null;
   client_id: string;
 }
 
@@ -339,7 +325,7 @@ export async function generateReceivablesForOrganization(
 
   const { data: contracts, error } = await supabaseRead
     .from("contracts")
-    .select("id, billing_type, monthly_value, total_value, billing_day, starts_at, client_id")
+    .select("id, billing_type, monthly_value, total_value, billing_day, starts_at, ends_at, client_id")
     .eq("organization_id", organizationId)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar contratos ativos.", error);
@@ -347,16 +333,33 @@ export async function generateReceivablesForOrganization(
   const today = new Date();
   const year = today.getFullYear();
   const month = today.getMonth();
+  const competenceDate = clampDay(year, month, 1);
   const rows: Array<Record<string, unknown>> = [];
 
   for (const contract of contracts ?? []) {
+    // Nunca gerar mensalidade fora da vigência contratual, mesmo que o
+    // status ainda esteja "ACTIVE" no banco (rescisão/expiração não
+    // registrada manualmente a tempo) — pedido explícito do
+    // proprietário (Etapa 4: nunca faturar além da vigência real do
+    // contrato). starts_at no futuro também nunca gera cobrança
+    // antecipada.
     if (contract.billing_type === "RECURRING" && contract.monthly_value) {
+      // Comparação por mês-calendário (slice 0,7 = "YYYY-MM"), não por
+      // dia exato: um contrato que começa ou termina no MEIO do mês
+      // ainda gera a mensalidade inteira daquele mês — mesma convenção
+      // de "uma mensalidade por competência" já usada no resto desta
+      // função (nunca fração de mês por dia).
+      const competenceMonth = competenceDate.slice(0, 7);
+      const startsBeforeOrInCompetence = !contract.starts_at || contract.starts_at.slice(0, 7) <= competenceMonth;
+      const endsAfterOrInCompetence = !contract.ends_at || contract.ends_at.slice(0, 7) >= competenceMonth;
+      if (!startsBeforeOrInCompetence || !endsAfterOrInCompetence) continue;
+
       rows.push({
         organization_id: organizationId,
         client_id: contract.client_id,
         contract_id: contract.id,
         description: "Mensalidade contratual",
-        competence_date: clampDay(year, month, 1),
+        competence_date: competenceDate,
         due_date: clampDay(year, month, contract.billing_day ?? 5),
         amount: contract.monthly_value,
       });

@@ -117,6 +117,10 @@ export function FinanceDashboard() {
             <KpiCard label="Receita por competência" value={formatMoney(data.competenceRevenue)} />
             <KpiCard label="Despesa por competência" value={formatMoney(data.competenceExpenses)} />
             <KpiCard label="Receita prevista (a receber)" value={formatMoney(data.projectedReceivables)} />
+            <KpiCard
+              label="Receita contratada futura (período)"
+              value={formatMoney(data.contractedFutureRevenue)}
+            />
             <KpiCard label="Contas a receber vencidas" value={formatMoney(data.overdueReceivables)} tone="warn" />
             <KpiCard label="Contas a pagar vencidas" value={formatMoney(data.overduePayables)} tone="warn" />
           </div>

@@ -913,3 +913,36 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    production_deadline, ou o momento exato de geração, for diferente do
    assumido aqui, é um ajuste pequeno e localizado (ordem do `coalesce`
    e/ou antecedência em `nextAnchorDate`), não uma migration nova.
+65. **Etapa 4 (consolidação financeira) — correção de concorrência em
+   pagamentos parciais e de faturamento além da vigência contratual.**
+   Duas correções de causa raiz encontradas ao revisar "pagamentos
+   parciais concorrentes" e "renovação e rescisão" (itens explícitos da
+   Etapa 4):
+   - **Atomicidade de pagamentos**: `registerReceivablePayment`/
+     `registerPayablePayment` faziam leitura→validação→insert→update em
+     passos separados no client, sem lock — duas chamadas concorrentes
+     (dois pagamentos parciais simultâneos) podiam ambas passar a
+     validação "soma ≤ valor da conta" antes de qualquer `insert`,
+     resultando em pagamento registrado além do valor da conta. Corrigido
+     com duas RPCs `SECURITY DEFINER` (`register_receivable_payment`,
+     `register_payable_payment`, migration `20261209110000`) que fazem
+     `select ... for update` na conta antes de validar e gravar,
+     serializando chamadas concorrentes na mesma linha. Validado com
+     teste de concorrência real (dois processos `psql` paralelos) em
+     Postgres local descartável: exatamente um dos dois pagamentos foi
+     aceito, o outro recebeu `QARVON_PAYMENT_EXCEEDS_AMOUNT`.
+   - **Faturamento além da vigência**: `generateReceivablesForOrganization`
+     gerava mensalidade de contratos `RECURRING` baseado só em
+     `status = 'ACTIVE'`, sem checar `starts_at`/`ends_at` — um contrato
+     cuja vigência já tinha terminado (mas cujo status não foi
+     manualmente atualizado a tempo) continuava sendo faturado
+     indefinidamente, e um contrato com `starts_at` futuro podia ser
+     cobrado antes de começar. Corrigido comparando o mês-calendário da
+     competência com `starts_at`/`ends_at` (mesma convenção de "uma
+     mensalidade por competência, nunca fração de mês" já usada no resto
+     da função) — um contrato que começa ou termina no meio do mês ainda
+     gera a mensalidade inteira daquele mês, mas nenhum mês fora da
+     vigência contratual é faturado.
+   Nenhuma das duas correções altera o schema de negócio nem a regra de
+   "uma mensalidade por mês de competência" já aprovada — são correções
+   de bug, não mudança de regra.

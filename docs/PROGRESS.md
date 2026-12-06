@@ -2068,3 +2068,65 @@ proprietário.
 - Revisar as decisões de negócio documentadas em `docs/DECISIONS.md` #64
   (prioridade de data, momento de geração) — ajuste pequeno e
   localizado se a regra real do negócio for diferente.
+
+## Etapa 4 (consolidação financeira) — parte 1: concorrência e vigência — 2026-12-05
+
+### Implementado
+
+- **Receita contratada futura** (`docs/METRICS.md` §28.2): nova métrica
+  `getContractedFutureRevenue` (`lib/finance/metrics.ts`) somando valor
+  CONTRATADO (não necessariamente já faturado) dentro de um horizonte
+  `[from, to]` — `ONE_TIME` conta se `starts_at` cair no horizonte,
+  `RECURRING` soma `monthly_value × meses-calendário` da interseção
+  `[starts_at, ends_at] ∩ [from, to]`, nunca extrapolando contrato de
+  vigência indeterminada além do horizonte pedido. Adicionada ao
+  dashboard financeiro e ao retorno de `getFinanceDashboardAction`.
+  Também documentada de passagem (gap pré-existente): `getProjectedReceivables`
+  nunca tinha entrada no dicionário de métricas — agora é `docs/METRICS.md` §28.1.
+- **Atomicidade de pagamentos parciais concorrentes** (bug real
+  encontrado na revisão): duas novas RPCs `SECURITY DEFINER` com
+  `select ... for update` (`register_receivable_payment`,
+  `register_payable_payment`, migration
+  `20261209110000_atomic_payment_registration_rpcs.sql`), substituindo o
+  antigo fluxo ler→validar→inserir→atualizar sem lock em
+  `lib/finance/mutations.ts`. Validado com teste de concorrência real
+  (dois `psql` paralelos) em Postgres local descartável.
+- **Faturamento respeitando vigência contratual** (bug real encontrado
+  na revisão de "renovação e rescisão"): `generateReceivablesForOrganization`
+  agora ignora contratos `RECURRING` fora de `[starts_at, ends_at]` na
+  competência corrente (comparação por mês-calendário, mesma convenção
+  de "uma mensalidade por competência" já usada no resto da função).
+- Decisões registradas em `docs/DECISIONS.md` #65.
+
+### Arquivos principais alterados
+
+`lib/finance/metrics.ts`, `lib/finance/metrics.test.ts` (novo),
+`lib/finance/mutations.ts`, `lib/finance/mutations.test.ts` (novo),
+`lib/finance/actions.ts`, `lib/errors.ts`,
+`app/(app)/financeiro/finance-dashboard.tsx`, `docs/METRICS.md`,
+`docs/DECISIONS.md`,
+`supabase/migrations/20261209110000_atomic_payment_registration_rpcs.sql`.
+
+### Banco
+
+Uma migration nova: `20261209110000_atomic_payment_registration_rpcs.sql`
+(duas RPCs `SECURITY DEFINER`, validada em Postgres local descartável
+incluindo teste de concorrência real com dois processos paralelos).
+Pendente de aplicação manual pelo proprietário.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (524 passed
+| 1 skipped — 17 testes novos), `npm run build` ✅.
+
+### Pendências desta etapa
+
+- Aplicar `20261209110000_atomic_payment_registration_rpcs.sql`
+  manualmente no Supabase.
+- Restante da Etapa 4 ainda não revisado: rateios financeiros (revisão
+  da estrutura de `contract_services`/splits em si, além do que o
+  faturamento já usa), precisão monetária (confirmar `numeric` em todo
+  lugar), despesas recorrentes (verificar se `recurring_expense_templates`
+  tem o mesmo tipo de gap de vigência que contratos tinham), e
+  consistência entre DRE/fluxo de caixa/dashboard (incluindo a nova
+  "receita contratada futura").

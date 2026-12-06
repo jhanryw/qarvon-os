@@ -357,6 +357,51 @@ Considerando movimentações efetivamente realizadas.
 
 ---
 
+# 28.1 Receita prevista
+
+Soma das contas a receber (`receivables`) já geradas, ainda não
+totalmente recebidas (`PENDING`/`PARTIALLY_PAID`), com vencimento
+(`due_date`) dentro do período.
+
+Diferente de "receita por competência" (§25 — inclui tudo da
+competência, recebido ou não) e de "receita contratada futura" (§28.2 —
+valor do contrato, mesmo que nenhum receivable tenha sido gerado ainda).
+
+Implementado em `lib/finance/metrics.ts:getProjectedReceivables`.
+
+---
+
+# 28.2 Receita contratada futura
+
+Soma do valor CONTRATADO (não necessariamente já gerado como conta a
+receber) que se tornará receita dentro de um horizonte selecionado
+`[from, to]`.
+
+Para cada contrato `ACTIVE`:
+
+- `ONE_TIME`: soma `total_value` se `starts_at` cair dentro do
+  horizonte.
+- `RECURRING`: soma `monthly_value × número de meses-calendário` da
+  interseção entre `[starts_at, ends_at]` do contrato e `[from, to]` do
+  horizonte.
+
+Regra crítica: um contrato de vigência indeterminada (`ends_at` nulo)
+**nunca** é projetado além do fim do horizonte selecionado — o limite
+superior efetivo é sempre `min(ends_at, to)` quando `ends_at` existe,
+ou `to` quando não existe. Não representa receita futura garantida ou
+infinita.
+
+Diferente de:
+
+- **Receita prevista** (§28.1, baseada em `receivables` já gerados —
+  pode haver contrato sem receivable ainda, e vice-versa um receivable
+  manual sem contrato).
+- **MRR** (§32 — valor mensal corrente, sem horizonte nem projeção).
+
+Implementado em `lib/finance/metrics.ts:getContractedFutureRevenue`.
+
+---
+
 # 29. Contas a receber
 
 Soma das obrigações de clientes ainda não recebidas/canceladas.
