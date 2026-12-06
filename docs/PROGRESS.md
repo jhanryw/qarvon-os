@@ -3079,3 +3079,119 @@ dados fictícios, nunca contra produção.
   explicitamente sinalizado acima na página; não foi adicionado um
   estado de erro próprio a cada uma dessas seções secundárias nesta
   etapa.
+- **Correção adicional** (commit `2463aec`, antes de iniciar as
+  ETAPAs 1–8): quando `metricsError` está ativo, a seção de relatório
+  (`ReportsSection`) deixa de renderizar — em seu lugar, um aviso
+  explícito explica que a geração está indisponível porque as métricas
+  falharam ao carregar, nunca com `currentMetrics`/`currentDerived`
+  vazios que pareceriam "zero resultados" reais.
+
+## Evolução integral de produto/UX/identidade visual (briefing de 2026-12-06)
+
+Ordem de execução definida pelo proprietário (prioriza por valor
+perceptível, não reduz escopo): 1) auditoria objetiva, 2) identidade
+visual/sidebar, 3) tráfego pago, 4) construtor de relatórios, 5) visão
+geral/meu trabalho, 6) calendário unificado, 7) financeiro/histórico,
+8) conversões personalizadas, 9) central de clientes, 10) padronização
+transversal + validação final. Autorização ampla já concedida pelo
+proprietário para as ETAPAs 1–10 — só decisões irreversíveis, mudança
+relevante de regra de negócio ou necessidade de infraestrutura nova
+exigem aprovação explícita antes de prosseguir.
+
+### Concluído
+
+- **ETAPA 1 — Auditoria objetiva**: `docs/UX_AUDIT.md` (achados a
+  partir de leitura direta do código, não exaustiva — orientação
+  explícita do proprietário contra auditoria longa sem avanço de
+  implementação). Maior achado: landing de tráfego pago sem
+  indicadores/links.
+- **ETAPA 2 — Identidade visual/sidebar**: logo oficial movida para
+  `public/brand/qarvon-logo.png` (agora versionada) e aplicada na
+  sidebar (`components/layout/sidebar.tsx`), que já era uma superfície
+  escura — nenhum modo escuro geral do app foi necessário. Regras de
+  uso documentadas em `docs/DESIGN_SYSTEM.md` §9. A estrutura de
+  grupos da sidebar já estava próxima da proposta do briefing; nenhuma
+  reorganização estrutural foi feita nesta etapa. Validado
+  visualmente (render isolado da logo sobre o fundo real da sidebar,
+  expandida e recolhida). Commit: `01b52aa`.
+- **ETAPA 3 — Tráfego pago (parte 1 — landing)**: `/trafego-pago`
+  ganhou indicadores consolidados (investimento agrupado por moeda,
+  leads, compras) e cada linha da tabela de contas virou link direto
+  para o dashboard do cliente (`?accountId=`) — resolve o maior achado
+  da auditoria. Contas sem cliente vinculado saem da tabela principal
+  e ganham seção discreta com link de vinculação. `addDays`
+  deduplicada em `lib/meta-marketing/dates.ts`. Validado visualmente
+  (mockup estático com dados fictícios, hierarquia/legibilidade
+  conferidas). Commit: `38520e9`.
+
+### Pendente (ETAPA 3, parte 2, e ETAPAs 4–10 — não iniciadas)
+
+- **ETAPA 3 (parte 2)**: o dashboard individual
+  (`/trafego-pago/[clientId]`) ainda não tem nenhum gráfico de
+  evolução temporal (briefing §9.7) — maior lacuna funcional restante
+  do módulo mais crítico. Base de gráficos já usada em
+  `ManagerialDashboard`/`FinanceDashboard` deve ser reaproveitada, não
+  uma biblioteca nova.
+- **ETAPA 4 — Construtor avançado de relatórios**: estender
+  `lib/meta-marketing/reports.ts`/`reports-section.tsx` (já cobre
+  modelo + seleção/reordenação de métricas + comparação de período) com
+  modelos nomeados predefinidos (§11.2), blocos de ranking de anúncios
+  (§11.6) e modelo padrão salvo por conta.
+- **ETAPA 5 — Visão geral / Meu trabalho**: `ManagerialDashboard`
+  já existe e cobre boa parte de "Visão geral" — falta conectar com a
+  nova landing de tráfego pago. "Meu trabalho" ainda não existe como
+  visão cross-módulo (reaproveitar `/producao/minhas-tarefas` como
+  base, não recriar).
+- **ETAPA 6 — Calendário unificado**: `/agenda` e a integração Google
+  Calendar existentes ainda não foram auditadas em profundidade
+  (adiado deliberadamente para não inflar a ETAPA 1) — primeira ação
+  desta etapa é ler `app/(app)/agenda/page.tsx` e o módulo de
+  calendário antes de qualquer mudança.
+- **ETAPA 7 — Financeiro/histórico/exclusões**: página inicial do
+  financeiro já tem dashboard + sub-rotas, mas falta uma visão
+  unificada de "Lançamentos" (briefing §16) e revisão das regras de
+  exclusão/estorno (§16.4) — RPCs de estorno já existem, não serão
+  recriadas.
+- **ETAPA 8 — Conversões personalizadas da Meta**: não iniciada —
+  primeira ação é auditoria técnica da versão real da Meta Marketing
+  API em uso (briefing §10.1) antes de qualquer código.
+- **ETAPA 9 — Central de clientes**: não iniciada.
+- **ETAPA 10 — Padronização transversal + validação final**: não
+  iniciada; inclui a validação visual mais ampla (múltiplos cenários
+  fictícios, screenshots) pedida no briefing §23.
+
+### Próxima ação exata (para retomar sem repetir decisões)
+
+Continuar a ETAPA 3 (parte 2): adicionar gráfico(s) de evolução diária
+de investimento/resultados em
+`app/(app)/trafego-pago/[clientId]/metrics-section.tsx` (ou um novo
+componente irmão), reaproveitando a biblioteca de gráficos já usada no
+projeto (verificar import em `managerial-dashboard.tsx`/
+`finance-dashboard.tsx` antes de adicionar dependência nova). Dados já
+disponíveis via `ad_metrics_daily` — decidir se a série diária é
+buscada direto (sem RPC de agregação, que já reduz a 1 linha total) ou
+se precisa de uma nova função/RPC específica para série temporal.
+
+### Migrations pendentes (ordem de aplicação)
+
+Nenhuma nova migration nesta sessão (ETAPAs 1–3 não alteraram schema).
+Lista anterior continua válida:
+1. `20261210090000_add_production_tasks_date_overlay_indexes.sql`.
+2. `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql`.
+
+### Validações realizadas nesta sessão (ETAPAs 1–3)
+
+`npx tsc --noEmit` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (596 testes
++ 1 skip, sem novos testes unitários nestas etapas — mudanças são de
+apresentação/composição, cobertas pelos testes existentes de
+`getAggregatedMetricsForEntities`/`listClients`), `npm run build` ✅.
+Validação visual feita com mockups HTML estáticos de dados fictícios
+(logo na sidebar; landing de tráfego pago) — não com o dashboard real
+renderizado (exigiria banco local descartável + autenticação Supabase
+simulada, ainda não montado para esta frente). Nenhuma validação na
+aplicação hospedada feita ou declarada.
+
+### Commits desta sessão (ETAPAs 0–3)
+
+`158171e` (hotfix P0), `2463aec` (correção ReportsSection),
+`01b52aa` (ETAPA 1+2), `38520e9` (ETAPA 3 parte 1).
