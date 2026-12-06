@@ -2,7 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createLead, updateLead } from "@/lib/leads/mutations";
+import {
+  createLead,
+  updateLead,
+  deleteLead,
+  getLeadDeletionBlockers,
+  type LeadDeletionBlocker,
+} from "@/lib/leads/mutations";
 import { getLeadById } from "@/lib/leads/queries";
 import { parseCreateLeadFormData } from "@/lib/leads/form";
 import { listLeadSources } from "@/lib/leads/queries";
@@ -29,6 +35,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Verifique os dados informados.";
     case "NOT_FOUND":
       return "Lead não encontrado.";
+    case "HAS_DEPENDENCIES":
+      return "Este lead tem registros vinculados e não pode ser excluído.";
     case "DATABASE_ERROR":
     default:
       return "Não foi possível salvar o lead. Tente novamente.";
@@ -141,5 +149,43 @@ export async function loadLeadForEditAction(
       status: "error",
       message: "Não foi possível carregar o lead. Tente novamente.",
     };
+  }
+}
+
+export interface LeadActionResult {
+  status: "success" | "error";
+  message?: string;
+  blockers?: LeadDeletionBlocker[];
+}
+
+// Mostra o que impede a exclusão ANTES de tentar o DELETE (RPC
+// get_lead_deletion_blockers, migration 20261209140000) — a UI usa
+// isto para preencher o ConfirmDialog em vez de deixar o usuário
+// tentar uma exclusão que o Postgres rejeitaria por FK.
+export async function getLeadDeletionBlockersAction(leadId: string): Promise<LeadActionResult> {
+  try {
+    const blockers = await getLeadDeletionBlockers(leadId);
+    return { status: "success", blockers };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("getLeadDeletionBlockersAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível verificar as dependências do lead." };
+  }
+}
+
+export async function deleteLeadAction(leadId: string): Promise<LeadActionResult> {
+  try {
+    await deleteLead(leadId);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) {
+      if (error.code === "UNAUTHENTICATED") redirect("/login");
+      if (error.code === "NO_ACCESS") redirect("/sem-acesso");
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("deleteLeadAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível excluir o lead." };
   }
 }

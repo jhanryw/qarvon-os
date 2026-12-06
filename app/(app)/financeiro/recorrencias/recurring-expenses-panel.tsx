@@ -4,7 +4,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { createRecurringExpenseTemplateAction } from "@/lib/finance/actions";
+import {
+  createRecurringExpenseTemplateAction,
+  setRecurringExpenseTemplateActiveAction,
+} from "@/lib/finance/actions";
 import type { RecurringExpenseTemplate, FinancialCategory, CostCenter } from "@/lib/finance/queries";
 
 function formatMoney(value: string | number): string {
@@ -30,6 +33,16 @@ export function RecurringExpensesPanel({
   const [amount, setAmount] = useState("");
   const [dueDay, setDueDay] = useState("5");
   const [startsAt, setStartsAt] = useState(new Date().toISOString().slice(0, 10));
+
+  async function handleToggleActive(templateId: string, active: boolean) {
+    setError(null);
+    const result = await setRecurringExpenseTemplateActiveAction({ templateId, active });
+    if (result.status === "success" && result.template) {
+      setTemplates((prev) => prev.map((t) => (t.id === templateId ? result.template! : t)));
+    } else {
+      setError(result.message ?? "Falha ao atualizar a despesa recorrente.");
+    }
+  }
 
   async function handleCreate() {
     setError(null);
@@ -88,9 +101,18 @@ export function RecurringExpensesPanel({
 
       <ul className="space-y-2">
         {templates.map((t) => (
-          <li key={t.id} className="rounded-md border border-neutral-200 p-3 text-sm">
-            {t.supplier_name} — {formatMoney(t.amount)}/mês · vencimento dia {t.due_day}
-            {!t.active && <span className="ml-2 text-xs text-foreground-muted">(inativa)</span>}
+          <li key={t.id} className="flex items-center justify-between rounded-md border border-neutral-200 p-3 text-sm">
+            <span>
+              {t.supplier_name} — {formatMoney(t.amount)}/mês · vencimento dia {t.due_day}
+              {!t.active && <span className="ml-2 text-xs text-foreground-muted">(interrompida)</span>}
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => handleToggleActive(t.id, !t.active)}
+            >
+              {t.active ? "Interromper" : "Reativar"}
+            </Button>
           </li>
         ))}
       </ul>

@@ -196,12 +196,17 @@ async function attachPaidAmounts<T extends { id: string }>(
   if (rows.length === 0) return new Map();
   const { data: payments, error } = await supabase
     .from(table)
-    .select(`${fkColumn}, amount`)
+    .select(`${fkColumn}, amount, reversed_at`)
     .eq("organization_id", organizationId)
     .in(fkColumn, rows.map((r) => r.id));
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar pagamentos.", error);
   const totals = new Map<string, number>();
   for (const payment of (payments ?? []) as unknown as Array<Record<string, unknown>>) {
+    // Pagamento estornado (reverse_receivable_payment/reverse_payable_payment,
+    // migration 20261209140000) nunca entra no total pago — a linha
+    // original é preservada para auditoria (CLAUDE.md §6), mas deixa de
+    // contar para o saldo/status da conta.
+    if (payment.reversed_at) continue;
     const key = payment[fkColumn] as string;
     totals.set(key, (totals.get(key) ?? 0) + Number(payment.amount));
   }
@@ -288,4 +293,42 @@ export async function getPayableById(payableId: string): Promise<PayableWithPaid
   const row = data as unknown as Payable;
   const paidTotals = await attachPaidAmounts([row], "payable_payments", "payable_id", organizationId, supabase);
   return { ...row, paidAmount: paidTotals.get(row.id) ?? 0 };
+}
+
+export interface PaymentEntry {
+  id: string;
+  amount: string;
+  paid_at: string;
+  note: string | null;
+  reversed_at: string | null;
+}
+
+// Pagamentos individuais de uma conta, incluindo os já estornados (a
+// linha nunca é apagada — CLAUDE.md §6) — usado pela UI para oferecer
+// "Estornar" em cada pagamento ainda não estornado (Etapa 4 do pedido
+// do proprietário).
+export async function listReceivablePayments(receivableId: string): Promise<PaymentEntry[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await genericClient();
+  const { data, error } = await supabase
+    .from("receivable_payments")
+    .select("id, amount, paid_at, note, reversed_at")
+    .eq("organization_id", organizationId)
+    .eq("receivable_id", receivableId)
+    .order("paid_at", { ascending: false });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar os recebimentos.", error);
+  return (data ?? []) as unknown as PaymentEntry[];
+}
+
+export async function listPayablePayments(payableId: string): Promise<PaymentEntry[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await genericClient();
+  const { data, error } = await supabase
+    .from("payable_payments")
+    .select("id, amount, paid_at, note, reversed_at")
+    .eq("organization_id", organizationId)
+    .eq("payable_id", payableId)
+    .order("paid_at", { ascending: false });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar os pagamentos.", error);
+  return (data ?? []) as unknown as PaymentEntry[];
 }

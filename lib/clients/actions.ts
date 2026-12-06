@@ -7,6 +7,9 @@ import {
   updateClient,
   createClientService,
   setServiceTypeDefaultCategory,
+  deleteClient,
+  getClientDeletionBlockers,
+  type ClientDeletionBlocker,
 } from "@/lib/clients/mutations";
 import {
   parseCreateClientFormData,
@@ -35,6 +38,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Verifique os dados informados.";
     case "NOT_FOUND":
       return "Cliente não encontrado.";
+    case "HAS_DEPENDENCIES":
+      return "Este cliente tem registros vinculados e não pode ser excluído.";
     case "DATABASE_ERROR":
     default:
       return "Não foi possível salvar. Tente novamente.";
@@ -197,5 +202,41 @@ export async function setClientFollowUpFrequencyAction(input: unknown): Promise<
     }
     console.error("setClientFollowUpFrequencyAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível salvar a frequência de acompanhamento." };
+  }
+}
+
+export interface ClientDeletionActionResult {
+  status: "success" | "error";
+  message?: string;
+  blockers?: ClientDeletionBlocker[];
+}
+
+export async function getClientDeletionBlockersAction(
+  clientId: string,
+): Promise<ClientDeletionActionResult> {
+  try {
+    const blockers = await getClientDeletionBlockers(clientId);
+    return { status: "success", blockers };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("getClientDeletionBlockersAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível verificar as dependências do cliente." };
+  }
+}
+
+export async function deleteClientAction(clientId: string): Promise<ClientDeletionActionResult> {
+  try {
+    await deleteClient(clientId);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) {
+      if (error.code === "UNAUTHENTICATED") redirect("/login");
+      if (error.code === "NO_ACCESS") redirect("/sem-acesso");
+      return { status: "error", message: friendlyMessage(error.code) };
+    }
+    console.error("deleteClientAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível excluir o cliente." };
   }
 }

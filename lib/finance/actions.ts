@@ -9,10 +9,13 @@ import {
   createReceivable,
   registerReceivablePayment,
   cancelReceivable,
+  reverseReceivablePayment,
   createPayable,
   registerPayablePayment,
   cancelPayable,
+  reversePayablePayment,
   createRecurringExpenseTemplate,
+  setRecurringExpenseTemplateActive,
   generateReceivablesFromActiveContracts,
   generatePayablesFromRecurringExpenses,
 } from "@/lib/finance/mutations";
@@ -28,6 +31,8 @@ import {
   listReceivables,
   listPayables,
   listRecurringExpenseTemplates,
+  listReceivablePayments,
+  listPayablePayments,
   type FinancialAccount,
   type FinancialCategory,
   type CostCenter,
@@ -36,6 +41,7 @@ import {
   type RecurringExpenseTemplate,
   type ReceivableStatus,
   type PayableStatus,
+  type PaymentEntry,
 } from "@/lib/finance/queries";
 import {
   getReceivedRevenue,
@@ -66,6 +72,7 @@ function friendlyMessage(error: AppError): string {
   if (error.code === "PAYMENT_EXCEEDS_AMOUNT") return "O valor pago excederia o total da conta.";
   if (error.code === "RECEIVABLE_CANCELLED") return "Esta conta a receber foi cancelada.";
   if (error.code === "PAYABLE_CANCELLED") return "Esta conta a pagar foi cancelada.";
+  if (error.code === "PAYMENT_ALREADY_REVERSED") return "Este pagamento já foi estornado.";
   return "Não foi possível concluir a operação. Tente novamente.";
 }
 
@@ -185,6 +192,23 @@ export async function cancelReceivableAction(input: unknown): Promise<MutateRece
     return wrapError(error, "Não foi possível cancelar a conta a receber.", "cancelReceivableAction");
   }
 }
+export async function reverseReceivablePaymentAction(input: unknown): Promise<MutateReceivableResult> {
+  try {
+    return { status: "success", receivable: await reverseReceivablePayment(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível estornar o recebimento.", "reverseReceivablePaymentAction");
+  }
+}
+export interface ListPaymentsResult extends FinanceActionResult {
+  payments?: PaymentEntry[];
+}
+export async function listReceivablePaymentsAction(receivableId: string): Promise<ListPaymentsResult> {
+  try {
+    return { status: "success", payments: await listReceivablePayments(receivableId) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível carregar os recebimentos.", "listReceivablePaymentsAction");
+  }
+}
 
 // --- Contas a pagar ---
 
@@ -223,6 +247,20 @@ export async function cancelPayableAction(input: unknown): Promise<MutatePayable
     return wrapError(error, "Não foi possível cancelar a conta a pagar.", "cancelPayableAction");
   }
 }
+export async function reversePayablePaymentAction(input: unknown): Promise<MutatePayableResult> {
+  try {
+    return { status: "success", payable: await reversePayablePayment(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível estornar o pagamento.", "reversePayablePaymentAction");
+  }
+}
+export async function listPayablePaymentsAction(payableId: string): Promise<ListPaymentsResult> {
+  try {
+    return { status: "success", payments: await listPayablePayments(payableId) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível carregar os pagamentos.", "listPayablePaymentsAction");
+  }
+}
 
 // --- Recorrências e geração idempotente ---
 
@@ -247,6 +285,18 @@ export async function createRecurringExpenseTemplateAction(input: unknown): Prom
     return { status: "success", template: await createRecurringExpenseTemplate(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a despesa recorrente.", "createRecurringExpenseTemplateAction");
+  }
+}
+// Interromper/reativar a recorrência — generatePayablesForOrganization
+// já filtra "active = true"; desativar aqui é suficiente para parar
+// novas gerações sem apagar o template nem as contas já geradas.
+export async function setRecurringExpenseTemplateActiveAction(
+  input: unknown,
+): Promise<MutateRecurringTemplateResult> {
+  try {
+    return { status: "success", template: await setRecurringExpenseTemplateActive(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível atualizar a despesa recorrente.", "setRecurringExpenseTemplateActiveAction");
   }
 }
 

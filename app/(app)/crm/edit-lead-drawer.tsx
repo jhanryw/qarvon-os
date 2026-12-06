@@ -6,6 +6,7 @@ import { EditLeadForm } from "@/app/(app)/crm/edit-lead-form";
 import { LeadActivitiesPanel } from "@/app/(app)/crm/lead-activities-panel";
 import { ProposalsPanel } from "@/app/(app)/crm/proposals-panel";
 import { SchedulingLinkButton } from "@/app/(app)/crm/scheduling-link-button";
+import { DeleteLeadButton } from "@/app/(app)/crm/delete-lead-button";
 import { loadLeadForEditAction } from "@/lib/leads/actions";
 import type { Lead, LeadSource } from "@/lib/leads/queries";
 import type { ProfileOption } from "@/lib/profiles/queries";
@@ -123,6 +124,16 @@ export function EditLeadDrawer({
             <SchedulingLinkButton leadId={data.lead.id} />
           </div>
           <LeadActivitiesPanel leadId={data.lead.id} />
+          <div className="mt-4 border-t border-border pt-4">
+            <DeleteLeadButton
+              leadId={data.lead.id}
+              leadName={data.lead.name}
+              onDeleted={() => {
+                dirtyRef.current = false;
+                onSuccess();
+              }}
+            />
+          </div>
         </>
       )}
     </Sheet>

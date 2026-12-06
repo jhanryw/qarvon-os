@@ -9,6 +9,8 @@ import {
   addProductionTaskComment,
   archiveProductionTask,
   unarchiveProductionTask,
+  deleteProductionTask,
+  deleteProductionTaskComment,
   createProductionStage,
   updateProductionStage,
   reorderProductionStages,
@@ -48,6 +50,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Esta é a última etapa ativa — não é possível desativar ou excluir.";
     case "REASSIGN_STAGE_REQUIRED":
       return "Esta etapa tem tarefas. Escolha uma etapa de destino para elas.";
+    case "HAS_DEPENDENCIES":
+      return "Esta tarefa já tem comentários ou histórico — arquive-a em vez de excluir.";
     default:
       return "Não foi possível concluir a operação. Tente novamente.";
   }
@@ -201,6 +205,35 @@ export async function unarchiveProductionTaskAction(
     return { success: true };
   } catch (error) {
     return toResult(error, "unarchiveProductionTaskAction");
+  }
+}
+
+// Exclusão definitiva, só quando a tarefa não tem comentário/histórico
+// ainda (FK RESTRICT rejeita e vira HAS_DEPENDENCIES) — "arquivar"
+// continua sendo o caminho para uma tarefa que já tem histórico.
+export async function deleteProductionTaskAction(
+  taskId: string,
+  clientId: string,
+): Promise<ProductionActionResult> {
+  try {
+    await deleteProductionTask(taskId);
+    revalidatePath(`/producao/${clientId}`);
+    revalidatePath("/producao/todas");
+    revalidatePath("/producao/minhas-tarefas");
+    return { success: true };
+  } catch (error) {
+    return toResult(error, "deleteProductionTaskAction");
+  }
+}
+
+export async function deleteProductionTaskCommentAction(
+  commentId: string,
+): Promise<ProductionActionResult> {
+  try {
+    await deleteProductionTaskComment(commentId);
+    return { success: true };
+  } catch (error) {
+    return toResult(error, "deleteProductionTaskCommentAction");
   }
 }
 

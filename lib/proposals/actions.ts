@@ -1,7 +1,12 @@
 "use server";
 
 import { z } from "zod";
-import { createProposal, updateProposal, updateProposalStatus } from "@/lib/proposals/mutations";
+import {
+  createProposal,
+  updateProposal,
+  updateProposalStatus,
+  deleteProposal,
+} from "@/lib/proposals/mutations";
 import { listProposalsByLead, type ProposalWithItems } from "@/lib/proposals/queries";
 import { listServiceTypes, type ServiceType } from "@/lib/clients/queries";
 import { AppError } from "@/lib/errors";
@@ -97,5 +102,21 @@ export async function updateProposalStatusAction(input: unknown): Promise<Propos
     }
     console.error("updateProposalStatusAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível atualizar a proposta." };
+  }
+}
+
+// Exclusão definitiva, só para propostas em DRAFT (policy
+// proposals_delete_draft_own_org, migration 20261209140000) — proposta
+// já enviada/aceita/rejeitada é histórico comercial e nunca é apagada.
+export async function deleteProposalAction(proposalId: string): Promise<ProposalActionResult> {
+  try {
+    await deleteProposal(proposalId);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { status: "error", message: friendlyMessage(error) };
+    }
+    console.error("deleteProposalAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível excluir a proposta." };
   }
 }

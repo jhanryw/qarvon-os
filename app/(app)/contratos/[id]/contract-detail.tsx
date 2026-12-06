@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   updateContractStatusAction,
   generateContractVersionAction,
@@ -13,6 +14,7 @@ import {
   recordContractSignatureAction,
   renewContractAction,
   listContractStatusHistoryAction,
+  deleteContractAction,
 } from "@/lib/contracts/actions";
 import type {
   ContractWithClient,
@@ -56,6 +58,7 @@ export function ContractDetail({
   const [signedFileUrl, setSignedFileUrl] = useState("");
   const [signedAt, setSignedAt] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -72,6 +75,20 @@ export function ContractDetail({
         setContract((prev) => ({ ...prev, status: "ACTIVE" }));
       } else {
         setError(result.message ?? "Falha ao ativar contrato.");
+      }
+    });
+  }
+
+  function handleDelete() {
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteContractAction(contract.id);
+      if (result.status === "success") {
+        router.push("/contratos");
+        router.refresh();
+      } else {
+        setIsDeleting(false);
+        setError(result.message ?? "Falha ao excluir contrato.");
       }
     });
   }
@@ -258,9 +275,14 @@ export function ContractDetail({
 
       <div className="mt-4 flex flex-wrap gap-2">
         {contract.status === "DRAFT" && (
-          <Button type="button" variant="secondary" onClick={handleActivate} disabled={isPending}>
-            Ativar contrato
-          </Button>
+          <>
+            <Button type="button" variant="secondary" onClick={handleActivate} disabled={isPending}>
+              Ativar contrato
+            </Button>
+            <Button type="button" variant="danger" onClick={() => setIsDeleting(true)} disabled={isPending}>
+              Excluir
+            </Button>
+          </>
         )}
         {contract.status === "ACTIVE" && (
           <>
@@ -371,6 +393,17 @@ export function ContractDetail({
           ))}
         </ul>
       </div>
+
+      <ConfirmDialog
+        open={isDeleting}
+        title="Excluir contrato"
+        description="Tem certeza que deseja excluir esta minuta de contrato? Esta ação não pode ser desfeita."
+        confirmLabel="Excluir"
+        pending={isPending}
+        error={error}
+        onConfirm={handleDelete}
+        onClose={() => setIsDeleting(false)}
+      />
     </div>
   );
 }

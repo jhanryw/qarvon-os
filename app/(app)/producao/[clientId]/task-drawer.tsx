@@ -4,11 +4,14 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   loadProductionTaskAction,
   addProductionTaskCommentAction,
   archiveProductionTaskAction,
   unarchiveProductionTaskAction,
+  deleteProductionTaskAction,
+  deleteProductionTaskCommentAction,
   type ProductionTaskFormActionState,
 } from "@/lib/production/actions";
 import { TaskEditForm } from "@/app/(app)/producao/[clientId]/task-edit-form";
@@ -40,6 +43,11 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isArchivePending, setIsArchivePending] = useState(false);
+  const [isDeletingTask, setIsDeletingTask] = useState(false);
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [isDeletingComment, setIsDeletingComment] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [, startLoadTransition] = useTransition();
 
   const boundCommentAction = addProductionTaskCommentAction.bind(null, taskId ?? "");
@@ -95,6 +103,34 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
     }
   }
 
+  async function handleDeleteTask() {
+    if (!task) return;
+    setIsDeletingTask(true);
+    setActionError(null);
+    const result = await deleteProductionTaskAction(task.id, task.client_id);
+    setIsDeletingTask(false);
+    setConfirmDeleteTask(false);
+    if (result.success) {
+      onArchiveChanged?.();
+      onClose();
+    } else {
+      setActionError(result.message ?? "Não foi possível excluir a tarefa.");
+    }
+  }
+
+  async function handleDeleteComment(commentId: string) {
+    setIsDeletingComment(true);
+    setActionError(null);
+    const result = await deleteProductionTaskCommentAction(commentId);
+    setIsDeletingComment(false);
+    setDeletingCommentId(null);
+    if (result.success) {
+      reload();
+    } else {
+      setActionError(result.message ?? "Não foi possível excluir o comentário.");
+    }
+  }
+
   useEffect(() => {
     if (commentState.status === "success" && taskId) {
       commentFormRef.current?.reset();
@@ -137,6 +173,12 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
             </p>
           )}
 
+          {actionError && (
+            <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger">
+              {actionError}
+            </p>
+          )}
+
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={() => setIsEditing(true)}>
               Editar
@@ -154,6 +196,9 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
                 : isArchivePending
                   ? "Arquivando..."
                   : "Arquivar"}
+            </Button>
+            <Button type="button" variant="danger" onClick={() => setConfirmDeleteTask(true)}>
+              Excluir
             </Button>
           </div>
 
@@ -198,7 +243,16 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
               <ul className="space-y-3">
                 {comments.map((comment) => (
                   <li key={comment.id} className="text-sm">
-                    <p className="text-foreground-secondary">{comment.body}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-foreground-secondary">{comment.body}</p>
+                      <button
+                        type="button"
+                        className="shrink-0 text-[11px] text-danger hover:underline"
+                        onClick={() => setDeletingCommentId(comment.id)}
+                      >
+                        Excluir
+                      </button>
+                    </div>
                     <p className="text-[11px] text-foreground-muted">
                       {comment.authorName ?? "—"} · {formatDateTime(comment.created_at)}
                     </p>
@@ -221,6 +275,26 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteTask}
+        title="Excluir tarefa"
+        description="Tem certeza que deseja excluir esta tarefa? Esta ação não pode ser desfeita."
+        confirmLabel="Excluir"
+        pending={isDeletingTask}
+        onConfirm={handleDeleteTask}
+        onClose={() => setConfirmDeleteTask(false)}
+      />
+
+      <ConfirmDialog
+        open={deletingCommentId !== null}
+        title="Excluir comentário"
+        description="Tem certeza que deseja excluir este comentário?"
+        confirmLabel="Excluir"
+        pending={isDeletingComment}
+        onConfirm={() => deletingCommentId && handleDeleteComment(deletingCommentId)}
+        onClose={() => setDeletingCommentId(null)}
+      />
     </Sheet>
   );
 }

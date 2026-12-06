@@ -9,6 +9,7 @@ import {
   terminateContract,
   recordContractSignature,
   renewContract,
+  deleteContract,
   createContractTemplate,
   updateContractTemplate,
   duplicateContractTemplate,
@@ -228,6 +229,21 @@ export async function terminateContractAction(input: unknown): Promise<MutateCon
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("terminateContractAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível encerrar o contrato." };
+  }
+}
+
+// Exclusão definitiva, só para contratos em DRAFT (policy
+// contracts_delete_draft_own_org, migration 20261209140000) — contrato
+// já formalizado/ativo/encerrado continua imutável; usar
+// terminateContractAction para encerrar/rescindir em vez de excluir.
+export async function deleteContractAction(contractId: string): Promise<ContractActionResult> {
+  try {
+    await deleteContract(contractId);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    console.error("deleteContractAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível excluir o contrato." };
   }
 }
 

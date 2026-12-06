@@ -4,8 +4,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { createPayableAction, registerPayablePaymentAction, cancelPayableAction } from "@/lib/finance/actions";
-import type { PayableWithPaidAmount, FinancialAccount, FinancialCategory, CostCenter } from "@/lib/finance/queries";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  createPayableAction,
+  registerPayablePaymentAction,
+  cancelPayableAction,
+  reversePayablePaymentAction,
+  listPayablePaymentsAction,
+} from "@/lib/finance/actions";
+import type { PayableWithPaidAmount, FinancialAccount, FinancialCategory, CostCenter, PaymentEntry } from "@/lib/finance/queries";
 import type { Client } from "@/lib/clients/queries";
 
 const STATUS_LABEL: Record<PayableWithPaidAmount["status"], string> = {
@@ -40,6 +47,10 @@ export function PayablesPanel({
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [paymentsByPayable, setPaymentsByPayable] = useState<Record<string, PaymentEntry[]>>({});
+  const [reversing, setReversing] = useState<{ payableId: string; paymentId: string } | null>(null);
+  const [isReversing, setIsReversing] = useState(false);
 
   const [supplierName, setSupplierName] = useState("");
   const [clientId, setClientId] = useState("");
@@ -104,6 +115,41 @@ export function PayablesPanel({
     }
   }
 
+  async function toggleExpanded(payableId: string) {
+    if (expandedId === payableId) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(payableId);
+    if (!paymentsByPayable[payableId]) {
+      const result = await listPayablePaymentsAction(payableId);
+      if (result.status === "success") {
+        setPaymentsByPayable((prev) => ({ ...prev, [payableId]: result.payments ?? [] }));
+      } else {
+        setError(result.message ?? "Falha ao carregar os pagamentos.");
+      }
+    }
+  }
+
+  async function handleReverse() {
+    if (!reversing) return;
+    const { payableId, paymentId } = reversing;
+    setError(null);
+    setIsReversing(true);
+    const result = await reversePayablePaymentAction({ paymentId });
+    setIsReversing(false);
+    setReversing(null);
+    if (result.status === "success" && result.payable) {
+      reload(result.payable as PayableWithPaidAmount);
+      const payments = await listPayablePaymentsAction(payableId);
+      if (payments.status === "success") {
+        setPaymentsByPayable((prev) => ({ ...prev, [payableId]: payments.payments ?? [] }));
+      }
+    } else {
+      setError(result.message ?? "Falha ao estornar o pagamento.");
+    }
+  }
+
   return (
     <div>
       {error && <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -161,13 +207,40 @@ export function PayablesPanel({
                 {isOverdue(p) ? "Vencida" : STATUS_LABEL[p.status]}
               </span>
             </div>
-            {p.status !== "PAID" && p.status !== "CANCELLED" && (
-              <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex gap-2">
+              {p.status !== "PAID" && p.status !== "CANCELLED" && (
                 <Button type="button" variant="secondary" onClick={() => setPayingId(p.id)}>Registrar pagamento</Button>
-                {Number(p.paidAmount) === 0 && (
-                  <Button type="button" variant="secondary" onClick={() => handleCancel(p.id)}>Cancelar</Button>
-                )}
-              </div>
+              )}
+              {p.status !== "CANCELLED" && Number(p.paidAmount) === 0 && (
+                <Button type="button" variant="secondary" onClick={() => handleCancel(p.id)}>Cancelar</Button>
+              )}
+              {Number(p.paidAmount) > 0 && (
+                <Button type="button" variant="ghost" onClick={() => toggleExpanded(p.id)}>
+                  {expandedId === p.id ? "Ocultar pagamentos" : "Ver pagamentos"}
+                </Button>
+              )}
+            </div>
+            {expandedId === p.id && (
+              <ul className="mt-2 space-y-1 border-t border-border-subtle pt-2">
+                {(paymentsByPayable[p.id] ?? []).map((payment) => (
+                  <li key={payment.id} className="flex items-center justify-between text-xs">
+                    <span className={payment.reversed_at ? "text-foreground-muted line-through" : "text-foreground"}>
+                      {formatMoney(payment.amount)} em {payment.paid_at}
+                      {payment.reversed_at && " (estornado)"}
+                    </span>
+                    {!payment.reversed_at && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-danger"
+                        onClick={() => setReversing({ payableId: p.id, paymentId: payment.id })}
+                      >
+                        Estornar
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
             {payingId === p.id && (
               <div className="mt-2 flex gap-2">
@@ -184,6 +257,16 @@ export function PayablesPanel({
           </li>
         ))}
       </ul>
+
+      <ConfirmDialog
+        open={reversing !== null}
+        title="Estornar pagamento"
+        description="Tem certeza que deseja estornar este pagamento? O status da conta será recalculado a partir dos demais pagamentos."
+        confirmLabel="Estornar"
+        pending={isReversing}
+        onConfirm={handleReverse}
+        onClose={() => setReversing(null)}
+      />
     </div>
   );
 }

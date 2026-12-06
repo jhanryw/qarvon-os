@@ -8,6 +8,7 @@ import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/prod
 import { listAdAccountsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
+import { DeleteClientButton } from "@/app/(app)/clientes/[id]/delete-client-button";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
 import { ClientRelationshipPanel } from "@/app/(app)/clientes/[id]/client-relationship-panel";
@@ -344,7 +345,10 @@ export default async function ClientPage({ params }: ClientPageProps) {
             {client.segment ? ` · ${client.segment}` : ""}
           </p>
         </div>
-        <EditClientButton client={client} />
+        <div className="flex gap-2">
+          <EditClientButton client={client} />
+          <DeleteClientButton client={client} />
+        </div>
       </div>
 
       <ClientHubTabs tabs={tabs} />
