@@ -20,3 +20,13 @@ export function dateInTimezone(timezone: string, instant: Date = new Date()): st
   const day = parts.find((part) => part.type === "day")!.value;
   return `${year}-${month}-${day}`;
 }
+
+// Soma/subtrai dias a uma data YYYY-MM-DD, sempre em UTC (evita o
+// problema de horário de verão de usar Date local) — compartilhada entre
+// o dashboard consolidado e o dashboard por cliente para não duplicar a
+// mesma janela padrão de período (CLAUDE.md §9).
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

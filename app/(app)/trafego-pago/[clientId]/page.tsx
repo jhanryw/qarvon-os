@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { getClientById, type Client } from "@/lib/clients/queries";
-import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { dateInTimezone, addDays } from "@/lib/meta-marketing/dates";
 import {
   getAggregatedMetricsForEntities,
   getAggregatedMetricsForEntity,
@@ -34,16 +34,6 @@ import { OperationalErrorCard } from "@/components/ui/operational-error-card";
 interface ClientTrafficDashboardPageProps {
   params: Promise<{ clientId: string }>;
   searchParams: Promise<{ accountId?: string; since?: string; until?: string }>;
-}
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return isoDate(d);
 }
 
 function daysBetween(sinceIso: string, untilIso: string): number {

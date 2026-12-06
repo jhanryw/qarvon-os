@@ -1,25 +1,59 @@
 import { Card } from "@/components/ui/card";
-import { listAdAccounts, listBudgetPeriods } from "@/lib/meta-marketing/queries";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { listClients } from "@/lib/clients/queries";
+import { dateInTimezone, addDays } from "@/lib/meta-marketing/dates";
+import { getAggregatedMetricsForEntities, listAdAccounts, listBudgetPeriods } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { TrafegoPagoDashboardView } from "@/app/(app)/trafego-pago/dashboard-view";
-import type { AdAccount, BudgetPeriod } from "@/lib/meta-marketing/types";
+import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-marketing/types";
 
-// Dashboard consolidado (docs/specs/03-meta-marketing.md §6) — fundação
-// só leitura: sem sincronização real nesta sessão, por isso tende a
-// aparecer vazio até existir uma conta Meta sincronizada. Investimento
-// realizado por período ainda não é exibido aqui: exigiria juntar
-// budget_period_accounts + ad_metrics_daily, o que não vale a pena
-// construir sem nenhum dado real para validar (CLAUDE.md §17) — a função
-// pura de cálculo (computeBudgetSummary, lib/meta-marketing/budget.ts) já
-// existe e está testada, pendência registrada em docs/PROGRESS.md.
+// Dashboard consolidado (docs/specs/03-meta-marketing.md §6, revisado na
+// auditoria de UX — docs/UX_AUDIT.md §2): antes, esta página era só uma
+// tabela técnica de contas sem indicadores nem link — exigia ir em
+// Clientes → abrir o cliente para só então ver qualquer resultado. Agora
+// mostra o investimento/resultados do período corrente por conta
+// diretamente aqui, e cada linha já é o link para o dashboard individual
+// (critério de aceitação: alcançar resultados de uma conta em até 2
+// cliques a partir da sidebar).
 export default async function TrafegoPagoPage() {
   let adAccounts: AdAccount[] | null = null;
   let budgetPeriods: BudgetPeriod[] | null = null;
+  let accountMetrics: Map<string, AggregatedMetrics> | null = null;
+  let clientNameByAccountId: Map<string, string> | null = null;
+
   try {
-    [adAccounts, budgetPeriods] = await Promise.all([
+    const { organization } = await getTenantContext();
+    const today = dateInTimezone(organization.timezone);
+    const since = addDays(today, -27);
+
+    const [accounts, periods, { clients }] = await Promise.all([
       listAdAccounts(),
       listBudgetPeriods({ status: "ACTIVE" }),
+      listClients({ pageSize: 100 }),
     ]);
+    adAccounts = accounts;
+    budgetPeriods = periods;
+
+    const clientNameById = new Map(clients.map((client) => [client.id, client.trade_name]));
+    // Contas ainda sem cliente vinculado (client_id nulo) não entram na
+    // tabela principal nem na consulta de métricas — exibidas à parte,
+    // de forma discreta (docs/UX_AUDIT.md / briefing §9.4), sem forçar
+    // navegação a Configurações para notar que existem.
+    const linkedAccounts = accounts.filter(
+      (account): account is AdAccount & { client_id: string } => account.client_id !== null,
+    );
+    clientNameByAccountId = new Map(
+      linkedAccounts.map((account) => [account.id, clientNameById.get(account.client_id) ?? "Cliente"]),
+    );
+
+    // Uma única chamada em lote (já protegida contra o truncamento do
+    // hotfix P0) em vez de N consultas — mesmo padrão do dashboard por
+    // cliente.
+    accountMetrics = await getAggregatedMetricsForEntities(
+      "AD_ACCOUNT",
+      linkedAccounts.map((account) => account.id),
+      { since, until: today },
+    );
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
   }
@@ -34,7 +68,7 @@ export default async function TrafegoPagoPage() {
         </p>
       </div>
 
-      {adAccounts === null || budgetPeriods === null ? (
+      {adAccounts === null || budgetPeriods === null || accountMetrics === null || clientNameByAccountId === null ? (
         <Card>
           <p className="text-sm text-danger">
             Não foi possível carregar os dados de tráfego pago agora. Tente
@@ -43,8 +77,11 @@ export default async function TrafegoPagoPage() {
         </Card>
       ) : (
         <TrafegoPagoDashboardView
-          adAccounts={adAccounts}
+          linkedAccounts={adAccounts.filter((account) => account.client_id !== null)}
+          unlinkedAccounts={adAccounts.filter((account) => account.client_id === null)}
           budgetPeriods={budgetPeriods}
+          accountMetrics={accountMetrics}
+          clientNameByAccountId={clientNameByAccountId}
         />
       )}
     </div>
