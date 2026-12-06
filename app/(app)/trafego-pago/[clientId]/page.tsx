@@ -341,15 +341,28 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
 
       {selectedAccount && (
         <Card>
-          <ReportsSection
-            clientName={client.trade_name}
-            currency={selectedAccount.currency}
-            current={currentMetrics}
-            currentDerived={currentDerived}
-            previous={previousMetrics}
-            previousDerived={previousDerived}
-            periodLabel={`${since} a ${until}`}
-          />
+          {metricsError ? (
+            // As métricas desta conta falharam ao carregar (metricsError
+            // acima) — nunca gerar relatório com currentMetrics/
+            // currentDerived vazios, que pareceriam "zero resultados" em
+            // vez de "falha de consulta". Geração fica desabilitada até a
+            // próxima carga da página ter sucesso.
+            <p className="text-sm text-foreground-secondary">
+              Geração de relatório indisponível: as métricas desta conta não
+              puderam ser carregadas agora. Tente novamente na seção acima
+              antes de gerar o relatório.
+            </p>
+          ) : (
+            <ReportsSection
+              clientName={client.trade_name}
+              currency={selectedAccount.currency}
+              current={currentMetrics}
+              currentDerived={currentDerived}
+              previous={previousMetrics}
+              previousDerived={previousDerived}
+              periodLabel={`${since} a ${until}`}
+            />
+          )}
         </Card>
       )}
 
