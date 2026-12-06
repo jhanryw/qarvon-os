@@ -2,14 +2,21 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Database } from "@/types/database";
+import { getServerSupabaseUrl } from "@/lib/supabase/internal-url";
+import { getAuthCookieName } from "@/lib/supabase/auth-cookie-name";
 
 export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    getServerSupabaseUrl(),
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      // Nome do cookie fixado a partir da URL pública (ver
+      // lib/supabase/auth-cookie-name.ts) — getServerSupabaseUrl() pode
+      // devolver SUPABASE_INTERNAL_URL, que teria um hostname diferente
+      // e geraria um nome de cookie diferente do que o navegador usa.
+      cookieOptions: { name: getAuthCookieName() },
       cookies: {
         getAll() {
           return cookieStore.getAll();
