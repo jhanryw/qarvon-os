@@ -1645,6 +1645,26 @@ export type Database = {
     }
     Functions: {
       current_profile_organization_id: { Args: never; Returns: string }
+      get_aggregated_metrics_for_entities: {
+        Args: {
+          p_organization_id: string
+          p_entity_type: string
+          p_entity_ids: string[]
+          p_since: string
+          p_until: string
+        }
+        Returns: {
+          entity_id: string
+          spend: number
+          impressions: number | null
+          clicks: number | null
+          leads: number | null
+          conversations_started: number | null
+          purchases: number | null
+          conversion_value: number | null
+          add_to_cart: number | null
+        }[]
+      }
       move_lead_to_stage: {
         Args: { p_lead_id: string; p_target_stage_id: string }
         Returns: Database["public"]["Tables"]["leads"]["Row"]

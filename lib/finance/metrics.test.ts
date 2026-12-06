@@ -7,8 +7,14 @@ vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 
-const { getContractedFutureRevenue, getDre, getClientProfitability, getCompetenceRevenue, getCompetenceExpenses } =
-  await import("@/lib/finance/metrics");
+const {
+  getContractedFutureRevenue,
+  getDre,
+  getClientProfitability,
+  getCompetenceRevenue,
+  getCompetenceExpenses,
+  getReceivedRevenue,
+} = await import("@/lib/finance/metrics");
 
 function fakeContractsClient(rows: unknown[]) {
   const chain = {
@@ -224,5 +230,41 @@ describe("getPeriodFinancialRows (consulta compartilhada)", () => {
     ]);
     expect(client.callsByTable.get("receivables")).toBe(1);
     expect(client.callsByTable.get("payables")).toBe(1);
+  });
+});
+
+// Auditoria de performance (fase 4, frente A): indicadores financeiros
+// não podem aceitar silenciosamente um resultado truncado pelo PostgREST
+// (db-max-rows) — mesma classe de risco comprovada empiricamente na fase
+// 3 para o tráfego pago, agora coberta por assertRowsNotTruncated em toda
+// consulta de indicador sem paginação deste módulo.
+describe("truncamento do PostgREST em indicadores financeiros", () => {
+  it("getReceivedRevenue falha alto quando count exato é maior que as linhas recebidas", async () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      gte: () => chain,
+      lte: () => chain,
+      then: (resolve: (value: unknown) => void) =>
+        resolve({ data: [{ amount: "10.00" }], error: null, count: 1500 }),
+    };
+    createClient.mockResolvedValue({ from: () => chain });
+
+    await expect(getReceivedRevenue({ from: "2026-01-01", to: "2026-12-31" })).rejects.toThrow(/truncad/i);
+  });
+
+  it("getReceivedRevenue calcula normalmente quando count exato bate com as linhas recebidas", async () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      gte: () => chain,
+      lte: () => chain,
+      then: (resolve: (value: unknown) => void) =>
+        resolve({ data: [{ amount: "10.00" }, { amount: "5.00" }], error: null, count: 2 }),
+    };
+    createClient.mockResolvedValue({ from: () => chain });
+
+    const total = await getReceivedRevenue({ from: "2026-01-01", to: "2026-12-31" });
+    expect(total).toBe(15);
   });
 });

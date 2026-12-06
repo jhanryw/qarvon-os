@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
+import { assertRowsNotTruncated } from "@/lib/supabase/row-integrity";
 import type { FinancialCategoryDreGroup } from "@/lib/finance/queries";
 
 // docs/METRICS.md §24-36 ("FINANCEIRO") — cada métrica aqui corresponde
@@ -14,14 +15,16 @@ import type { FinancialCategoryDreGroup } from "@/lib/finance/queries";
 // (CLAUDE.md §7 — não aproximar).
 
 interface MetricsQueryBuilder
-  extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
+  extends PromiseLike<{ data: unknown[] | null; error: { message: string } | null; count: number | null }> {
   eq(column: string, value: unknown): MetricsQueryBuilder;
   gte(column: string, value: unknown): MetricsQueryBuilder;
   lte(column: string, value: unknown): MetricsQueryBuilder;
   in(column: string, values: unknown[]): MetricsQueryBuilder;
 }
 interface MetricsClient {
-  from(table: string): { select(columns: string): MetricsQueryBuilder };
+  from(table: string): {
+    select(columns: string, options?: { count: "exact" }): MetricsQueryBuilder;
+  };
 }
 
 async function metricsClient(): Promise<MetricsClient> {
@@ -38,13 +41,14 @@ export interface PeriodRange {
 export async function getReceivedRevenue(period: PeriodRange): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("receivable_payments")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .gte("paid_at", period.from)
     .lte("paid_at", period.to);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular receita recebida.", error);
+  assertRowsNotTruncated(data ?? [], count, "Cálculo de receita recebida");
   return sumAmount(data);
 }
 
@@ -52,13 +56,14 @@ export async function getReceivedRevenue(period: PeriodRange): Promise<number> {
 export async function getPaidExpenses(period: PeriodRange): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("payable_payments")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .gte("paid_at", period.from)
     .lte("paid_at", period.to);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular despesa paga.", error);
+  assertRowsNotTruncated(data ?? [], count, "Cálculo de despesa paga");
   return sumAmount(data);
 }
 
@@ -94,14 +99,14 @@ const getPeriodFinancialRows = cache(async function getPeriodFinancialRows(
   const [receivablesResult, payablesResult] = await Promise.all([
     supabase
       .from("receivables")
-      .select("id, amount, category_id, contract_id, client_id")
+      .select("id, amount, category_id, contract_id, client_id", { count: "exact" })
       .eq("organization_id", organizationId)
       .gte("competence_date", period.from)
       .lte("competence_date", period.to)
       .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]),
     supabase
       .from("payables")
-      .select("amount, category_id, client_id")
+      .select("amount, category_id, client_id", { count: "exact" })
       .eq("organization_id", organizationId)
       .gte("competence_date", period.from)
       .lte("competence_date", period.to)
@@ -113,6 +118,8 @@ const getPeriodFinancialRows = cache(async function getPeriodFinancialRows(
   if (payablesResult.error) {
     throw new AppError("DATABASE_ERROR", "Falha ao calcular despesa por competência.", payablesResult.error);
   }
+  assertRowsNotTruncated(receivablesResult.data ?? [], receivablesResult.count, "Receitas por competência");
+  assertRowsNotTruncated(payablesResult.data ?? [], payablesResult.count, "Despesas por competência");
   return {
     receivables: (receivablesResult.data ?? []) as unknown as PeriodReceivableRow[],
     payables: (payablesResult.data ?? []) as unknown as PeriodPayableRow[],
@@ -138,14 +145,15 @@ export async function getCompetenceExpenses(period: PeriodRange): Promise<number
 export async function getProjectedReceivables(period: PeriodRange): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("receivables")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .gte("due_date", period.from)
     .lte("due_date", period.to)
     .in("status", ["PENDING", "PARTIALLY_PAID"]);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular receita prevista.", error);
+  assertRowsNotTruncated(data ?? [], count, "Receita prevista");
   return sumAmount(data);
 }
 
@@ -189,12 +197,13 @@ interface ContractedFutureRevenueRow {
 export async function getContractedFutureRevenue(period: PeriodRange): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("contracts")
-    .select("billing_type, monthly_value, total_value, starts_at, ends_at")
+    .select("billing_type, monthly_value, total_value, starts_at, ends_at", { count: "exact" })
     .eq("organization_id", organizationId)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular receita contratada futura.", error);
+  assertRowsNotTruncated(data ?? [], count, "Contratos ativos (receita contratada futura)");
 
   let total = 0;
   for (const contract of (data ?? []) as unknown as ContractedFutureRevenueRow[]) {
@@ -226,13 +235,14 @@ export async function getContractedFutureRevenue(period: PeriodRange): Promise<n
 export async function getOverdueReceivables(asOf: string): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("receivables")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .lte("due_date", asOf)
     .in("status", ["PENDING", "PARTIALLY_PAID"]);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular contas a receber vencidas.", error);
+  assertRowsNotTruncated(data ?? [], count, "Contas a receber vencidas");
   return sumAmount(data);
 }
 
@@ -240,13 +250,14 @@ export async function getOverdueReceivables(asOf: string): Promise<number> {
 export async function getOverduePayables(asOf: string): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("payables")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .lte("due_date", asOf)
     .in("status", ["PENDING", "PARTIALLY_PAID"]);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular contas a pagar vencidas.", error);
+  assertRowsNotTruncated(data ?? [], count, "Contas a pagar vencidas");
   return sumAmount(data);
 }
 
@@ -256,26 +267,31 @@ export async function getCashBalance(asOf: string): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
 
-  const { data: accounts, error: accountsError } = await supabase
+  const { data: accounts, error: accountsError, count: accountsCount } = await supabase
     .from("financial_accounts")
-    .select("initial_balance")
+    .select("initial_balance", { count: "exact" })
     .eq("organization_id", organizationId)
     .eq("active", true);
   if (accountsError) throw new AppError("DATABASE_ERROR", "Falha ao calcular saldo de caixa.", accountsError);
+  assertRowsNotTruncated(accounts ?? [], accountsCount, "Contas financeiras ativas (saldo de caixa)");
 
-  const { data: receipts, error: receiptsError } = await supabase
+  // Sem limite inferior de data (soma desde o início da organização) —
+  // a consulta mais vulnerável a crescer indefinidamente deste módulo.
+  const { data: receipts, error: receiptsError, count: receiptsCount } = await supabase
     .from("receivable_payments")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .lte("paid_at", asOf);
   if (receiptsError) throw new AppError("DATABASE_ERROR", "Falha ao calcular saldo de caixa.", receiptsError);
+  assertRowsNotTruncated(receipts ?? [], receiptsCount, "Recebimentos acumulados (saldo de caixa)");
 
-  const { data: payments, error: paymentsError } = await supabase
+  const { data: payments, error: paymentsError, count: paymentsCount } = await supabase
     .from("payable_payments")
-    .select("amount")
+    .select("amount", { count: "exact" })
     .eq("organization_id", organizationId)
     .lte("paid_at", asOf);
   if (paymentsError) throw new AppError("DATABASE_ERROR", "Falha ao calcular saldo de caixa.", paymentsError);
+  assertRowsNotTruncated(payments ?? [], paymentsCount, "Pagamentos acumulados (saldo de caixa)");
 
   return sumAmount(accounts, "initial_balance") + sumAmount(receipts) - sumAmount(payments);
 }
@@ -338,14 +354,15 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
   // da geração — docs/DECISIONS.md #43), não em receivables.category_id.
   let splitsByReceivableId = new Map<string, Array<{ category_id: string | null; amount: string }>>();
   if (contractReceivableIds.length > 0) {
-    const { data: splits, error: splitsError } = await supabase
+    const { data: splits, error: splitsError, count: splitsCount } = await supabase
       .from("receivable_category_splits")
-      .select("receivable_id, category_id, amount")
+      .select("receivable_id, category_id, amount", { count: "exact" })
       .eq("organization_id", organizationId)
       .in("receivable_id", contractReceivableIds);
     if (splitsError) {
       throw new AppError("DATABASE_ERROR", "Falha ao consultar rateio de receitas para a DRE.", splitsError);
     }
+    assertRowsNotTruncated(splits ?? [], splitsCount, "Rateio de receitas para a DRE");
     splitsByReceivableId = new Map();
     for (const row of (splits ?? []) as unknown as Array<{
       receivable_id: string;
@@ -446,13 +463,14 @@ export function summarizeRevenueByCategory(dre: DreResult): RevenueByCategory[] 
 export async function getMrr(): Promise<number> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("contracts")
-    .select("monthly_value")
+    .select("monthly_value", { count: "exact" })
     .eq("organization_id", organizationId)
     .eq("status", "ACTIVE")
     .eq("billing_type", "RECURRING");
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular MRR.", error);
+  assertRowsNotTruncated(data ?? [], count, "Contratos recorrentes ativos (MRR)");
   return sumAmount(data, "monthly_value");
 }
 

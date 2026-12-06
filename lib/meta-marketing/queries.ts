@@ -194,6 +194,19 @@ export async function listMetricsForEntity(
 // e uma vez por anúncio — N consultas a ad_metrics_daily (uma por
 // entidade), em paralelo mas ainda N round-trips. Retorna um Map por
 // entityId para quem precisa do indicador agregado de cada uma.
+// Auditoria de performance (fase 4, frente A): a versão anterior desta
+// função (fase 2) buscava TODAS as linhas diárias cruas e somava em
+// TypeScript — até entityIds.length × dias do período linhas (9.180 no
+// cenário de referência), o que a fase 3 comprovou ser vulnerável a
+// truncamento silencioso do PostgREST (db-max-rows). A correção da fase 3
+// (count: "exact" + falha explícita) apenas detectava o problema e deixava
+// o dashboard indisponível quando ocorria. Esta versão agrega direto no
+// Postgres via RPC (get_aggregated_metrics_for_entities,
+// supabase/migrations/20261211090000_...): o resultado tem no máximo 1
+// linha por entityId pedido, eliminando o risco de truncamento na origem
+// em vez de apenas detectá-lo, e reduzindo o volume de dados transferido.
+// A RPC é SECURITY INVOKER — RLS de ad_metrics_daily continua se aplicando
+// normalmente, como se a consulta fosse feita diretamente.
 export async function getAggregatedMetricsForEntities(
   entityType: MetricEntityType,
   entityIds: string[],
@@ -204,60 +217,44 @@ export async function getAggregatedMetricsForEntities(
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
-  // count: "exact" (auditoria de performance fase 3): esta consulta em
-  // lote pode retornar muito mais linhas do que a antiga (1 por entidade,
-  // sempre ≤ dias do período) — entityIds.length × dias do período.
-  // Verificado empiricamente contra PostgREST real: se db-max-rows
-  // estiver configurado no EasyPanel (fora do que esta sessão pode
-  // inspecionar, CLAUDE.md §0), o PostgREST retorna HTTP 200 com as
-  // linhas TRUNCADAS silenciosamente, sem erro — o `count` exato (vindo
-  // de Content-Range, não afetado pelo limite) permite detectar isso e
-  // falhar alto em vez de somar métricas incompletas sem avisar
-  // (CLAUDE.md §7).
-  const { data, error, count } = await supabase
-    .from("ad_metrics_daily")
-    .select("*", { count: "exact" })
-    .eq("organization_id", organizationId)
-    .eq("entity_type", entityType)
-    .in("entity_id", entityIds)
-    .gte("date", options.since)
-    .lte("date", options.until);
+  const { data, error } = await supabase.rpc("get_aggregated_metrics_for_entities", {
+    p_organization_id: organizationId,
+    p_entity_type: entityType,
+    p_entity_ids: entityIds,
+    p_since: options.since,
+    p_until: options.until,
+  });
 
   if (error) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);
   }
-  if (count !== null && data.length < count) {
+
+  // A RPC retorna no máximo 1 linha por entityId (LEFT JOIN a partir de
+  // unnest), nunca mais linhas do que entityIds pedidos — mas, por
+  // segurança, nunca confiar silenciosamente em menos linhas do que o
+  // esperado: cada entityId ausente do retorno teria sido omitido pelo
+  // PostgREST, o que esta RPC não deveria permitir (CLAUDE.md §7).
+  const rowByEntityId = new Map(data.map((row) => [row.entity_id, row]));
+  if (rowByEntityId.size < entityIds.length) {
     throw new AppError(
       "DATABASE_ERROR",
-      `Métricas de tráfego truncadas pelo PostgREST (${data.length} de ${count} linhas) — verifique db-max-rows na configuração do EasyPanel.`,
+      `Resposta incompleta da agregação de métricas (${rowByEntityId.size} de ${entityIds.length} entidades) — verifique db-max-rows na configuração do EasyPanel.`,
     );
-  }
-
-  const rowsByEntityId = new Map<string, typeof data>();
-  for (const row of data) {
-    const list = rowsByEntityId.get(row.entity_id) ?? [];
-    list.push(row);
-    rowsByEntityId.set(row.entity_id, list);
   }
 
   const result = new Map<string, AggregatedMetrics>();
   for (const entityId of entityIds) {
-    const rows = rowsByEntityId.get(entityId) ?? [];
-    result.set(
-      entityId,
-      sumAggregatedMetrics(
-        rows.map((row) => ({
-          spend: row.spend,
-          impressions: row.impressions,
-          clicks: row.clicks,
-          leads: row.leads,
-          conversationsStarted: row.conversations_started,
-          purchases: row.purchases,
-          conversionValue: row.conversion_value,
-          addToCart: row.add_to_cart,
-        })),
-      ),
-    );
+    const row = rowByEntityId.get(entityId);
+    result.set(entityId, {
+      spend: row?.spend ?? 0,
+      impressions: row?.impressions ?? null,
+      clicks: row?.clicks ?? null,
+      leads: row?.leads ?? null,
+      conversationsStarted: row?.conversations_started ?? null,
+      purchases: row?.purchases ?? null,
+      conversionValue: row?.conversion_value ?? null,
+      addToCart: row?.add_to_cart ?? null,
+    });
   }
   return result;
 }
