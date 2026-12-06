@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
@@ -14,7 +15,16 @@ export type CurrentUser =
 // Único ponto que resolve "quem é o usuário e a qual organização pertence".
 // Uma conta criada no Auth sem profile vinculado explicitamente não tem acesso:
 // o vínculo é um passo administrativo separado (ver supabase/BOOTSTRAP.md).
-export async function getCurrentUser(): Promise<CurrentUser> {
+//
+// Envolvido em React cache(): dezenas de call sites (layout + cada módulo de
+// queries via getTenantContext) chamam esta função dentro da mesma requisição.
+// Sem memoização, cada chamada repetia auth.getUser() + SELECT profiles +
+// SELECT organizations — ex.: o dashboard gerencial sozinho disparava essa
+// sequência mais de 10x por carregamento. cache() do React deduplica por
+// requisição (mesmo padrão recomendado pelo Next.js para Supabase SSR); não
+// sobrevive entre requisições, então nunca mistura dados de usuários/sessões
+// diferentes.
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<CurrentUser> {
   const supabase = await createClient();
 
   const {
@@ -59,4 +69,4 @@ export async function getCurrentUser(): Promise<CurrentUser> {
   }
 
   return { status: "authorized", profile, organization };
-}
+});

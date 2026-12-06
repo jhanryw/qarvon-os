@@ -2580,3 +2580,80 @@ agora disponíveis.
   implementada integralmente — só os cenários diretamente ligados aos
   bugs corrigidos nesta etapa têm teste novo.
 - Modelos de contrato sem desativar/excluir (ver "não auditado" acima).
+
+## Auditoria de performance (Etapa — foco em correção comprovada, sem feature nova)
+
+### Diagnóstico
+
+Pedido do proprietário: lentidão relatada em produção. Esta etapa fez
+auditoria de arquitetura, módulos, banco e frontend dentro das
+restrições do pedido (sem VPS, sem produção, sem credenciais reais, sem
+Postgres descartável disponível nesta sessão).
+
+**Achado principal, com evidência no código:** `getCurrentUser()`
+(`lib/auth/get-current-profile.ts`) — `auth.getUser()` + `SELECT
+profiles` + `SELECT organizations` — não tinha memoização por
+requisição. Ela é a base de `getTenantContext()` (`lib/auth/
+tenant-context.ts`), chamado em praticamente todo módulo de queries
+(financeiro, CRM, produção, agenda, contratos, clientes,
+tráfego pago). O layout (`app/(app)/layout.tsx`) já chama
+`getCurrentUser()` uma vez; cada módulo de dados chama de novo,
+independentemente. No dashboard gerencial (`lib/dashboard-gerencial/
+queries.ts`), que agrega ~9 funções de módulos diferentes em paralelo
+(`Promise.all`, já correto quanto a paralelismo), isso significava mais
+de 10 repetições da mesma sequência de 3 consultas de identidade em uma
+única requisição — antes de qualquer consulta de negócio real.
+
+Verificado por leitura de código e contagem de call sites
+(`getTenantContext`/`getCurrentUser`: 50+ arquivos), não por
+`EXPLAIN ANALYZE` (sem Postgres descartável nesta sessão) nem por
+medição em produção (fora do escopo autorizado).
+
+### Implementado
+
+- `lib/auth/get-current-profile.ts`: `getCurrentUser` envolvido em
+  `cache()` do React — deduplica automaticamente dentro da mesma
+  requisição (mesmo padrão recomendado pelo Next.js para Supabase SSR).
+  Não altera comportamento: mesmo usuário, mesmos dados, dentro da
+  mesma requisição; nunca persiste entre requisições/usuários
+  diferentes. Elimina as consultas de identidade repetidas em toda
+  página que usa `getTenantContext` em mais de um lugar, com destaque
+  para o dashboard gerencial.
+
+### Não implementado nesta etapa (fora do que a evidência disponível sustenta)
+
+- Índices novos: `organization_id` já tem 35 índices (simples e
+  compostos) nas migrations existentes; sem `EXPLAIN ANALYZE` real não
+  há evidência de índice faltante específico — adicionar às cegas
+  violaria CLAUDE.md §4/§17 ("não otimizar sem medir").
+- Comunicação Qarvon OS ↔ Supabase pela rede interna Docker (item 4 do
+  pedido): não alterado — depende de decisão do proprietário sobre
+  variáveis de ambiente/EasyPanel, que esta sessão não pode mudar
+  (CLAUDE.md §0).
+- `select("*")` (106 ocorrências em `lib/**`, a maioria em
+  mutations/CRUD unitário): não trocado por listas de colunas — sem
+  medição de payload real, seria otimização prematura (CLAUDE.md §14).
+- Instrumentação de tempo por rota/consulta e benchmarks com dados
+  fictícios (itens 7/8 do pedido): não implementados nesta etapa —
+  ficaram de fora para manter esta entrega focada na correção já
+  comprovada por evidência de código, em vez de abrir muitas frentes
+  ao mesmo tempo (CLAUDE.md §3, "uma feature por vez").
+- Auditoria por módulo (item 2), Meta Marketing/Google Calendar (item
+  5) e frontend (item 6) do pedido completo: não cobertos em
+  profundidade nesta etapa.
+
+### Validação
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (568 testes,
+0 novos — a mudança é transparente ao comportamento, não precisa de
+teste de regra de negócio nova), `npm run build` ✅. Nenhum acesso à
+VPS, produção ou credenciais reais nesta sessão.
+
+### Pendências reais
+
+- Medir o efeito real da mudança depende do proprietário testando na
+  aplicação hospedada (CLAUDE.md §0) — esta sessão não tem como medir
+  latência de produção.
+- O pedido original (auditoria completa de 10 itens) é maior do que o
+  que esta etapa cobriu; os itens não cobertos estão listados acima
+  como pendência explícita, não como "concluído por aproximação".
