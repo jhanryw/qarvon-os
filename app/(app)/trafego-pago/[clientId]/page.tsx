@@ -12,9 +12,11 @@ import {
   listAdsForAdSet,
   listBudgetPeriods,
   listCampaignsForAccount,
+  listMetricsForEntity,
   listOptimizationLogsForClient,
   listSyncLogForAccount,
 } from "@/lib/meta-marketing/queries";
+import { EvolutionChart } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
 import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
 import { recordMetaMarketingAlerts } from "@/lib/meta-marketing/mutations";
@@ -91,6 +93,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   let campaignRows: CampaignRow[] = [];
   let adSetRows: AdSetRow[] = [];
   let adRows: AdRow[] = [];
+  let dailyRows: Awaited<ReturnType<typeof listMetricsForEntity>> = [];
   const syncAlerts: Alert[] = [];
   // Hotfix P0 (digest "3164626847"): uma falha ao carregar métricas (ex.:
   // db-max-rows mal configurado no EasyPanel) não pode mais derrubar a
@@ -102,9 +105,14 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
 
   if (selectedAccount) {
     try {
-    [currentMetrics, previousMetrics] = await Promise.all([
+    [currentMetrics, previousMetrics, dailyRows] = await Promise.all([
       getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since, until }),
       getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: previousSince, until: previousUntil }),
+      // Uma única entidade (a conta), ≤365 linhas diárias no período —
+      // nunca o risco de truncamento do hotfix P0, que é sobre muitas
+      // ENTIDADES, não muitos dias (CLAUDE.md §7: nunca aproximar, mas
+      // aqui o limite natural do período já garante a correção).
+      listMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since, until }),
     ]);
 
     // Antes (auditoria de performance fase 2): uma consulta a
@@ -174,6 +182,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       campaignRows = [];
       adSetRows = [];
       adRows = [];
+      dailyRows = [];
     }
   }
 
@@ -297,6 +306,9 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
                     previousDerived={previousDerived}
                     lastSyncedAt={selectedAccount.last_synced_at}
                   />
+                  <Card>
+                    <EvolutionChart currency={selectedAccount.currency} dailyRows={dailyRows} />
+                  </Card>
                   <Card>
                     <EntityTables
                       currency={selectedAccount.currency}
