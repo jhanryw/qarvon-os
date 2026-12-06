@@ -17,12 +17,16 @@
 -- Calendar (fora do Qarvon OS) e não deve ser tocado por este
 -- procedimento.
 --
--- Uso:
---   psql "$SUPABASE_DB_URL" -v org_id="'<uuid-da-organizacao-de-teste>'" \
---     -f supabase/maintenance/00_eventos_google_calendar_para_conferencia.sql
-
-\set org_id :org_id
-
+-- USO: cole este script inteiro no SQL Editor do Supabase Studio e
+-- clique em "Run". SQL puro, sem metacomandos de psql (\set, \echo,
+-- \if) — compatível com o SQL Editor.
+--
+-- Organização alvo definida abaixo, em um único lugar fácil de
+-- conferir antes de rodar. Troque o UUID aqui se for usar este script
+-- para outra organização.
+with org as (
+  select '630ed71e-c5b2-4a92-9c78-470e97d2e34e'::uuid as id
+)
 select
   a.id as appointment_id,
   a.title,
@@ -36,17 +40,20 @@ select
   a.client_id,
   a.lead_id
 from public.appointments a
+join org on a.organization_id = org.id
 left join public.google_calendar_connections gcc on gcc.profile_id = a.owner_profile_id
-where a.organization_id = :org_id::uuid
-  and a.google_event_id is not null
+where a.google_event_id is not null
 order by a.starts_at;
 
 -- Contagem resumida, para conferência rápida antes de abrir o Google
 -- Calendar.
+with org as (
+  select '630ed71e-c5b2-4a92-9c78-470e97d2e34e'::uuid as id
+)
 select
   count(*) as total_eventos_sincronizados_com_google,
   count(*) filter (where status = 'CANCELLED') as ja_cancelados_no_qarvon,
   count(*) filter (where status <> 'CANCELLED') as precisam_cancelamento_manual_no_google
-from public.appointments
-where organization_id = :org_id::uuid
-  and google_event_id is not null;
+from public.appointments a
+join org on a.organization_id = org.id
+where a.google_event_id is not null;

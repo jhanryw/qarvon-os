@@ -24,19 +24,45 @@ dentro do Qarvon OS — isto é deliberado (`docs/DECISIONS.md` #70).
    registro órfão, e que organizações/usuários/integrações/configurações
    não foram tocados.
 
-## Como usar
+## Como usar — SQL Editor do Supabase Studio
 
-Em todos os três scripts, substitua o placeholder `:org_id` pelo UUID
-real da organização de teste (nunca a organização real) antes de
-executar — ou passe via `psql -v org_id="'<uuid>'"` (a variável psql
-`:org_id` já está preparada para isso nos três arquivos).
+Os quatro scripts (incluindo `00_eventos_google_calendar_para_conferencia.sql`)
+são SQL puro — **sem nenhum metacomando de `psql`** (`\set`, `\echo`, `\if`
+etc.) — feitos para colar direto no **SQL Editor do Supabase Studio** e
+clicar em "Run". O `psql` da linha de comando não é necessário.
 
-```bash
-psql "$SUPABASE_DB_URL" -v org_id="'11111111-1111-1111-1111-111111111111'" -f supabase/maintenance/01_diagnostico.sql
-# confira os números, só depois:
-psql "$SUPABASE_DB_URL" -v org_id="'11111111-1111-1111-1111-111111111111'" -f supabase/maintenance/02_limpeza.sql
-psql "$SUPABASE_DB_URL" -v org_id="'11111111-1111-1111-1111-111111111111'" -f supabase/maintenance/03_validacao.sql
+O UUID da organização alvo já vem **escrito no início de cada script**,
+num bloco fácil de localizar:
+
+```sql
+with org as (
+  select '630ed71e-c5b2-4a92-9c78-470e97d2e34e'::uuid as id
+)
 ```
+
+(em `02_limpeza.sql`, o mesmo UUID aparece em
+`select set_config('qarvon.limpeza_org_id', '...', false);`, logo após o
+`begin;`). **Confira esse UUID antes de rodar** — ele já está preenchido
+com o `organization_id` da Qarvon Media; só troque se for usar os
+scripts para outra organização.
+
+Ordem de execução:
+
+1. `00_eventos_google_calendar_para_conferencia.sql` — confira
+   manualmente no Google Calendar os eventos listados (cada um tem
+   `google_event_id` preenchido) e cancele os que forem de teste.
+2. `01_diagnostico.sql` — confira os números antes de prosseguir.
+3. `02_limpeza.sql` — só depois de confirmar o diagnóstico e o backup.
+4. `03_validacao.sql` — confirma que a limpeza funcionou.
+
+Os scripts 00/01/03 (só leitura) são divididos em BLOCOS (comentários
+`==== BLOCO N/M ====`), cada um terminando em `;`. Dependendo da versão
+do SQL Editor, rodar o arquivo inteiro de uma vez pode mostrar só o
+resultado do último `SELECT` — se isso acontecer, selecione o texto de
+um bloco por vez (do `with org as (` até o `;` dele) e rode só a
+seleção ("Run selected query" / Cmd/Ctrl+Enter) para ver o resultado de
+cada bloco. `02_limpeza.sql` é um único `BEGIN...COMMIT` — rode-o
+inteiro de uma vez (não há múltiplos resultados a conferir nele).
 
 ## Suspender os jobs periódicos antes da limpeza
 
