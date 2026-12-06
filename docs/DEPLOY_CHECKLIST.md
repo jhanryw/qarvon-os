@@ -5,6 +5,9 @@ Checklist operacional para a publicação da **V1** do Qarvon OS em produção n
 > [!CAUTION]
 > **Não execute deploy automático sem validação prévia.** Todo item abaixo deve ser conferido manualmente pelo responsável técnico / proprietário antes de liberar operação real.
 
+> [!IMPORTANT]
+> **Correção crítica de segurança/disponibilidade (Etapa 5, `docs/DECISIONS.md` #67):** até esta versão, `proxy.ts` redirecionava para `/login` qualquer visitante sem sessão em `/agendar/*` (link público de agendamento comercial) e em `/api/jobs/*` (os três jobs periódicos abaixo), pois o matcher só excluía `api/health`/`api/integrations` e `isPublicPath` só conhece `/login`. Na prática isso bloqueava totalmente o agendamento público de reuniões e os três cron jobs (toda chamada `POST` virava `405` depois do redirect). Corrigido adicionando `agendar` e `api/jobs` à exclusão do matcher. **Validar explicitamente após o deploy** (seção 9, itens 1 e 6) que `/agendar/[token]` e os três `POST /api/jobs/*` respondem sem redirecionar para `/login`.
+
 ---
 
 ## 1. Backup prévio (obrigatório antes de mexer no banco ou container)
@@ -24,16 +27,22 @@ Checklist operacional para a publicação da **V1** do Qarvon OS em produção n
 
 ## 2. Conferência e aplicação de migrations
 
-O repositório possui **100 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261207130000_client_alignment_meetings.sql`.
+O repositório possui **105 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261209110000_atomic_payment_registration_rpcs.sql`.
 
 1. Conferir quais migrations já foram aplicadas no banco self-hosted antes de rodar novas:
-   - Especialmente atenção às migrations mais recentes (pós-Fase 5/6/7/8) que podem estar pendentes conforme ambiente:
+   - Especialmente atenção às migrations mais recentes (finalização da V1, ainda não aplicadas em nenhum ambiente conforme este documento é escrito):
      - `20261206130000_create_public_booking_link_system_function.sql`
      - `20261206130100_allow_proposal_items_delete_when_draft.sql`
      - `20261207110000_fix_contract_signed_at_date_type.sql`
      - `20261207110100_fix_contract_payable_idempotency_indexes.sql`
      - `20261207120000_financial_category_classification.sql`
      - `20261207130000_client_alignment_meetings.sql`
+     - `20261209100000_production_task_recurrence_generation.sql` (coluna
+       gerada `recurrence_anchor_date` + índice único — geração automática
+       de tarefas recorrentes de produção)
+     - `20261209110000_atomic_payment_registration_rpcs.sql` (RPCs
+       `register_receivable_payment`/`register_payable_payment` — corrige
+       atomicidade de pagamentos parciais concorrentes)
 2. Aplicar **em ordem estrita de nome (`YYYYMMDDHHMMSS`)**, usando `supabase_admin` (ou usuário superuser/dono das tabelas do Supabase — ver `supabase/README.md`):
    ```bash
    # Opção 1: psql direto (parando no primeiro erro)
@@ -206,8 +215,17 @@ Executar na ordem abaixo após o container subir:
 3. Abrir `/dashboard` → indicadores gerenciais carregam sem erro 500.
 4. Abrir `/clientes`, `/producao`, `/crm/pipeline`, `/contratos`, `/financeiro`, `/agenda` → todas carregam sem erro 500.
 5. Testar `/contratos/[id]` → abrir PDF de uma minuta (`/api/contratos/[id]/pdf`) para validar `@react-pdf/renderer` em produção Linux.
-6. Testar 1 registro reversível (ex.: criar tarefa de teste em `/producao` e arquivar; gerar contas do mês em `/financeiro` se houver contrato ativo de teste ou conferir estado vazio; testar `/agendar/[token]` após corrigir `SUPABASE_SERVICE_ROLE_KEY`).
-7. Remover/arquivar qualquer dado de teste antes de iniciar o onboarding dos clientes reais.
+6. **Em uma janela anônima (sem cookie de sessão)**, abrir `/agendar/[token]`
+   com um token real gerado em `/crm` ou `/clientes/[id]` → deve renderizar
+   a página de agendamento (nunca redirecionar para `/login`); confirmar
+   após corrigir `SUPABASE_SERVICE_ROLE_KEY` (ver seção 3). Testar também
+   `/agendar/cancelar/[token]` e `/agendar/reagendar/[token]`.
+7. Disparar manualmente cada `POST /api/jobs/{financial-generation,production-recurrence,meta-marketing-sync}`
+   com o Bearer token correto (seção 7) e confirmar resposta JSON
+   `{"success": true, ...}` — nunca um redirect/405 (regressão coberta
+   pela correção de `proxy.ts`, `docs/DECISIONS.md` #67).
+8. Testar 1 registro reversível (ex.: criar tarefa de teste em `/producao` e arquivar; gerar contas do mês em `/financeiro` se houver contrato ativo de teste ou conferir estado vazio).
+9. Remover/arquivar qualquer dado de teste antes de iniciar o onboarding dos clientes reais.
 
 ---
 

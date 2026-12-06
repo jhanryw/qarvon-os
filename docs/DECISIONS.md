@@ -956,3 +956,26 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    meses com 29 a 31 dias). Corrigido com a mesma comparação por
    mês-calendário (`slice(0, 7)`) já usada em contratos — consistência
    entre as duas funções de geração financeira.
+67. **Etapa 5 (segurança) — bug crítico de disponibilidade em
+   `proxy.ts`: agendamento público e jobs periódicos ficavam totalmente
+   bloqueados.** O matcher de `proxy.ts` só excluía `api/health` e
+   `api/integrations` da verificação de sessão Supabase, e
+   `lib/supabase/public-paths.ts` só reconhece `/login` como rota
+   pública. Como resultado, `/agendar/[token]` (e
+   `/agendar/cancelar|reagendar/[token]`, link público de agendamento
+   comercial — nenhuma sessão, só o token na URL) e os três
+   `POST /api/jobs/*` (autenticados por Bearer token, chamados pelo cron
+   do EasyPanel sem cookie nenhum) eram redirecionados para `/login`
+   antes de qualquer lógica própria rodar — exatamente o mesmo padrão de
+   falha já documentado no comentário original do arquivo para
+   `api/integrations` (redirect preserva o método, então um `POST`
+   acaba em `405` em `/login`, que só aceita `GET`). Isso significa que,
+   sem esta correção, nenhum lead externo conseguiria agendar reunião
+   pelo link público, e nenhum dos três jobs periódicos (geração
+   financeira, recorrência de produção, sync Meta Marketing) funcionaria
+   em produção. Corrigido adicionando `agendar` e `api/jobs` à exclusão
+   do matcher — mesmo raciocínio já usado para `api/health`/
+   `api/integrations`. Não é mudança de regra de negócio, é correção de
+   um bug que impediria a V1 de funcionar em produção; validação manual
+   explícita exigida pelo proprietário na aplicação hospedada
+   (`docs/DEPLOY_CHECKLIST.md` §9).

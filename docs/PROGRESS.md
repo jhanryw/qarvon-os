@@ -2158,3 +2158,41 @@ Pendente de aplicação manual pelo proprietário.
   manualmente no Supabase.
 - Etapa 4 concluída. Seguir para Etapa 5 (segurança e checklist de
   implantação).
+
+## Etapa 5 (segurança e preparação operacional) — parte 1: bug crítico em proxy.ts — 2026-12-05
+
+### Implementado
+
+- **Bug crítico encontrado e corrigido**: `proxy.ts` bloqueava
+  totalmente `/agendar/*` (link público de agendamento comercial) e os
+  três `POST /api/jobs/*` (jobs periódicos), redirecionando para
+  `/login` antes de qualquer lógica própria rodar — mesmo padrão de
+  falha já documentado no código para `api/integrations`. Sem esta
+  correção, nenhum lead conseguiria agendar reunião pelo link público e
+  nenhum job periódico funcionaria em produção. Corrigido no matcher de
+  `proxy.ts`. Decisão registrada em `docs/DECISIONS.md` #67.
+- `docs/DEPLOY_CHECKLIST.md` atualizado: lista de migrations pendentes
+  (105 no total), aviso destacado sobre a correção, e smoke tests 6-7
+  cobrindo explicitamente `/agendar/[token]` sem sessão e os três jobs
+  periódicos.
+
+### Arquivos alterados
+
+`proxy.ts`, `docs/DECISIONS.md`, `docs/DEPLOY_CHECKLIST.md`.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (527 passed
+| 1 skipped), `npm run build` ✅. Não é testável por teste automatizado
+(comportamento de middleware/matcher do Next.js) — **validação manual
+obrigatória do proprietário na aplicação hospedada** (`docs/DEPLOY_CHECKLIST.md`
+§9, itens 6-7): confirmar que `/agendar/[token]` e os três jobs
+respondem sem redirecionar para `/login`.
+
+### Pendências
+
+- Validação manual acima, na aplicação hospedada.
+- Continuar Etapa 5: revisão de RLS/isolamento (concluída — ver abaixo),
+  checklist de implantação (já consolidado em `docs/DEPLOY_CHECKLIST.md`
+  desde antes desta etapa, atualizado agora), backups/recuperação (já
+  documentado em `docs/DEPLOY_CHECKLIST.md` §1 e §11).
