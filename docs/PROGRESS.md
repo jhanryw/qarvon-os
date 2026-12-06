@@ -2761,3 +2761,168 @@ proprietário no Supabase (CLAUDE.md §0).
   arquitetura além do já feito na fase 1 (bundles JS, Docker interno,
   configuração de produção Next.js), carga de Meta/Google além do N+1
   corrigido, benchmarks reais.
+
+## Fase 3 — PostgreSQL e integridade das consultas
+
+Continuação das fases 1 e 2 (nenhuma correção anterior foi refeita).
+Foco exclusivo: performance real do PostgreSQL e correção das consultas
+em volume, com **benchmarks medidos**, não estimativas.
+
+### Ambiente de benchmark
+
+Postgres 17.11 descartável (binários Homebrew, sem Docker disponível),
+rodando isolado em diretório de scratchpad, nunca a VPS/produção. Todas
+as 110 migrations do projeto aplicadas sem alteração. Stub mínimo do
+schema `auth` (compatível com `auth.uid()`/`auth.role()` do Supabase)
+criado apenas para permitir RLS como usuário `authenticated` real — não
+como superusuário. Dados puramente fictícios, organização isolada por
+`organization_id`, nos volumes pedidos: 10 clientes, 3 usuários, 500
+leads, 1.000 tarefas de produção, 1.000 lançamentos financeiros
+(600 recebíveis + 400 pagáveis), 10 contas de anúncio (30 campanhas,
+90 conjuntos, 270 anúncios) e 365 dias de métricas diárias por entidade
+(146.000 linhas em `ad_metrics_daily`). PostgREST local também usado
+para reproduzir o comportamento real da camada HTTP (ver seção de
+integridade abaixo). Nenhum destes processos é parte do código do
+projeto; ambos foram finalizados ao final desta sessão.
+
+### Auditoria de índices (evidência real via `EXPLAIN (ANALYZE, BUFFERS)`)
+
+Tabelas prioritárias (`clients`, `leads`, `production_tasks`,
+`contracts`, `appointments`) já têm índices compostos com
+`organization_id` cobrindo os filtros/ordenações reais usados pelo
+código (confirmado lendo as migrations, não apenas supondo):
+`clients_organization_id_status_idx`,
+`leads_organization_id_owner_id_idx`,
+`production_tasks_organization_id_client_id_idx`,
+`contracts_org_status_idx`, `appointments_organization_id_starts_at_idx`,
+entre outros. Nenhum índice novo foi adicionado nesta fase — nenhuma
+evidência de `EXPLAIN` justificou um.
+
+- **RLS sob usuário autenticado real (não superusuário)**: consulta
+  adversarial em `ad_metrics_daily` (146.000 linhas) sem filtro
+  explícito de `organization_id` no SQL (dependendo só da policy):
+  **2,658 ms, 503 buffers**, plano com nó "One-Time Filter" — a policy
+  baseada em `current_profile_organization_id()` (STABLE) é avaliada
+  **uma vez**, não por linha, então o custo de RLS é aceitável mesmo
+  no padrão real do app (filtro explícito de `organization_id` +
+  policy, ambos pelo mesmo valor).
+- **Agenda (`production_tasks`, filtro de período)**: no volume de
+  referência (1.000 tarefas), filtro no banco não gerou vantagem clara
+  (0,768 ms/227 buffers sem filtro vs. 0,592 ms/198 buffers com filtro,
+  sem os índices novos) — índice sozinho não se justificaria no volume
+  de referência. Escalado artificialmente para 50.000 tarefas (cenário
+  de crescimento realista da agência), os mesmos índices criados na
+  fase 2 (`20261210090000_add_production_tasks_date_overlay_indexes.sql`,
+  ainda não aplicada) reduziram de **5,963 ms/1.273 buffers** (Seq Scan)
+  para **3,400 ms/1.114 buffers** (Bitmap Heap Scan) — **~43%** de
+  redução. Conclusão: migration mantida, justificada para crescimento,
+  inócua no volume atual.
+- **Tráfego pago (`getAggregatedMetricsForEntities`, fase 2)**: N+1
+  real (27 consultas individuais, uma por anúncio) vs. 1 consulta em
+  lote (`.in()`), ambas via `EXPLAIN (ANALYZE, BUFFERS)` reais contra o
+  mesmo banco: **9,044 ms / 4.941 buffers somados** (antes) → **0,786
+  ms / 986 buffers** (depois) — **~11.5x** tempo, **~5x** buffers.
+- **Financeiro (`getPeriodFinancialRows`, fase 2)**: 3 consultas
+  redundantes a `receivables` → **1,213 ms** medidos; 1 consulta
+  compartilhada → **0,347 ms** — **~3.5x**.
+- **CRM (`leads`, fase 2)**: 3 consultas redundantes → **1,229 ms**;
+  1 consulta mesclada → **0,365 ms** — **~3.4x**.
+
+### Auditoria de integridade de consultas em lote (Meta Marketing, fase 2)
+
+O pedido explicitamente pediu reauditoria da otimização de lote do
+tráfego pago: "a redução de consultas não pode comprometer a precisão
+dos indicadores". Resultado: **risco real encontrado e corrigido**.
+
+- `getAggregatedMetricsForEntities` (fase 2) pede, por chamada, até
+  `entityIds.length × dias do período` linhas — ao contrário do código
+  antigo (N+1), que nunca pedia mais que `dias do período` por consulta.
+  Isso torna a versão em lote **mais vulnerável** a um limite de linhas
+  do PostgREST (`db-max-rows`) do que o código antigo jamais foi.
+- Comprovado empiricamente com PostgREST real (não suposição) contra o
+  banco de benchmark: uma consulta de 9.180 linhas (27 anúncios × ~340
+  dias) retorna completa sem `db-max-rows` configurado
+  (`Content-Range: 0-9179/*`); com `db-max-rows=1000` configurado (valor
+  plausível, mas não verificável remotamente nesta sessão — CLAUDE.md
+  §0), a **mesma consulta retorna HTTP 200 com exatamente 1.000 linhas**
+  e `Content-Range: 0-999/*` — **nenhum erro, soma calculada sobre dados
+  truncados silenciosamente**.
+- **Corrigido** em `lib/meta-marketing/queries.ts`: a consulta agora usa
+  `.select("*", { count: "exact" })` (contagem exata via
+  `Content-Range`, não afetada por `db-max-rows`) e lança `AppError`
+  quando `data.length < count`, em vez de somar métricas incompletas
+  sem avisar (CLAUDE.md §7). Teste de regressão novo em
+  `lib/meta-marketing/queries.test.ts` simula o truncamento real
+  observado (count maior que as linhas recebidas) e confirma que a
+  função falha alto em vez de aproximar.
+- **Limitação**: não é possível confirmar nesta sessão se
+  `db-max-rows` está configurado no PostgREST real do EasyPanel
+  (CLAUDE.md §0) — a trava detecta o problema se ele existir, mas não o
+  descarta.
+
+### Limites de registros em consultas financeiras/dashboard (auditado, não alterado)
+
+Consultas de listagem sem paginação (`listReceivables`, `listPayables`,
+`getPeriodFinancialRows`, `getReceivedRevenue`, `getPaidExpenses`) foram
+revisadas quanto ao mesmo risco de truncamento do PostgREST. Diferença
+chave em relação ao Meta Marketing: estas consultas são **sempre
+filtradas por organização e, nas de métricas, também por período**, e
+no volume de referência (1.000 lançamentos no total da organização,
+divididos entre 600 recebíveis e 400 pagáveis) nenhuma delas se
+aproxima de um limite plausível de `db-max-rows`. Sem evidência de
+`EXPLAIN`/HTTP real mostrando truncamento nestas consultas (ao contrário
+do que foi comprovado para o Meta Marketing), **nenhuma alteração foi
+aplicada** — CLAUDE.md §7 pede correção com evidência, não aproximação
+preventiva sem necessidade demonstrada. Risco fica documentado: se o
+volume de lançamentos por organização crescer para múltiplos milhares,
+o mesmo padrão (`count: "exact"` + guarda) deve ser reaplicado a estas
+funções.
+
+### Agregações em TypeScript vs. SQL (avaliado, mantido como está)
+
+As agregações feitas em TypeScript (`getAggregatedMetricsForEntities`,
+`getPeriodFinancialRows`) somam, no máximo, o resultado de **uma única
+consulta já em lote** (não mais N consultas) — o conjunto de dados que
+chega ao Node já está do tamanho que a aplicação precisa processar, não
+do tamanho total das tabelas. Mover essas somas para `SUM()`/`GROUP BY`
+no Postgres economizaria transferência de dados, mas não elimina
+nenhuma consulta adicional nem reduz contagem de ida-e-volta — o
+benefício não foi demonstrado como significativo nos benchmarks reais
+coletados. Por CLAUDE.md §14/§17 (não otimizar sem medição, preferir
+menos código), a agregação em TypeScript foi mantida.
+
+### Migrations pendentes de aplicação em produção (ordem de aplicação)
+
+Apenas uma migration de performance ainda não aplicada, criada na fase
+2 e revalidada nesta fase com evidência real de `EXPLAIN` em volume
+escalado:
+
+1. `20261210090000_add_production_tasks_date_overlay_indexes.sql`
+
+Nenhuma migration nova foi criada na fase 3.
+
+### Validação
+
+`npm run typecheck` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (581
+testes + 1 skip, incluindo o novo teste de truncamento do Meta
+Marketing), `npm run build` ✅ (a confirmar nesta sessão antes do
+commit). Nenhum acesso à VPS, produção ou credenciais reais. RLS nunca
+desabilitado; `service_role` nunca usado para contornar policies.
+
+### Pendências reais
+
+- Confirmar se `db-max-rows` está configurado no PostgREST de produção
+  (EasyPanel) — fora do alcance desta sessão (CLAUDE.md §0); a trava de
+  `count` adicionada protege contra o cenário mesmo sem essa
+  confirmação.
+- Aplicar manualmente `20261210090000_add_production_tasks_date_overlay_indexes.sql`
+  em produção (ainda pendente desde a fase 2).
+- Benchmarks de `EXPLAIN` não foram repetidos para todas as rotas do
+  pedido original (Ficha do cliente, Produção, Contratos isoladamente)
+  — a cobertura de índices dessas tabelas foi confirmada pelas
+  migrations existentes, mas sem um `EXPLAIN` dedicado por rota nesta
+  fase; risco considerado baixo dado que os índices compostos corretos
+  já existem.
+- Se o volume de lançamentos financeiros por organização crescer
+  significativamente, reaplicar a trava de `count: "exact"` também a
+  `listReceivables`/`listPayables`/`getPeriodFinancialRows`.

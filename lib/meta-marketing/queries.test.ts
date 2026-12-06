@@ -37,6 +37,7 @@ describe("getAggregatedMetricsForEntities", () => {
             { entity_id: "camp-2", spend: 20, impressions: 200, clicks: null, leads: null, conversations_started: null, purchases: null, conversion_value: null, add_to_cart: null },
           ],
           error: null,
+          count: 3,
         }),
     };
     createClient.mockResolvedValue({
@@ -65,5 +66,35 @@ describe("getAggregatedMetricsForEntities", () => {
 
     expect(createClient).not.toHaveBeenCalled();
     expect(result.size).toBe(0);
+  });
+
+  // Auditoria de performance fase 3: verificado empiricamente contra
+  // PostgREST real que, com db-max-rows configurado, uma consulta deste
+  // tamanho (entityIds × dias do período) pode ser truncada pelo
+  // PostgREST com HTTP 200 e SEM erro — count (de Content-Range, não
+  // afetado pelo limite) é a única forma de detectar isso. Sem esta
+  // trava, a soma seria calculada sobre dados incompletos silenciosamente.
+  it("detecta truncamento do PostgREST (count exato maior que as linhas recebidas) e falha alto", async () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      gte: () => chain,
+      lte: () => chain,
+      then: (resolve: (value: unknown) => void) =>
+        resolve({
+          data: [
+            { entity_id: "ad-1", spend: 10, impressions: 100, clicks: null, leads: null, conversations_started: null, purchases: null, conversion_value: null, add_to_cart: null },
+          ],
+          error: null,
+          // count real é maior que as linhas de fato recebidas: truncado.
+          count: 9180,
+        }),
+    };
+    createClient.mockResolvedValue({ from: () => chain });
+
+    await expect(
+      getAggregatedMetricsForEntities("AD", ["ad-1"], { since: "2026-01-01", until: "2026-12-06" }),
+    ).rejects.toThrow(/truncad/i);
   });
 });

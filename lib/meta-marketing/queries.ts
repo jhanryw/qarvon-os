@@ -204,9 +204,19 @@ export async function getAggregatedMetricsForEntities(
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
-  const { data, error } = await supabase
+  // count: "exact" (auditoria de performance fase 3): esta consulta em
+  // lote pode retornar muito mais linhas do que a antiga (1 por entidade,
+  // sempre ≤ dias do período) — entityIds.length × dias do período.
+  // Verificado empiricamente contra PostgREST real: se db-max-rows
+  // estiver configurado no EasyPanel (fora do que esta sessão pode
+  // inspecionar, CLAUDE.md §0), o PostgREST retorna HTTP 200 com as
+  // linhas TRUNCADAS silenciosamente, sem erro — o `count` exato (vindo
+  // de Content-Range, não afetado pelo limite) permite detectar isso e
+  // falhar alto em vez de somar métricas incompletas sem avisar
+  // (CLAUDE.md §7).
+  const { data, error, count } = await supabase
     .from("ad_metrics_daily")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", organizationId)
     .eq("entity_type", entityType)
     .in("entity_id", entityIds)
@@ -215,6 +225,12 @@ export async function getAggregatedMetricsForEntities(
 
   if (error) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);
+  }
+  if (count !== null && data.length < count) {
+    throw new AppError(
+      "DATABASE_ERROR",
+      `Métricas de tráfego truncadas pelo PostgREST (${data.length} de ${count} linhas) — verifique db-max-rows na configuração do EasyPanel.`,
+    );
   }
 
   const rowsByEntityId = new Map<string, typeof data>();
