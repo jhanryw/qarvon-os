@@ -7,6 +7,7 @@ import {
   listAdAccountIdsForBudgetPeriod,
   listAdAccounts,
   listBudgetPeriods,
+  listDailyMetricsForAccounts,
   listSyncLogForAccount,
 } from "@/lib/meta-marketing/queries";
 import { computeBudgetSummary } from "@/lib/meta-marketing/budget";
@@ -15,10 +16,43 @@ import { AppError } from "@/lib/errors";
 import { TrafegoPagoDashboardView } from "@/app/(app)/trafego-pago/dashboard-view";
 import { PeriodFilterBar } from "@/app/(app)/trafego-pago/period-filter-bar";
 import { AlertsBanner } from "@/app/(app)/trafego-pago/[clientId]/alerts-banner";
+import { EvolutionChart, type EvolutionChartDailyPoint } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
 import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-marketing/types";
 
 interface TrafegoPagoPageProps {
-  searchParams: Promise<{ since?: string; until?: string }>;
+  searchParams: Promise<{ since?: string; until?: string; accountId?: string }>;
+}
+
+// Soma as séries diárias de várias contas em uma só (por data) — nunca
+// soma investimento entre contas de moedas diferentes (CLAUDE.md §8):
+// quando as contas selecionadas não compartilham a mesma moeda, o
+// chamador passa currency=null e o próprio EvolutionChart desabilita as
+// métricas monetárias em vez de mostrar um total errado.
+function mergeDailySeries(perAccount: Map<string, EvolutionChartDailyPoint[]>): EvolutionChartDailyPoint[] {
+  const byDate = new Map<string, EvolutionChartDailyPoint>();
+  for (const rows of perAccount.values()) {
+    for (const row of rows) {
+      const existing = byDate.get(row.date) ?? {
+        date: row.date,
+        spend: 0,
+        impressions: null,
+        clicks: null,
+        conversationsStarted: null,
+        leads: null,
+        purchases: null,
+      };
+      byDate.set(row.date, {
+        date: row.date,
+        spend: existing.spend + row.spend,
+        impressions: (existing.impressions ?? 0) + (row.impressions ?? 0),
+        clicks: (existing.clicks ?? 0) + (row.clicks ?? 0),
+        conversationsStarted: (existing.conversationsStarted ?? 0) + (row.conversationsStarted ?? 0),
+        leads: (existing.leads ?? 0) + (row.leads ?? 0),
+        purchases: (existing.purchases ?? 0) + (row.purchases ?? 0),
+      });
+    }
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function daysBetween(sinceIso: string, untilIso: string): number {
@@ -46,6 +80,11 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
   let alerts: Alert[] = [];
   let since = "";
   let until = "";
+  let chartCurrency: string | null = null;
+  let chartDailyRows: EvolutionChartDailyPoint[] = [];
+  let previousChartDailyRows: EvolutionChartDailyPoint[] = [];
+  let chartAccounts: { id: string; name: string; clientName: string }[] = [];
+  const selectedAccountId = query.accountId ?? "";
 
   try {
     const { organization } = await getTenantContext();
@@ -84,6 +123,44 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
       getAggregatedMetricsForEntities("AD_ACCOUNT", linkedIds, { since, until }),
       getAggregatedMetricsForEntities("AD_ACCOUNT", linkedIds, { since: previousSince, until: previousUntil }),
     ]);
+
+    chartAccounts = linkedAccounts.map((account) => ({
+      id: account.id,
+      name: account.name,
+      clientName: clientNameByAccountId!.get(account.id) ?? "Cliente",
+    }));
+    const chartScopeAccounts = selectedAccountId
+      ? linkedAccounts.filter((account) => account.id === selectedAccountId)
+      : linkedAccounts;
+    const chartScopeIds = chartScopeAccounts.map((account) => account.id);
+    const distinctCurrencies = new Set(chartScopeAccounts.map((account) => account.currency));
+    chartCurrency = distinctCurrencies.size === 1 ? [...distinctCurrencies][0] : null;
+
+    // Gráfico consolidado (briefing: evolução diária na página inicial) —
+    // uma chamada por conta, nunca um .in(entity_id) com todas as contas
+    // de uma vez (mesmo risco multiplicativo do hotfix P0 em escala maior)
+    // e nunca carregando métricas de anúncio/conjunto/campanha para isso.
+    const [dailyByAccount, previousDailyByAccount] = await Promise.all([
+      listDailyMetricsForAccounts(chartScopeIds, { since, until }),
+      listDailyMetricsForAccounts(chartScopeIds, { since: previousSince, until: previousUntil }),
+    ]);
+    const toPoints = (rows: Awaited<ReturnType<typeof listDailyMetricsForAccounts>>) =>
+      new Map(
+        [...rows.entries()].map(([id, accountRows]) => [
+          id,
+          accountRows.map((row) => ({
+            date: row.date,
+            spend: row.spend,
+            impressions: row.impressions,
+            clicks: row.clicks,
+            conversationsStarted: row.conversations_started,
+            leads: row.leads,
+            purchases: row.purchases,
+          })),
+        ]),
+      );
+    chartDailyRows = mergeDailySeries(toPoints(dailyByAccount));
+    previousChartDailyRows = mergeDailySeries(toPoints(previousDailyByAccount));
 
     const activePeriods = periods.filter((period) => period.status === "ACTIVE");
     budgetSummaries = await computeOrgBudgetSummaries(activePeriods, today, clientNameById);
@@ -131,7 +208,10 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
       ) : (
         <div className="space-y-8">
           <Card>
-            <PeriodFilterBar since={since} until={until} />
+            <PeriodFilterBar since={since} until={until} accounts={chartAccounts} selectedAccountId={selectedAccountId} />
+          </Card>
+          <Card>
+            <EvolutionChart currency={chartCurrency} dailyRows={chartDailyRows} previousDailyRows={previousChartDailyRows} />
           </Card>
           <TrafegoPagoDashboardView
             linkedAccounts={adAccounts.filter((account) => account.client_id !== null)}

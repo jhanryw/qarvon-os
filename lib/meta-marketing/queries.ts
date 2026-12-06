@@ -183,6 +183,24 @@ export async function listMetricsForEntity(
   return data;
 }
 
+// Série diária de VÁRIAS contas (dashboard consolidado de tráfego pago,
+// briefing §9 revisado — docs/UX_AUDIT.md) — uma chamada por conta
+// (≤365 linhas cada, sem risco de truncamento), nunca um único
+// .in("entity_id", accountIds): isso multiplicaria o risco do hotfix P0
+// (contas × dias pode superar db-max-rows do mesmo jeito que muitas
+// entidades superava), e nunca carrega métricas de campanha/conjunto/
+// anúncio aqui — só a série da própria conta, suficiente para o gráfico
+// consolidado.
+export async function listDailyMetricsForAccounts(
+  accountIds: string[],
+  options: ListMetricsOptions,
+): Promise<Map<string, Awaited<ReturnType<typeof listMetricsForEntity>>>> {
+  const entries = await Promise.all(
+    accountIds.map(async (accountId) => [accountId, await listMetricsForEntity("AD_ACCOUNT", accountId, options)] as const),
+  );
+  return new Map(entries);
+}
+
 // Soma as linhas diárias de ad_metrics_daily de uma entidade no período em
 // um único AggregatedMetrics (lib/meta-marketing/budget.ts decide a regra
 // de soma — nunca reach/frequency, nunca aproxima ausência como zero,
