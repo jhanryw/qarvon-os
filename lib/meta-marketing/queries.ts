@@ -1,6 +1,7 @@
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
+import { measurePerf } from "@/lib/observability/performance-logging";
 import { sumAggregatedMetrics } from "@/lib/meta-marketing/budget";
 import type {
   Ad,
@@ -217,13 +218,15 @@ export async function getAggregatedMetricsForEntities(
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
-  const { data, error } = await supabase.rpc("get_aggregated_metrics_for_entities", {
-    p_organization_id: organizationId,
-    p_entity_type: entityType,
-    p_entity_ids: entityIds,
-    p_since: options.since,
-    p_until: options.until,
-  });
+  const { data, error } = await measurePerf("meta_marketing.getAggregatedMetricsForEntities", async () =>
+    supabase.rpc("get_aggregated_metrics_for_entities", {
+      p_organization_id: organizationId,
+      p_entity_type: entityType,
+      p_entity_ids: entityIds,
+      p_since: options.since,
+      p_until: options.until,
+    }),
+  );
 
   if (error) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);

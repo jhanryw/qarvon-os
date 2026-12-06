@@ -3,6 +3,7 @@ import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
 import { assertRowsNotTruncated } from "@/lib/supabase/row-integrity";
+import { measurePerf } from "@/lib/observability/performance-logging";
 import type { FinancialCategoryDreGroup } from "@/lib/finance/queries";
 
 // docs/METRICS.md §24-36 ("FINANCEIRO") — cada métrica aqui corresponde
@@ -93,6 +94,12 @@ interface PeriodPayableRow {
 const getPeriodFinancialRows = cache(async function getPeriodFinancialRows(
   period: PeriodRange,
 ): Promise<{ receivables: PeriodReceivableRow[]; payables: PeriodPayableRow[] }> {
+  return measurePerf("finance.getPeriodFinancialRows", async () => getPeriodFinancialRowsUncached(period));
+});
+
+async function getPeriodFinancialRowsUncached(
+  period: PeriodRange,
+): Promise<{ receivables: PeriodReceivableRow[]; payables: PeriodPayableRow[] }> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
 
@@ -124,7 +131,7 @@ const getPeriodFinancialRows = cache(async function getPeriodFinancialRows(
     receivables: (receivablesResult.data ?? []) as unknown as PeriodReceivableRow[],
     payables: (payablesResult.data ?? []) as unknown as PeriodPayableRow[],
   };
-});
+}
 
 // 25. Receita por competência — nunca confundir com recebido (caixa).
 export async function getCompetenceRevenue(period: PeriodRange): Promise<number> {

@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { measurePerf } from "@/lib/observability/performance-logging";
 import type { Database } from "@/types/database";
 
 export type Profile = Database["public"]["Tables"]["profiles"]["Row"];
@@ -24,7 +25,17 @@ export type CurrentUser =
 // requisição (mesmo padrão recomendado pelo Next.js para Supabase SSR); não
 // sobrevive entre requisições, então nunca mistura dados de usuários/sessões
 // diferentes.
+// measurePerf (fase 4, frente C): mede autenticação + resolução de
+// profile/organização quando PERFORMANCE_LOGGING_ENABLED=true; sem
+// custo quando desligado (measurePerf chama a função direto). Não mede
+// o cache() do React em si (cache() não é medido — não existe "duração"
+// de um cache hit) — serve para confirmar quanto tempo a resolução
+// REAL (cache miss, primeira chamada da requisição) está levando.
 export const getCurrentUser = cache(async function getCurrentUser(): Promise<CurrentUser> {
+  return measurePerf("auth.getCurrentUser", async () => getCurrentUserUncached());
+});
+
+async function getCurrentUserUncached(): Promise<CurrentUser> {
   const supabase = await createClient();
 
   const {
@@ -69,4 +80,4 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Cur
   }
 
   return { status: "authorized", profile, organization };
-});
+}
