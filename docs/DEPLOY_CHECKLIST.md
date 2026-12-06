@@ -27,7 +27,7 @@ Checklist operacional para a publicação da **V1** do Qarvon OS em produção n
 
 ## 2. Conferência e aplicação de migrations
 
-O repositório possui **105 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261209110000_atomic_payment_registration_rpcs.sql`.
+O repositório possui **106 migrations** em `supabase/migrations/`, da `20260903120000_extensions_and_helpers.sql` até `20261209120000_remove_direct_payment_insert_policies.sql`.
 
 1. Conferir quais migrations já foram aplicadas no banco self-hosted antes de rodar novas:
    - Especialmente atenção às migrations mais recentes (finalização da V1, ainda não aplicadas em nenhum ambiente conforme este documento é escrito):
@@ -43,6 +43,12 @@ O repositório possui **105 migrations** em `supabase/migrations/`, da `20260903
      - `20261209110000_atomic_payment_registration_rpcs.sql` (RPCs
        `register_receivable_payment`/`register_payable_payment` — corrige
        atomicidade de pagamentos parciais concorrentes)
+     - `20261209120000_remove_direct_payment_insert_policies.sql`
+       (remove policies de INSERT diretas em receivable_payments/
+       payable_payments — **aplicar sempre junto com a migration
+       anterior**, nunca isoladamente: sem ela, o bypass de atomicidade
+       descrito em `docs/DECISIONS.md` #68 continua aberto mesmo com a
+       RPC já existindo)
 2. Aplicar **em ordem estrita de nome (`YYYYMMDDHHMMSS`)**, usando `supabase_admin` (ou usuário superuser/dono das tabelas do Supabase — ver `supabase/README.md`):
    ```bash
    # Opção 1: psql direto (parando no primeiro erro)

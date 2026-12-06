@@ -2196,3 +2196,37 @@ respondem sem redirecionar para `/login`.
   checklist de implantação (já consolidado em `docs/DEPLOY_CHECKLIST.md`
   desde antes desta etapa, atualizado agora), backups/recuperação (já
   documentado em `docs/DEPLOY_CHECKLIST.md` §1 e §11).
+
+## Etapa 5 — parte 2: policies de INSERT reabrindo bypass de atomicidade — 2026-12-05
+
+### Implementado
+
+- **Bug de segurança encontrado e corrigido**: `receivable_payments`/
+  `payable_payments` ainda tinham policy de INSERT para `authenticated`
+  de antes da correção de atomicidade (#65) — qualquer usuário
+  autenticado podia inserir um pagamento diretamente via PostgREST,
+  contornando completamente o lock/validação da RPC
+  `register_receivable_payment`/`register_payable_payment`. Migration
+  `20261209120000_remove_direct_payment_insert_policies.sql` remove as
+  duas policies — mesmo padrão já usado em `lead_stage_history`.
+  Confirmado por leitura de código que nenhuma parte da aplicação
+  insere nessas tabelas diretamente (só leitura). Validado localmente
+  (Postgres descartável) que a migration aplica sem erro. Decisão
+  registrada em `docs/DECISIONS.md` #68.
+
+### Arquivos alterados
+
+`supabase/migrations/20261209120000_remove_direct_payment_insert_policies.sql`
+(novo), `docs/DECISIONS.md`, `docs/DEPLOY_CHECKLIST.md`.
+
+### Banco
+
+Uma migration nova (ver acima). **Deve ser aplicada sempre junto com
+`20261209110000`, nunca isoladamente** — sem ela, o bypass descrito
+continua aberto mesmo com a RPC já existindo.
+
+### Validação técnica
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run build` ✅ (nenhum
+código TS alterado, só migration SQL). Validação SQL local descartável
+confirmando `DROP POLICY` aplica sem erro.

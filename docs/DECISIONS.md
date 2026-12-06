@@ -979,3 +979,27 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    um bug que impediria a V1 de funcionar em produção; validação manual
    explícita exigida pelo proprietário na aplicação hospedada
    (`docs/DEPLOY_CHECKLIST.md` §9).
+68. **Etapa 5 (segurança) — policies de INSERT diretas em
+   receivable_payments/payable_payments reabriam a falha de atomicidade
+   que a RPC acabou de corrigir.** Ao revisar RLS/RPCs/permissões,
+   encontrado que as tabelas `receivable_payments` e `payable_payments`
+   ainda tinham policy de INSERT para `authenticated` (criadas junto com
+   as tabelas, migrations `20261207100100`/`100200`, de quando
+   `registerReceivablePayment`/`registerPayablePayment` inseriam a linha
+   diretamente pelo client autenticado, sem lock). Desde
+   `20261209110000_atomic_payment_registration_rpcs.sql` (#65), o único
+   caminho de escrita da aplicação passou a ser as RPCs
+   `SECURITY DEFINER` com `select ... for update` — mas a policy de
+   INSERT antiga continuava ativa, permitindo que qualquer usuário
+   autenticado inserisse uma linha diretamente via PostgREST,
+   contornando completamente o lock e a validação da RPC (reabrindo a
+   mesma condição de corrida que `register_receivable_payment` foi
+   criada para eliminar). Corrigido removendo as duas policies
+   (`20261209120000_remove_direct_payment_insert_policies.sql`) — mesmo
+   padrão já usado em `lead_stage_history` (escrita só pela função
+   transacional, nenhuma policy de INSERT direta). RPC `SECURITY
+   DEFINER` ignora RLS, então não precisa de policy para funcionar;
+   confirmado por leitura de código que nenhum outro lugar da aplicação
+   insere nessas tabelas diretamente (só leitura, em
+   `lib/finance/metrics.ts`/`queries.ts`). Validado localmente (Postgres
+   descartável) que a migration remove as duas policies sem erro.
