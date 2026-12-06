@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
-import { formatBRCurrency, formatBRNumber } from "@/lib/meta-marketing/reports";
+import { formatBRCurrency, formatBRNumber, percentChange } from "@/lib/meta-marketing/reports";
+import type { BudgetSummary } from "@/lib/meta-marketing/budget";
 import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-marketing/types";
+
+export interface OrgBudgetSummaryEntry {
+  period: BudgetPeriod;
+  summary: BudgetSummary;
+  clientName: string;
+}
 
 const STATUS_LABEL: Record<BudgetPeriod["status"], string> = {
   ACTIVE: "Ativo",
@@ -33,7 +40,9 @@ export interface TrafegoPagoDashboardViewProps {
   linkedAccounts: AdAccount[];
   unlinkedAccounts: AdAccount[];
   budgetPeriods: BudgetPeriod[];
+  budgetSummaries: OrgBudgetSummaryEntry[];
   accountMetrics: Map<string, AggregatedMetrics>;
+  previousAccountMetrics: Map<string, AggregatedMetrics>;
   clientNameByAccountId: Map<string, string>;
 }
 
@@ -45,7 +54,9 @@ export function TrafegoPagoDashboardView({
   linkedAccounts: adAccounts,
   unlinkedAccounts,
   budgetPeriods,
+  budgetSummaries,
   accountMetrics,
+  previousAccountMetrics,
   clientNameByAccountId,
 }: TrafegoPagoDashboardViewProps) {
   // Investimento consumido nunca é somado entre moedas diferentes
@@ -53,39 +64,88 @@ export function TrafegoPagoDashboardView({
   // compras são contagens, não valores monetários: somar entre contas de
   // moedas diferentes é seguro.
   const spendByCurrency = new Map<string, number>();
+  const previousSpendByCurrency = new Map<string, number>();
   let totalLeads = 0;
+  let previousTotalLeads = 0;
   let totalPurchases = 0;
   for (const account of adAccounts) {
     const metrics = accountMetrics.get(account.id) ?? EMPTY_METRICS;
+    const previousMetrics = previousAccountMetrics.get(account.id) ?? EMPTY_METRICS;
     spendByCurrency.set(account.currency, (spendByCurrency.get(account.currency) ?? 0) + metrics.spend);
+    previousSpendByCurrency.set(
+      account.currency,
+      (previousSpendByCurrency.get(account.currency) ?? 0) + previousMetrics.spend,
+    );
     totalLeads += metrics.leads ?? 0;
+    previousTotalLeads += previousMetrics.leads ?? 0;
     totalPurchases += metrics.purchases ?? 0;
   }
+  const leadsChange = percentChange(totalLeads, previousTotalLeads);
 
   return (
     <>
       {adAccounts.length > 0 && (
         <section>
           <h2 className="mb-3 text-sm font-semibold text-foreground">
-            Indicadores consolidados (últimos 28 dias)
+            Indicadores consolidados (últimos 28 dias, vs. período anterior)
           </h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[...spendByCurrency.entries()].map(([currency, spend]) => (
-              <div key={currency} className="rounded-md border border-border-subtle p-3">
-                <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
-                  Investimento ({currency})
-                </p>
-                <p className="mt-1 text-lg font-semibold text-foreground">{formatBRCurrency(spend, currency)}</p>
-              </div>
-            ))}
+            {[...spendByCurrency.entries()].map(([currency, spend]) => {
+              const change = percentChange(spend, previousSpendByCurrency.get(currency) ?? null);
+              return (
+                <div key={currency} className="rounded-md border border-border-subtle p-3">
+                  <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                    Investimento ({currency})
+                  </p>
+                  <p className="mt-1 text-lg font-semibold text-foreground">{formatBRCurrency(spend, currency)}</p>
+                  {change !== null && (
+                    <p className={`text-xs ${change >= 0 ? "text-success" : "text-danger"}`}>
+                      {change >= 0 ? "+" : ""}
+                      {formatBRNumber(Math.round(change * 10) / 10)}%
+                    </p>
+                  )}
+                </div>
+              );
+            })}
             <div className="rounded-md border border-border-subtle p-3">
               <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">Leads</p>
               <p className="mt-1 text-lg font-semibold text-foreground">{formatBRNumber(totalLeads)}</p>
+              {leadsChange !== null && (
+                <p className={`text-xs ${leadsChange >= 0 ? "text-success" : "text-danger"}`}>
+                  {leadsChange >= 0 ? "+" : ""}
+                  {formatBRNumber(Math.round(leadsChange * 10) / 10)}%
+                </p>
+              )}
             </div>
             <div className="rounded-md border border-border-subtle p-3">
               <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">Compras</p>
               <p className="mt-1 text-lg font-semibold text-foreground">{formatBRNumber(totalPurchases)}</p>
             </div>
+          </div>
+        </section>
+      )}
+
+      {budgetSummaries.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-sm font-semibold text-foreground">Controle de verba</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {budgetSummaries.map(({ period, summary, clientName }) => (
+              <div key={period.id} className="rounded-md border border-border-subtle p-3">
+                <p className="text-sm font-medium text-foreground">{clientName}</p>
+                <p className="text-xs text-foreground-muted">
+                  {formatDate(period.starts_at)} – {formatDate(period.ends_at)}
+                </p>
+                <p className="mt-2 text-sm text-foreground-secondary">
+                  {formatBRCurrency(summary.consumedInvestment, "BRL")} de {formatBRCurrency(summary.totalBudget, "BRL")}
+                  {summary.percentConsumed !== null && (
+                    <span className={summary.percentConsumed > 1 ? "text-danger" : "text-foreground-muted"}>
+                      {" "}
+                      ({formatBRNumber(Math.round(summary.percentConsumed * 1000) / 10)}%)
+                    </span>
+                  )}
+                </p>
+              </div>
+            ))}
           </div>
         </section>
       )}
