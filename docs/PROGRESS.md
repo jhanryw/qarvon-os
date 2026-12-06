@@ -2926,3 +2926,75 @@ desabilitado; `service_role` nunca usado para contornar policies.
 - Se o volume de lançamentos financeiros por organização crescer
   significativamente, reaplicar a trava de `count: "exact"` também a
   `listReceivables`/`listPayables`/`getPeriodFinancialRows`.
+
+## Fase 4 — Auditoria consolidada: integridade, infraestrutura e capacidade
+
+Continuação das fases 1–3 (nenhuma correção anterior foi refeita). Documentação
+completa (diagnóstico, benchmarks, matriz de dependências Supabase,
+comandos de diagnóstico seguros, avaliação de capacidade, plano de
+validação) está em **`docs/PERFORMANCE.md`** — este documento não a
+duplica, só resume.
+
+### O que foi corrigido (5 commits locais, por frente)
+
+- **Frente A (integridade)**: `get_aggregated_metrics_for_entities`,
+  nova RPC SQL (SUM/GROUP BY, SECURITY INVOKER) elimina na origem o
+  risco de truncamento do PostgREST que a fase 3 apenas detectava —
+  validado com PostgREST real: 9.855 linhas cruas → 27 linhas
+  agregadas, sem chance de truncamento. `count: "exact"` +
+  `assertRowsNotTruncated` (novo helper, `lib/supabase/row-integrity.ts`)
+  aplicado aos 8 indicadores financeiros sem paginação de
+  `lib/finance/metrics.ts` (incluindo as duas consultas de
+  `getCashBalance` sem limite inferior de data — as mais vulneráveis a
+  crescer indefinidamente).
+- **Frente B (infraestrutura)**: `SUPABASE_INTERNAL_URL` opcional para
+  chamadas server-side (`lib/supabase/internal-url.ts`), com o nome do
+  cookie de sessão fixado explicitamente (`lib/supabase/
+  auth-cookie-name.ts`) para nunca divergir entre navegador e servidor
+  — risco identificado e corrigido ANTES de qualquer troca de URL.
+- **Frente C (observabilidade)**: `PERFORMANCE_LOGGING_ENABLED` +
+  `measurePerf` (`lib/observability/performance-logging.ts`), opt-in,
+  sem custo quando desligado, instrumentado em `getCurrentUser`,
+  `getPeriodFinancialRows` e a nova RPC do tráfego pago.
+- **Frente D/E (dashboard/frontend)**: auditado, sem alteração de
+  código — achado documentado (dashboard gerencial é client-fetched,
+  sem Suspense/streaming) é hipótese de impacto, não gargalo
+  comprovado end-to-end; reescrever seria mudança de arquitetura
+  visível sem essa evidência.
+- **Frente F (jobs)**: `mapWithConcurrency`
+  (`lib/concurrency.ts`) limita o job Meta Marketing a
+  `META_MARKETING_SYNC_CONCURRENCY` (padrão 2) contas simultâneas —
+  antes, `Promise.all` disparava todas as contas pendentes em paralelo
+  sem limite, em um host de 2 vCPUs.
+- **Frentes G/H/I**: entregues como documentação em
+  `docs/PERFORMANCE.md` (matriz de dependências Supabase, comandos de
+  diagnóstico somente leitura, avaliação qualitativa de 4 cenários de
+  capacidade) — nenhum código alterado, nenhum serviço desativado,
+  nenhuma configuração real da VPS tocada.
+
+### Validação
+
+`npm run typecheck` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (590
+testes + 1 skip, +15 novos: truncamento RPC/financeiro,
+`measurePerf`, `mapWithConcurrency`), `npm run build` ✅. Nenhum acesso
+à VPS, produção ou credenciais reais. RLS nunca desabilitado;
+`service_role` nunca usado para contornar policies; nenhum serviço
+externo novo.
+
+### Migrations pendentes (ordem de aplicação)
+
+1. `20261210090000_add_production_tasks_date_overlay_indexes.sql` (fase 2).
+2. `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql` (fase 4).
+
+### Pendências reais
+
+Ver `docs/PERFORMANCE.md` §14 (lista completa). Resumo: hostname
+interno real do Kong não confirmado (variável existe, não configurada
+em lugar nenhum); nenhuma medição end-to-end de latência real de página
+feita (só SQL isolado); waterfall do dashboard gerencial é achado de
+código, não medição; bundle JS/hidratação não auditados (sem
+ferramenta instalada); bloqueio do event loop em syncs grandes é
+hipótese; Storage/Realtime confirmados sem uso pelo código, mas sem
+confirmação do proprietário sobre arquivos carregados manualmente;
+avaliação de capacidade é qualitativa, sem dados reais suficientes
+para recomendar um cenário específico.
