@@ -58,7 +58,6 @@ import {
   getCashBalance,
   getDre,
   getMrr,
-  getArr,
   getClientProfitability,
   type PeriodRange,
   type DreResult,
@@ -382,7 +381,6 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       cashBalance,
       dre,
       mrr,
-      arr,
       clientProfitability,
     ] = await Promise.all([
       getReceivedRevenue(period),
@@ -396,7 +394,6 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
       getCashBalance(today),
       getDre(period),
       getMrr(),
-      getArr(),
       getClientProfitability(period),
     ]);
     return {
@@ -413,7 +410,9 @@ export async function getFinanceDashboardAction(period: PeriodRange): Promise<Fi
         cashBalance,
         dre,
         mrr,
-        arr,
+        // ARR = MRR × 12, calculado aqui em vez de getArr() (que faria
+        // getMrr() de novo — auditoria de performance fase 2).
+        arr: mrr * 12,
         clientProfitability,
       },
     };

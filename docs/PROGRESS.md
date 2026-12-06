@@ -2657,3 +2657,107 @@ VPS, produção ou credenciais reais nesta sessão.
 - O pedido original (auditoria completa de 10 itens) é maior do que o
   que esta etapa cobriu; os itens não cobertos estão listados acima
   como pendência explícita, não como "concluído por aproximação".
+
+## Auditoria de performance — fase 2 (consultas e carregamento de páginas)
+
+Continuação da fase 1 (memoização de `getCurrentUser` com `cache()`, não
+refeita aqui). Esta etapa auditou individualmente Dashboard, Clientes,
+CRM, Financeiro/DRE, Produção, Contratos, Agenda e Tráfego pago,
+procurando consultas redundantes, N+1, carregamento de registros/colunas
+desnecessário, chamadas externas bloqueantes, agregação em JS que deveria
+estar no banco e revalidação excessiva.
+
+**Importante sobre os números abaixo:** são contagens estáticas, obtidas
+lendo o código e contando `.from(...)`/consultas distintas antes e
+depois de cada mudança — não são benchmarks medidos (sem Postgres
+descartável nem produção disponíveis nesta sessão, mesma restrição da
+fase 1). Onde a redução depende de `cache()` do React (memoização por
+requisição), ela só é real dentro de uma requisição HTTP real do
+Next.js — comprovado que `cache()` NÃO memoiza fora desse contexto (ex.:
+chamando a função direto em Node/Vitest, onde não há "render" em
+andamento); por isso os testes novos verificam a ausência de duplicação
+de consulta DENTRO de cada função isoladamente, não o efeito cruzado
+entre funções chamadas juntas (que só a aplicação hospedada pode
+confirmar).
+
+### Tabela por rota
+
+| Rota / função | Consultas antes (estimativa estática) | Consultas depois (estimativa estática) | Gargalo identificado | Correção implementada | Impacto esperado | Limitações |
+|---|---|---|---|---|---|---|
+| `/dashboard` (`getManagerialDashboard`) | ~40+ (soma de 15 funções agregadas, com redundância entre elas) | ~40+ menos 7 (receivables/payables compartilhados: -4; `getArr` duplicando `getMrr`: -1; `leads` triplicado no CRM: -2) | `getCompetenceRevenue`, `getDre` e `getClientProfitability` liam `receivables` com o MESMO filtro (3x); idem `payables` (3x); `getArr()` chamava `getMrr()` de novo | `getPeriodFinancialRows` (cache() por requisição) compartilhado pelas 3 funções; `arr` calculado como `mrr * 12` em vez de chamar `getArr()` | Menos round-trips ao Postgres por carregamento do dashboard gerencial | Redução real de `receivables`/`payables` depende de `cache()` funcionar na requisição real (não testável em Vitest) — confirmar na aplicação hospedada |
+| `/financeiro` (`getFinanceDashboardAction`) | Mesmo padrão do dashboard gerencial (13 chamadas com a mesma redundância) | Mesma redução (-5: receivables/payables compartilhados -4, `getArr` -1) | Idêntico ao dashboard gerencial — mesmo conjunto de funções chamado em paralelo | Mesma correção (compartilhada em `lib/finance/metrics.ts`, usada pelos dois agregadores) | Mesmo impacto do dashboard gerencial | Mesma limitação |
+| `/clientes/[id]` (ficha do cliente) | `listPayables()` sem filtro — buscava TODAS as contas a pagar da ORGANIZAÇÃO (ilimitado) para filtrar 1 cliente em JS | `listPayables({ clientId })` — filtra no banco | Carregamento desnecessário de registros (pior quanto mais cresce o volume de contas a pagar da agência, não do cliente) | Novo parâmetro `clientId` em `listPayables`, usa índice `payables_org_client_idx` já existente | Elimina transferência/filtragem de linhas de outros clientes; melhora com o crescimento da base, não é sensível ao tamanho atual | Nenhum índice novo necessário (já existia) |
+| `/crm/dashboard` (`getCrmDashboardData`) | 9 consultas em paralelo | 7 consultas em paralelo | `leadsReceived` (contagem), `leadsBySource` e a coorte de conversão liam `leads` 3x com o MESMO filtro (organização + `created_at` no período) | Unificadas em 1 consulta (`id, lead_source_id, lead_sources(name)`), contagem e coorte derivadas das mesmas linhas | -2 consultas por carregamento do dashboard comercial (e do dashboard gerencial, que usa a mesma função) | — |
+| `/crm`, `/crm/pipeline` | 1 consulta paginada (leads) / já carregava o board inteiro em poucas consultas em lote (ver comentários do próprio código) | Sem alteração | Nenhum achado — já implementado sem N+1 (board carrega stages+leads+lookups em lote, nunca por coluna) | — | — | — |
+| `/producao`, `/producao/todas`, `/producao/minhas-tarefas` | Já em lote (stages+tasks+clients+profiles, sem N+1) | Sem alteração | Nenhum achado | — | — | `listProductionTasks` não é paginada (lista toda a organização) — não alterado nesta etapa: exigiria UI de paginação nova (fora do pedido de "correção comprovadamente necessária sem feature nova") |
+| `/contratos` | `listContracts()` + `listContractsNeedingAttention()` em paralelo — a segunda refaz `listContracts()` por dentro (4 consultas: contracts+clients, 2x) | `listContracts()` uma vez, resultado passado para `listContractsNeedingAttention(contracts)` (2 consultas) | Função reaproveitando outra sem reusar o resultado já carregado pelo chamador | `listContractsNeedingAttention` aceita `contracts` pré-carregado opcional | -2 consultas por carregamento da página de Contratos | Chamadas isoladas (dashboard gerencial, `contracts/actions.ts`) continuam buscando sozinhas — correto, pois não têm os contratos carregados antes |
+| `/agenda` (`getAgendaRangeData`) | `production_tasks`: 1 consulta SEM filtro de data — toda tarefa da organização, filtrada em JS | `production_tasks`: 1 consulta, mas com filtro `.or()` de período no banco | Carregamento desnecessário de registros e agregação em JS que deveria estar no banco — no cenário de referência (1.000 tarefas), toda visualização de agenda baixava as 1.000 linhas | Filtro `capture_date`/`production_deadline` no período via `.or()`; migration nova com 2 índices (`organization_id, capture_date` / `organization_id, production_deadline`) | Mesma contagem de consultas, mas poucas linhas trafegadas/filtradas em vez de toda a tabela — melhora com o volume, não com o número de chamadas | Índice não comprovado por `EXPLAIN ANALYZE` real (sem Postgres descartável) — justificado pelo padrão de acesso novo, a confirmar pelo proprietário |
+| `/trafego-pago/[clientId]` | 1 consulta a `ad_metrics_daily` POR campanha + 1 POR conjunto + 1 POR anúncio (N+1 clássico, paralelizado com `Promise.all` mas ainda N round-trips) | 1 consulta por NÍVEL (campanhas, conjuntos, anúncios) com `.in(entity_id)`, suportada pelo índice `ad_metrics_daily_entity_type_entity_id_date_idx` já existente | N+1 — o maior encontrado nesta auditoria; cresce linearmente com campanhas/conjuntos/anúncios do cliente (cenário de referência: "volume representativo") | `getAggregatedMetricsForEntities` (consulta em lote, agrega por entidade em memória) | De N consultas (uma por entidade) para 3 (uma por nível), independente de quantas campanhas/conjuntos/anúncios existam | Período de comparação (mês anterior) e laço de períodos de verba continuam com 1 consulta por conta de anúncio — volume baixo (poucas contas por cliente), não alterado |
+| `/financeiro`, `/contratos`, `/agenda`, `/trafego-pago` — revalidação após mutations | — | — | Auditado: `revalidatePath` só aparece em `lib/production/actions.ts`, sempre com caminhos específicos (nunca `/` ou layout inteiro) | Nenhuma correção necessária | — | Não há revalidação excessiva a corrigir nos módulos auditados |
+
+### Implementado
+
+- `lib/finance/metrics.ts`: `getPeriodFinancialRows` (cache() por
+  requisição) compartilhado por `getCompetenceRevenue`,
+  `getCompetenceExpenses`, `getDre` e `getClientProfitability`.
+- `lib/dashboard-gerencial/queries.ts` e `lib/finance/actions.ts`: `arr`
+  calculado como `mrr * 12` em vez de chamar `getArr()` (que repetia a
+  consulta de `getMrr()`).
+- `lib/finance/queries.ts`: `listPayables` aceita `clientId`.
+- `app/(app)/clientes/[id]/page.tsx`: usa `listPayables({ clientId })`
+  em vez de buscar todas as contas a pagar da organização.
+- `lib/crm-dashboard/queries.ts`: `leads` consultada uma vez em vez de
+  três.
+- `lib/contracts/queries.ts` e `app/(app)/contratos/page.tsx`:
+  `listContractsNeedingAttention` reaproveita os contratos já
+  carregados pela página.
+- `lib/scheduling/queries.ts`: filtro de período de `production_tasks`
+  movido para o banco (`.or()`).
+- `supabase/migrations/20261210090000_add_production_tasks_date_overlay_indexes.sql`:
+  2 índices novos, justificados pelo filtro acima (migration ainda não
+  aplicada — proprietário aplica manualmente, CLAUDE.md §0).
+- `lib/meta-marketing/queries.ts` e
+  `app/(app)/trafego-pago/[clientId]/page.tsx`:
+  `getAggregatedMetricsForEntities` substitui o N+1 de campanhas/
+  conjuntos/anúncios por 3 consultas em lote.
+- Testes de regressão novos (query count, não timing): `lib/finance/
+  metrics.test.ts`, `lib/finance/queries.test.ts`, `lib/crm-dashboard/
+  queries.test.ts`, `lib/contracts/queries.test.ts`, `lib/scheduling/
+  queries.test.ts`, `lib/meta-marketing/queries.test.ts`.
+
+### Não implementado (fora do que a evidência sustenta ou fora do pedido)
+
+- Paginação de `listProductionTasks` — exigiria UI nova (feature),
+  fora de "correção comprovadamente necessária sem funcionalidade
+  nova".
+- Qualquer alteração em RLS, autenticação, isolamento entre
+  organizações ou regime financeiro — nada tocado (preservados
+  integralmente, como exigido).
+- Cache global de dados privados — não usado em nenhum lugar; todo
+  `cache()` aplicado é por requisição (React Server Components),
+  nunca compartilhado entre usuários/organizações.
+- Benchmarks com dados fictícios no volume de referência (10 clientes,
+  3 usuários, 500 leads, 1.000 tarefas, 1.000 lançamentos, 10 contas de
+  anúncio, 365 dias de métricas) — não executados nesta sessão (sem
+  Postgres descartável disponível). As tabelas acima são estimativas
+  estáticas, não medições.
+
+### Validação
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (580 testes,
++9 novos focados em contagem de consultas), `npm run build` ✅. Nenhum
+acesso à VPS, produção ou credenciais reais nesta sessão. Migration nova
+criada mas **não aplicada** — pendente de execução manual pelo
+proprietário no Supabase (CLAUDE.md §0).
+
+### Pendências reais
+
+- Migration `20261210090000_add_production_tasks_date_overlay_indexes.sql`
+  precisa ser aplicada manualmente em produção pelo proprietário.
+- O ganho real (latência, não apenas contagem de consultas) só pode ser
+  confirmado pelo proprietário testando na aplicação hospedada — esta
+  sessão não tem como medir produção.
+- Itens do pedido original não cobertos nesta fase: auditoria de
+  arquitetura além do já feito na fase 1 (bundles JS, Docker interno,
+  configuração de produção Next.js), carga de Meta/Google além do N+1
+  corrigido, benchmarks reais.

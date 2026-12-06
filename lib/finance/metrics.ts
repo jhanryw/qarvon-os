@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
@@ -61,34 +62,73 @@ export async function getPaidExpenses(period: PeriodRange): Promise<number> {
   return sumAmount(data);
 }
 
-// 25. Receita por competência — nunca confundir com recebido (caixa).
-export async function getCompetenceRevenue(period: PeriodRange): Promise<number> {
+interface PeriodReceivableRow {
+  id: string;
+  amount: string;
+  category_id: string | null;
+  contract_id: string | null;
+  client_id: string | null;
+}
+interface PeriodPayableRow {
+  amount: string;
+  category_id: string | null;
+  client_id: string | null;
+}
+
+// getCompetenceRevenue, getDre e getClientProfitability consultavam
+// receivables (e getCompetenceExpenses, getDre e getClientProfitability
+// consultavam payables) com o EXATO mesmo filtro — competence_date no
+// período + status em aberto/pago — de forma independente. No dashboard
+// gerencial e no dashboard financeiro, que chamam as três juntas via
+// Promise.all, isso eram 3 leituras redundantes de receivables e 3 de
+// payables numa mesma requisição (auditoria de performance, fase 2).
+// cache() do React deduplica dentro da mesma requisição quando chamado
+// com o mesmo `period` (mesma referência, como ocorre nos dois
+// agregadores) — nunca entre requisições diferentes.
+const getPeriodFinancialRows = cache(async function getPeriodFinancialRows(
+  period: PeriodRange,
+): Promise<{ receivables: PeriodReceivableRow[]; payables: PeriodPayableRow[] }> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
-  const { data, error } = await supabase
-    .from("receivables")
-    .select("amount")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular receita por competência.", error);
-  return sumAmount(data);
+
+  const [receivablesResult, payablesResult] = await Promise.all([
+    supabase
+      .from("receivables")
+      .select("id, amount, category_id, contract_id, client_id")
+      .eq("organization_id", organizationId)
+      .gte("competence_date", period.from)
+      .lte("competence_date", period.to)
+      .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]),
+    supabase
+      .from("payables")
+      .select("amount, category_id, client_id")
+      .eq("organization_id", organizationId)
+      .gte("competence_date", period.from)
+      .lte("competence_date", period.to)
+      .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]),
+  ]);
+  if (receivablesResult.error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao calcular receita por competência.", receivablesResult.error);
+  }
+  if (payablesResult.error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao calcular despesa por competência.", payablesResult.error);
+  }
+  return {
+    receivables: (receivablesResult.data ?? []) as unknown as PeriodReceivableRow[],
+    payables: (payablesResult.data ?? []) as unknown as PeriodPayableRow[],
+  };
+});
+
+// 25. Receita por competência — nunca confundir com recebido (caixa).
+export async function getCompetenceRevenue(period: PeriodRange): Promise<number> {
+  const { receivables } = await getPeriodFinancialRows(period);
+  return sumAmount(receivables);
 }
 
 // 27. Despesa por competência.
 export async function getCompetenceExpenses(period: PeriodRange): Promise<number> {
-  const { organizationId } = await getTenantContext();
-  const supabase = await metricsClient();
-  const { data, error } = await supabase
-    .from("payables")
-    .select("amount")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular despesa por competência.", error);
-  return sumAmount(data);
+  const { payables } = await getPeriodFinancialRows(period);
+  return sumAmount(payables);
 }
 
 // Receita prevista: contas a receber ainda não totalmente recebidas,
@@ -290,30 +330,7 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
     ),
   );
 
-  const { data: receivables, error: receivablesError } = await supabase
-    .from("receivables")
-    .select("id, amount, category_id, contract_id")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (receivablesError) throw new AppError("DATABASE_ERROR", "Falha ao consultar receitas para a DRE.", receivablesError);
-
-  const { data: payables, error: payablesError } = await supabase
-    .from("payables")
-    .select("amount, category_id")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (payablesError) throw new AppError("DATABASE_ERROR", "Falha ao consultar despesas para a DRE.", payablesError);
-
-  const receivableRows = (receivables ?? []) as unknown as Array<{
-    id: string;
-    amount: string;
-    category_id: string | null;
-    contract_id: string | null;
-  }>;
+  const { receivables: receivableRows, payables } = await getPeriodFinancialRows(period);
   const contractReceivableIds = receivableRows.filter((r) => r.contract_id !== null).map((r) => r.id);
 
   // Receitas geradas por contrato têm a classificação em
@@ -376,7 +393,7 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
       applyRevenue(split.category_id, Number(split.amount));
     }
   }
-  for (const row of (payables ?? []) as unknown as Array<{ amount: string; category_id: string | null }>) {
+  for (const row of payables) {
     const category = row.category_id ? categoryById.get(row.category_id) : null;
     if (!category) continue;
     const amount = Number(row.amount);
@@ -467,30 +484,15 @@ export async function getClientProfitability(period: PeriodRange): Promise<Clien
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
 
-  const { data: receivables, error: receivablesError } = await supabase
-    .from("receivables")
-    .select("client_id, amount")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (receivablesError) throw new AppError("DATABASE_ERROR", "Falha ao consultar receita por cliente.", receivablesError);
-
-  const { data: payables, error: payablesError } = await supabase
-    .from("payables")
-    .select("client_id, amount")
-    .eq("organization_id", organizationId)
-    .gte("competence_date", period.from)
-    .lte("competence_date", period.to)
-    .in("status", ["PENDING", "PARTIALLY_PAID", "PAID"]);
-  if (payablesError) throw new AppError("DATABASE_ERROR", "Falha ao consultar custos por cliente.", payablesError);
+  const { receivables, payables } = await getPeriodFinancialRows(period);
 
   const revenueByClient = new Map<string, number>();
-  for (const row of (receivables ?? []) as unknown as Array<{ client_id: string; amount: string }>) {
+  for (const row of receivables) {
+    if (!row.client_id) continue;
     revenueByClient.set(row.client_id, (revenueByClient.get(row.client_id) ?? 0) + Number(row.amount));
   }
   const costByClient = new Map<string, number>();
-  for (const row of (payables ?? []) as unknown as Array<{ client_id: string | null; amount: string }>) {
+  for (const row of payables) {
     if (!row.client_id) continue;
     costByClient.set(row.client_id, (costByClient.get(row.client_id) ?? 0) + Number(row.amount));
   }

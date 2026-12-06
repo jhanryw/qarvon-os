@@ -248,12 +248,15 @@ export interface PayableWithPaidAmount extends Payable {
   paidAmount: number;
 }
 
-export async function listPayables(options: { status?: PayableStatus } = {}): Promise<PayableWithPaidAmount[]> {
+export async function listPayables(
+  options: { status?: PayableStatus; clientId?: string } = {},
+): Promise<PayableWithPaidAmount[]> {
   const { organizationId } = await getTenantContext();
   const supabase = await genericClient();
 
   let query = supabase.from("payables").select("*").eq("organization_id", organizationId);
   if (options.status) query = query.eq("status", options.status);
+  if (options.clientId) query = query.eq("client_id", options.clientId);
   const { data, error } = await query.order("due_date", { ascending: true });
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar contas a pagar.", error);
   const rows = (data ?? []) as unknown as Payable[];

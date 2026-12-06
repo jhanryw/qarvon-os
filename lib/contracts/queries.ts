@@ -384,13 +384,21 @@ export interface ContractAttentionItem extends ContractWithClient {
 // ACTIVE cujo ends_at já passou (devia ter sido encerrado/renovado) ou
 // está a até 30 dias de vencer. Calculado na consulta, não armazenado —
 // não depende de job/cron (Resend ainda não configurado, CLAUDE.md §14).
-export async function listContractsNeedingAttention(): Promise<ContractAttentionItem[]> {
-  const contracts = await listContracts();
+//
+// Aceita `contracts` já carregado para quem (como a página de Contratos)
+// já chamou listContracts() na mesma requisição — evita repetir as duas
+// consultas (contracts + clients) que listContracts() faz internamente
+// (auditoria de performance fase 2). Quem só precisa dos alertas (ex.:
+// dashboard gerencial) continua sem passar nada, e a função busca sozinha.
+export async function listContractsNeedingAttention(
+  contracts?: ContractWithClient[],
+): Promise<ContractAttentionItem[]> {
+  const resolvedContracts = contracts ?? (await listContracts());
   const today = new Date();
   const windowEnd = new Date(today);
   windowEnd.setDate(windowEnd.getDate() + EXPIRATION_ALERT_WINDOW_DAYS);
 
-  return contracts
+  return resolvedContracts
     .filter((c) => c.status === "ACTIVE" && c.ends_at)
     .map((c) => {
       const endsAt = new Date(`${c.ends_at}T00:00:00`);

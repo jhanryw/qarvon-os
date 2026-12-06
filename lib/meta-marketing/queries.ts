@@ -186,6 +186,66 @@ export async function listMetricsForEntity(
 // CLAUDE.md §7). Usado pelo dashboard individual (docs/specs/03-meta-marketing.md
 // §6) para indicadores do período, comparação com período anterior e as
 // tabelas de campanha/conjunto/anúncio.
+// Mesma agregação de getAggregatedMetricsForEntity, mas para VÁRIAS
+// entidades do mesmo tipo em uma única consulta (.in("entity_id", ...)),
+// suportada pelo índice ad_metrics_daily_entity_type_entity_id_date_idx.
+// Antes (auditoria de performance fase 2): o dashboard por cliente chamava
+// getAggregatedMetricsForEntity uma vez por campanha, uma vez por conjunto
+// e uma vez por anúncio — N consultas a ad_metrics_daily (uma por
+// entidade), em paralelo mas ainda N round-trips. Retorna um Map por
+// entityId para quem precisa do indicador agregado de cada uma.
+export async function getAggregatedMetricsForEntities(
+  entityType: MetricEntityType,
+  entityIds: string[],
+  options: ListMetricsOptions,
+): Promise<Map<string, AggregatedMetrics>> {
+  if (entityIds.length === 0) return new Map();
+
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_metrics_daily")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("entity_type", entityType)
+    .in("entity_id", entityIds)
+    .gte("date", options.since)
+    .lte("date", options.until);
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar métricas.", error);
+  }
+
+  const rowsByEntityId = new Map<string, typeof data>();
+  for (const row of data) {
+    const list = rowsByEntityId.get(row.entity_id) ?? [];
+    list.push(row);
+    rowsByEntityId.set(row.entity_id, list);
+  }
+
+  const result = new Map<string, AggregatedMetrics>();
+  for (const entityId of entityIds) {
+    const rows = rowsByEntityId.get(entityId) ?? [];
+    result.set(
+      entityId,
+      sumAggregatedMetrics(
+        rows.map((row) => ({
+          spend: row.spend,
+          impressions: row.impressions,
+          clicks: row.clicks,
+          leads: row.leads,
+          conversationsStarted: row.conversations_started,
+          purchases: row.purchases,
+          conversionValue: row.conversion_value,
+          addToCart: row.add_to_cart,
+        })),
+      ),
+    );
+  }
+  return result;
+}
+
 export async function getAggregatedMetricsForEntity(
   entityType: MetricEntityType,
   entityId: string,

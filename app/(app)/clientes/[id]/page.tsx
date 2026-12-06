@@ -57,7 +57,11 @@ export default async function ClientPage({ params }: ClientPageProps) {
     listServiceTypes({ includeInactive: true }),
     listContractsByClient(id),
     listReceivables({ clientId: id }),
-    listPayables().then((rows) => rows.filter((p) => p.client_id === id)),
+    // Antes: listPayables() sem filtro buscava TODAS as contas a pagar da
+    // organização (ilimitado, qualquer status) só para filtrar em JS a 1
+    // cliente — auditoria de performance fase 2. Agora filtra client_id no
+    // banco (índice payables_org_client_idx já existente).
+    listPayables({ clientId: id }),
     listProductionTasks({ clientId: id }),
     listAdAccountsForClient(id),
   ]);

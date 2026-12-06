@@ -7,7 +7,8 @@ vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 
-const { getContractedFutureRevenue } = await import("@/lib/finance/metrics");
+const { getContractedFutureRevenue, getDre, getClientProfitability, getCompetenceRevenue, getCompetenceExpenses } =
+  await import("@/lib/finance/metrics");
 
 function fakeContractsClient(rows: unknown[]) {
   const chain = {
@@ -16,6 +17,41 @@ function fakeContractsClient(rows: unknown[]) {
     then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
   };
   return { from: () => chain };
+}
+
+// Tabelas por nome, cada uma contando quantas vezes foi consultada — usado
+// para provar que getDre/getClientProfitability/getCompetenceRevenue/
+// getCompetenceExpenses não duplicam leitura de receivables/payables
+// internamente (auditoria de performance, fase 2: as quatro compartilham
+// getPeriodFinancialRows em vez de 3 SELECTs redundantes cada uma em
+// receivables e em payables).
+function fakeFinancialTablesClient(data: {
+  receivables?: unknown[];
+  payables?: unknown[];
+  financial_categories?: unknown[];
+  receivable_category_splits?: unknown[];
+  clients?: unknown[];
+}) {
+  const callsByTable = new Map<string, number>();
+  function chainFor(table: string) {
+    const rows = (data as Record<string, unknown[] | undefined>)[table] ?? [];
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      gte: () => chain,
+      lte: () => chain,
+      in: () => chain,
+      then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
+    };
+    return chain;
+  }
+  return {
+    from: (table: string) => {
+      callsByTable.set(table, (callsByTable.get(table) ?? 0) + 1);
+      return chainFor(table);
+    },
+    callsByTable,
+  };
 }
 
 beforeEach(() => {
@@ -118,5 +154,75 @@ describe("getContractedFutureRevenue", () => {
 
     const total = await getContractedFutureRevenue({ from: "2026-01-01", to: "2026-01-31" });
     expect(total).toBe(3000);
+  });
+});
+
+describe("getPeriodFinancialRows (consulta compartilhada)", () => {
+  const period = { from: "2026-01-01", to: "2026-01-31" };
+
+  it("getCompetenceRevenue consulta receivables exatamente uma vez", async () => {
+    const client = fakeFinancialTablesClient({
+      receivables: [{ id: "r1", amount: "100.00", category_id: null, contract_id: null, client_id: "c1" }],
+      payables: [],
+    });
+    createClient.mockResolvedValue(client);
+
+    const total = await getCompetenceRevenue(period);
+
+    expect(total).toBe(100);
+    expect(client.callsByTable.get("receivables")).toBe(1);
+  });
+
+  it("getCompetenceExpenses consulta payables exatamente uma vez", async () => {
+    const client = fakeFinancialTablesClient({
+      receivables: [],
+      payables: [{ amount: "40.00", category_id: null, client_id: null }],
+    });
+    createClient.mockResolvedValue(client);
+
+    const total = await getCompetenceExpenses(period);
+
+    expect(total).toBe(40);
+    expect(client.callsByTable.get("payables")).toBe(1);
+  });
+
+  it("getDre consulta receivables e payables exatamente uma vez cada (não duplica a leitura usada por outras métricas)", async () => {
+    const client = fakeFinancialTablesClient({
+      receivables: [{ id: "r1", amount: "100.00", category_id: "cat-rev", contract_id: null, client_id: "c1" }],
+      payables: [{ amount: "30.00", category_id: "cat-cost", client_id: "c1" }],
+      financial_categories: [
+        { id: "cat-rev", name: "Serviços", dre_group: "GROSS_REVENUE" },
+        { id: "cat-cost", name: "Equipe", dre_group: "DIRECT_COST" },
+      ],
+    });
+    createClient.mockResolvedValue(client);
+
+    const dre = await getDre(period);
+
+    expect(dre.grossRevenue).toBe(100);
+    expect(dre.directCosts).toBe(30);
+    // Antes da fase 2 da auditoria, getDre fazia sua PRÓPRIA consulta a
+    // receivables/payables (redundante com getCompetenceRevenue/
+    // getCompetenceExpenses/getClientProfitability quando chamadas juntas
+    // no mesmo dashboard) — agora reusa getPeriodFinancialRows.
+    expect(client.callsByTable.get("receivables")).toBe(1);
+    expect(client.callsByTable.get("payables")).toBe(1);
+  });
+
+  it("getClientProfitability consulta receivables e payables exatamente uma vez cada", async () => {
+    const client = fakeFinancialTablesClient({
+      receivables: [{ id: "r1", amount: "200.00", category_id: null, contract_id: null, client_id: "c1" }],
+      payables: [{ amount: "50.00", category_id: null, client_id: "c1" }],
+      clients: [{ id: "c1", trade_name: "Cliente 1" }],
+    });
+    createClient.mockResolvedValue(client);
+
+    const result = await getClientProfitability(period);
+
+    expect(result).toEqual([
+      { clientId: "c1", clientName: "Cliente 1", revenue: 200, directCosts: 50, contributionMargin: 150 },
+    ]);
+    expect(client.callsByTable.get("receivables")).toBe(1);
+    expect(client.callsByTable.get("payables")).toBe(1);
   });
 });

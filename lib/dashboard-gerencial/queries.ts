@@ -7,7 +7,6 @@ import {
   getCashBalance,
   getDre,
   getMrr,
-  getArr,
   getClientProfitability,
   summarizeRevenueByCategory,
   type PeriodRange,
@@ -90,7 +89,6 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     cashBalance,
     dre,
     mrr,
-    arr,
     clientProfitability,
     crm,
     overview,
@@ -106,7 +104,6 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     getCashBalance(today),
     getDre(period),
     getMrr(),
-    getArr(),
     getClientProfitability(period),
     getCrmDashboardData(period),
     getDashboardOverview(),
@@ -128,7 +125,10 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     period,
     financial: {
       mrr,
-      arr,
+      // ARR = MRR × 12 (mesma derivação de getArr, lib/finance/metrics.ts)
+      // calculado aqui em vez de chamar getArr(), que faria getMrr() de
+      // novo — auditoria de performance fase 2.
+      arr: mrr * 12,
       competenceRevenue,
       receivedRevenue,
       futureContractedRevenueAvailable: false,

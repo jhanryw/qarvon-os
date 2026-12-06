@@ -3,7 +3,11 @@ import { listContracts, listContractsNeedingAttention } from "@/lib/contracts/qu
 import { ContractsList } from "./contracts-list";
 
 export default async function ContratosPage() {
-  const [contracts, attention] = await Promise.all([listContracts(), listContractsNeedingAttention()]);
+  // listContractsNeedingAttention() reusa os contratos já carregados em vez
+  // de repetir as consultas de listContracts() (contracts + clients) uma
+  // segunda vez na mesma requisição (auditoria de performance fase 2).
+  const contracts = await listContracts();
+  const attention = await listContractsNeedingAttention(contracts);
 
   return (
     <div className="mx-auto max-w-4xl">

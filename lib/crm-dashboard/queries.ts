@@ -68,24 +68,20 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
 
   const [
     leadsResult,
-    leadsBySourceResult,
     proposalsResult,
     dealsResult,
     lostHistoryResult,
     lostStagesResult,
-    cohortLeadsResult,
     cohortDealsResult,
     contractedMrrResult,
   ] = await Promise.all([
+    // leadsReceived (contagem), leadsBySource e cohortLeadIds vinham de 3
+    // SELECTs independentes em "leads" com o EXATO mesmo filtro (org +
+    // created_at no período) — auditoria de performance fase 2. Uma
+    // única consulta com as colunas das três leituras supre todas.
     supabase
       .from("leads")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso),
-    supabase
-      .from("leads")
-      .select("lead_source_id, lead_sources(name)")
+      .select("id, lead_source_id, lead_sources(name)")
       .eq("organization_id", organizationId)
       .gte("created_at", fromIso)
       .lte("created_at", toIso),
@@ -117,12 +113,6 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
       .eq("organization_id", organizationId)
       .eq("stage_type", "LOST"),
     supabase
-      .from("leads")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso),
-    supabase
       .from("deals")
       .select("lead_id")
       .eq("organization_id", organizationId),
@@ -136,12 +126,10 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
 
   for (const [label, result] of [
     ["leads", leadsResult],
-    ["leads_by_source", leadsBySourceResult],
     ["proposals", proposalsResult],
     ["deals", dealsResult],
     ["lead_stage_history", lostHistoryResult],
     ["pipeline_stages", lostStagesResult],
-    ["cohort_leads", cohortLeadsResult],
     ["cohort_deals", cohortDealsResult],
     ["contracted_mrr", contractedMrrResult],
   ] as const) {
@@ -151,8 +139,10 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
     }
   }
 
+  const leadsInPeriod = leadsResult.data ?? [];
+
   const bySourceMap = new Map<string, LeadsBySource>();
-  for (const row of leadsBySourceResult.data ?? []) {
+  for (const row of leadsInPeriod) {
     const source = row.lead_sources as { name: string } | null;
     const key = row.lead_source_id ?? "none";
     const existing = bySourceMap.get(key);
@@ -181,14 +171,14 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
       ? null
       : deals.reduce((sum, deal) => sum + (deal.mrr ?? 0) + (deal.tcv ?? 0), 0) / deals.length;
 
-  const cohortLeadIds = new Set((cohortLeadsResult.data ?? []).map((l) => l.id));
+  const cohortLeadIds = new Set(leadsInPeriod.map((l) => l.id));
   const cohortDealsCount = (cohortDealsResult.data ?? []).filter((d) => cohortLeadIds.has(d.lead_id)).length;
   const cohortConversionRate = cohortLeadIds.size === 0 ? null : cohortDealsCount / cohortLeadIds.size;
 
   const contractedMrr = (contractedMrrResult.data ?? []).reduce((sum, row) => sum + row.amount, 0);
 
   return {
-    leadsReceived: leadsResult.count ?? 0,
+    leadsReceived: leadsInPeriod.length,
     leadsBySource: Array.from(bySourceMap.values()).sort((a, b) => b.count - a.count),
     proposalsCount: proposalsResult.count ?? 0,
     dealsCount: deals.length,

@@ -4,6 +4,7 @@ import { getTenantContext } from "@/lib/auth/tenant-context";
 import { getClientById } from "@/lib/clients/queries";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import {
+  getAggregatedMetricsForEntities,
   getAggregatedMetricsForEntity,
   listAdAccountIdsForBudgetPeriod,
   listAdAccountsForClient,
@@ -106,37 +107,51 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: previousSince, until: previousUntil }),
     ]);
 
+    // Antes (auditoria de performance fase 2): uma consulta a
+    // ad_metrics_daily POR campanha/conjunto/anúncio (N+1) — mesmo
+    // paralelizadas via Promise.all, ainda N round-trips. Agora uma única
+    // consulta por nível, com .in(entity_id) para todas as entidades
+    // daquele nível (getAggregatedMetricsForEntities).
     const campaigns = await listCampaignsForAccount(selectedAccount.id);
-    campaignRows = await Promise.all(
-      campaigns.map(async (campaign) => ({
-        id: campaign.id,
-        name: campaign.name,
-        status: campaign.status,
-        metrics: await getAggregatedMetricsForEntity("CAMPAIGN", campaign.id, { since, until }),
-      })),
+    const campaignMetrics = await getAggregatedMetricsForEntities(
+      "CAMPAIGN",
+      campaigns.map((c) => c.id),
+      { since, until },
     );
+    campaignRows = campaigns.map((campaign) => ({
+      id: campaign.id,
+      name: campaign.name,
+      status: campaign.status,
+      metrics: campaignMetrics.get(campaign.id) ?? EMPTY_METRICS,
+    }));
 
     const adSetsByCampaign = await Promise.all(campaigns.map((campaign) => listAdSetsForCampaign(campaign.id)));
     const allAdSets = adSetsByCampaign.flat();
-    adSetRows = await Promise.all(
-      allAdSets.map(async (adSet) => ({
-        id: adSet.id,
-        name: adSet.name,
-        status: adSet.status,
-        metrics: await getAggregatedMetricsForEntity("AD_SET", adSet.id, { since, until }),
-      })),
+    const adSetMetrics = await getAggregatedMetricsForEntities(
+      "AD_SET",
+      allAdSets.map((adSet) => adSet.id),
+      { since, until },
     );
+    adSetRows = allAdSets.map((adSet) => ({
+      id: adSet.id,
+      name: adSet.name,
+      status: adSet.status,
+      metrics: adSetMetrics.get(adSet.id) ?? EMPTY_METRICS,
+    }));
 
     const adsByAdSet = await Promise.all(allAdSets.map((adSet) => listAdsForAdSet(adSet.id)));
     const allAds = adsByAdSet.flat();
-    adRows = await Promise.all(
-      allAds.map(async (ad) => ({
-        id: ad.id,
-        name: ad.name,
-        status: ad.status,
-        metrics: await getAggregatedMetricsForEntity("AD", ad.id, { since, until }),
-      })),
+    const adMetrics = await getAggregatedMetricsForEntities(
+      "AD",
+      allAds.map((ad) => ad.id),
+      { since, until },
     );
+    adRows = allAds.map((ad) => ({
+      id: ad.id,
+      name: ad.name,
+      status: ad.status,
+      metrics: adMetrics.get(ad.id) ?? EMPTY_METRICS,
+    }));
 
     const recentSyncs = await listSyncLogForAccount(selectedAccount.id, 1);
     const lastSync = recentSyncs[0];

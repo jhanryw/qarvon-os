@@ -8,6 +8,7 @@ interface Filterable<T> {
   in(column: string, values: string[]): Promise<{ data: T[] | null; error: { message: string } | null }>;
   gte(column: string, value: string): Filterable<T>;
   lte(column: string, value: string): Filterable<T>;
+  or(filters: string): Filterable<T>;
   order(column: string, opts: { ascending: boolean }): Promise<{ data: T[] | null; error: { message: string } | null }>;
   maybeSingle(): Promise<{ data: T | null; error: { message: string } | null }>;
 }
@@ -87,10 +88,24 @@ export async function getAgendaRangeData(from: string, to: string): Promise<Agen
     }
   }
 
+  // Antes (auditoria de performance fase 2): buscava TODAS as tarefas de
+  // produção da organização (sem filtro de data nenhum) e filtrava em
+  // JavaScript pelas que caem no período da agenda — no cenário de
+  // referência (1.000 tarefas), toda visualização de agenda baixava as
+  // 1.000 linhas para descartar a maioria. Agora o filtro de período vai
+  // para o banco (capture_date OU production_deadline dentro do range),
+  // suportado pelos índices da migration
+  // 20261210090000_add_production_tasks_date_overlay_indexes.sql.
+  const fromDate = from.slice(0, 10);
+  const toDate = to.slice(0, 10);
   const { data: tasks, error: tasksError } = await supabase
     .from("production_tasks")
     .select("id, title, client_id, responsible_profile_id, capture_date, production_deadline")
     .eq("organization_id", organizationId)
+    .or(
+      `and(capture_date.gte.${fromDate},capture_date.lte.${toDate}),` +
+        `and(production_deadline.gte.${fromDate},production_deadline.lte.${toDate})`,
+    )
     .order("id", { ascending: true });
 
   if (tasksError) {
@@ -100,7 +115,7 @@ export async function getAgendaRangeData(from: string, to: string): Promise<Agen
 
   const productionOverlay: ProductionOverlayItem[] = [];
   for (const task of tasks ?? []) {
-    if (task.capture_date && task.capture_date >= from.slice(0, 10) && task.capture_date <= to.slice(0, 10)) {
+    if (task.capture_date && task.capture_date >= fromDate && task.capture_date <= toDate) {
       productionOverlay.push({
         id: task.id,
         title: task.title,
@@ -112,8 +127,8 @@ export async function getAgendaRangeData(from: string, to: string): Promise<Agen
     }
     if (
       task.production_deadline &&
-      task.production_deadline >= from.slice(0, 10) &&
-      task.production_deadline <= to.slice(0, 10)
+      task.production_deadline >= fromDate &&
+      task.production_deadline <= toDate
     ) {
       productionOverlay.push({
         id: task.id,
