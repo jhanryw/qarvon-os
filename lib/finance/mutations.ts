@@ -567,8 +567,16 @@ export async function generatePayablesForOrganization(
   const month = today.getMonth();
   const competenceDate = clampDay(year, month, 1);
 
+  // Comparação por mês-calendário (slice 0,7 = "YYYY-MM"), não por dia
+  // exato: mesma convenção usada em generateReceivablesForOrganization
+  // (docs/DECISIONS.md #65) — uma despesa recorrente que começa ou
+  // termina no MEIO do mês ainda gera a conta inteira daquele mês. A
+  // comparação anterior usava clampDay(year, month, 28) como limite
+  // superior do starts_at, o que excluía incorretamente templates
+  // começando nos dias 29–31 do mês vigente (meses com 29-31 dias).
+  const competenceMonth = competenceDate.slice(0, 7);
   const rows = (templates ?? [])
-    .filter((t) => t.starts_at <= clampDay(year, month, 28) && (!t.ends_at || t.ends_at >= competenceDate))
+    .filter((t) => t.starts_at.slice(0, 7) <= competenceMonth && (!t.ends_at || t.ends_at.slice(0, 7) >= competenceMonth))
     .map((t) => ({
       organization_id: organizationId,
       supplier_name: t.supplier_name,

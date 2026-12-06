@@ -17,9 +17,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient }));
 const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 
-const { registerReceivablePayment, registerPayablePayment, generateReceivablesForOrganization } = await import(
-  "@/lib/finance/mutations"
-);
+const {
+  registerReceivablePayment,
+  registerPayablePayment,
+  generateReceivablesForOrganization,
+  generatePayablesForOrganization,
+} = await import("@/lib/finance/mutations");
 
 beforeEach(() => {
   getTenantContext.mockReset();
@@ -146,6 +149,84 @@ describe("generateReceivablesForOrganization — vigência contratual (starts_at
 
     expect(result).toEqual({ created: 0 });
     expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("generatePayablesForOrganization — vigência da despesa recorrente (starts_at/ends_at)", () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const daysInCurrentMonth = new Date(year, month + 1, 0).getDate();
+
+  function fakePayablesClient(templates: unknown[], insertedPayables: unknown[]) {
+    return {
+      from(table: string) {
+        if (table === "recurring_expense_templates") {
+          return { select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: templates, error: null }) }) }) };
+        }
+        if (table === "payables") {
+          return { upsert: () => ({ select: () => Promise.resolve({ data: insertedPayables, error: null }) }) };
+        }
+        throw new Error(`tabela inesperada no teste: ${table}`);
+      },
+    };
+  }
+
+  it("gera a conta quando a despesa recorrente começa no fim do mês vigente (dias 29-31)", async () => {
+    if (daysInCurrentMonth < 29) return; // mês sem dia 29 (fevereiro em ano não-bissexto) — pula o cenário
+    const template = {
+      id: "t1",
+      supplier_name: "Fornecedor X",
+      category_id: null,
+      cost_center_id: null,
+      amount: "300.00",
+      due_day: 5,
+      starts_at: ymd(year, month, daysInCurrentMonth),
+      ends_at: null,
+    };
+    const supabase = fakePayablesClient([template], [{ id: "p1" }]);
+
+    const result = await generatePayablesForOrganization("org-1", supabase as never);
+
+    expect(result).toEqual({ created: 1 });
+  });
+
+  it("não gera a conta para despesa recorrente cujo ends_at já passou (mês anterior)", async () => {
+    const pastMonth = new Date(year, month - 1, 1);
+    const template = {
+      id: "t2",
+      supplier_name: "Fornecedor Y",
+      category_id: null,
+      cost_center_id: null,
+      amount: "300.00",
+      due_day: 5,
+      starts_at: ymd(pastMonth.getFullYear(), pastMonth.getMonth() - 1, 1),
+      ends_at: ymd(pastMonth.getFullYear(), pastMonth.getMonth(), 28),
+    };
+    const supabase = fakePayablesClient([template], []);
+
+    const result = await generatePayablesForOrganization("org-1", supabase as never);
+
+    expect(result).toEqual({ created: 0 });
+  });
+
+  it("não gera a conta antecipadamente para despesa recorrente cujo starts_at é no mês seguinte", async () => {
+    const futureMonth = new Date(year, month + 1, 1);
+    const template = {
+      id: "t3",
+      supplier_name: "Fornecedor Z",
+      category_id: null,
+      cost_center_id: null,
+      amount: "300.00",
+      due_day: 5,
+      starts_at: ymd(futureMonth.getFullYear(), futureMonth.getMonth(), 1),
+      ends_at: null,
+    };
+    const supabase = fakePayablesClient([template], []);
+
+    const result = await generatePayablesForOrganization("org-1", supabase as never);
+
+    expect(result).toEqual({ created: 0 });
   });
 });
 

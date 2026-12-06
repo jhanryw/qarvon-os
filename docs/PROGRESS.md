@@ -2119,14 +2119,42 @@ Pendente de aplicação manual pelo proprietário.
 `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (524 passed
 | 1 skipped — 17 testes novos), `npm run build` ✅.
 
+### Etapa 4 — parte 2: revisão de rateios, precisão monetária, despesas recorrentes e consistência
+
+- **Precisão monetária**: confirmado — todo valor monetário em todas as
+  migrations financeiras (`receivables`, `payables`,
+  `receivable_payments`, `payable_payments`, `recurring_expense_templates`,
+  `contracts.monthly_value`/`total_value`, `contract_services.allocated_amount`)
+  usa `numeric(14, 2)`. Nenhum `float`/`real`/`double precision` em
+  coluna monetária no schema.
+- **Rateios financeiros** (`lib/finance/allocations.ts`): revisado —
+  `saveContractServiceAllocations` já valida que a soma do rateio bate
+  exatamente (tolerância 0.01) com o valor cobrado do contrato
+  (mensal se RECURRING, total se ONE_TIME), e todas as consultas são
+  isoladas por `organization_id`. Nenhum bug encontrado.
+- **Despesas recorrentes** — bug real encontrado e corrigido: mesmo tipo
+  de gap de vigência que contratos tinham. `generatePayablesForOrganization`
+  comparava `starts_at` contra `clampDay(year, month, 28)`, excluindo
+  incorretamente despesas recorrentes que começam nos dias 29–31 do mês
+  vigente. Corrigido com a mesma comparação por mês-calendário usada em
+  contratos (`docs/DECISIONS.md` #66).
+- **Consistência DRE/fluxo de caixa/dashboard**: a nova "receita
+  contratada futura" é puramente aditiva ao retorno do dashboard — não
+  entra em nenhum cálculo de DRE (competência) ou saldo de caixa
+  (regime de caixa), então não há risco de double-counting.
+
+### Arquivos adicionais alterados (parte 2)
+
+`lib/finance/mutations.ts`, `lib/finance/mutations.test.ts`, `docs/DECISIONS.md`.
+
+### Validação técnica (parte 2)
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (527 passed
+| 1 skipped — 3 testes novos), `npm run build` ✅.
+
 ### Pendências desta etapa
 
 - Aplicar `20261209110000_atomic_payment_registration_rpcs.sql`
   manualmente no Supabase.
-- Restante da Etapa 4 ainda não revisado: rateios financeiros (revisão
-  da estrutura de `contract_services`/splits em si, além do que o
-  faturamento já usa), precisão monetária (confirmar `numeric` em todo
-  lugar), despesas recorrentes (verificar se `recurring_expense_templates`
-  tem o mesmo tipo de gap de vigência que contratos tinham), e
-  consistência entre DRE/fluxo de caixa/dashboard (incluindo a nova
-  "receita contratada futura").
+- Etapa 4 concluída. Seguir para Etapa 5 (segurança e checklist de
+  implantação).

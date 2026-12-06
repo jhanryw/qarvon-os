@@ -946,3 +946,13 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    Nenhuma das duas correções altera o schema de negócio nem a regra de
    "uma mensalidade por mês de competência" já aprovada — são correções
    de bug, não mudança de regra.
+66. **Etapa 4 — mesmo bug de vigência também existia em despesas
+   recorrentes.** Ao revisar "despesas recorrentes" (item explícito da
+   Etapa 4) depois de corrigir o filtro de vigência de contratos (#65),
+   encontrado o mesmo tipo de problema em
+   `generatePayablesForOrganization`: o limite superior de `starts_at`
+   usava `clampDay(year, month, 28)`, excluindo incorretamente templates
+   de despesa recorrente que começam nos dias 29–31 do mês vigente (em
+   meses com 29 a 31 dias). Corrigido com a mesma comparação por
+   mês-calendário (`slice(0, 7)`) já usada em contratos — consistência
+   entre as duas funções de geração financeira.
