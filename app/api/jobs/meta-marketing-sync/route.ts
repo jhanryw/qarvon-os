@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
+import { mapWithConcurrency } from "@/lib/concurrency";
 
 // Agendamento periódico da sincronização Meta Marketing
 // (docs/specs/03-meta-marketing.md §4 — "~1x/hora, configurável"). Este
@@ -20,6 +21,22 @@ import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-mark
 // quem tem o segredo o invoca), nunca um organization_id vindo da
 // requisição.
 const DEFAULT_INTERVAL_MINUTES = 60;
+
+// Auditoria de performance (fase 4, frente F): antes, Promise.all
+// processava TODAS as contas pendentes em paralelo, sem limite — na VPS
+// real (2 vCPUs, compartilhada com dezenas de outros containers), várias
+// contas pendentes na mesma janela disparavam N sincronizações
+// simultâneas (cada uma chamando a Marketing API e fazendo upserts em
+// lote). Limite padrão de 2 (um por vCPU), configurável sem rebuild via
+// variável de ambiente — nunca infraestrutura nova (Redis/filas/workers).
+const DEFAULT_SYNC_CONCURRENCY = 2;
+
+function resolveSyncConcurrency(): number {
+  const raw = process.env.META_MARKETING_SYNC_CONCURRENCY;
+  if (!raw) return DEFAULT_SYNC_CONCURRENCY;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_CONCURRENCY;
+}
 
 function isValidSecret(received: string, expected: string): boolean {
   const receivedBuffer = Buffer.from(received);
@@ -75,8 +92,7 @@ export async function POST(request: Request) {
   // corrompendo sync_log. Por isso cada conta é isolada em seu próprio
   // try/catch: essa falha (e qualquer outra) nunca pode interromper a
   // varredura das demais contas de outras organizações.
-  const results = await Promise.all(
-    due.map(async ({ adAccount, organizationTimezone }) => {
+  const results = await mapWithConcurrency(due, resolveSyncConcurrency(), async ({ adAccount, organizationTimezone }) => {
       try {
         const syncLog = await runIncrementalSync(adAccount.id, {
           organizationId: adAccount.organization_id,
@@ -97,7 +113,7 @@ export async function POST(request: Request) {
           error: message,
         };
       }
-    }),
+    },
   );
 
   return NextResponse.json({
