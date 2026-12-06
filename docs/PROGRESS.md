@@ -2431,3 +2431,152 @@ com dependência bloqueada por FK RESTRICT. `npm run typecheck` ✅,
   pronta, sem UI.
 - Relatório final de 9 partes do pedido original — ainda não compilado
   (depende de concluir Etapas 3 e 5).
+
+## Correções Meta Marketing (sync/importação/erro genérico) + Etapa 4 (gestão de contas) + exclusão financeira — 2026-12-06
+
+Resposta ao relato do proprietário: vincular a conta Luzanni
+(378418208418317, UNSETTLED) e tentar sincronizar/importar 365 dias
+respondeu "Não foi possível completar a operação. Tente novamente.",
+sem referência.
+
+### Causa raiz identificada (sem acesso a produção — hipóteses confirmadas por leitura de código, não por reprodução real)
+
+Dois bugs reais, independentes, auditados em `lib/meta-marketing/{sync,errors}.ts`
+e `app/(app)/configuracoes/integracoes/meta-marketing/actions.ts`:
+
+1. `runHistoricalImportAction`/`runHistoricalImport` nunca lançam — toda
+   falha é capturada e vira `syncLog.status = "FAILED"`. Se a falha
+   ocorre ANTES do primeiro chunk (token rejeitado, conta inacessível,
+   erro de banco), `chunkErrors` permanece vazio. A Server Action
+   checava só `chunkErrors.length`, então reportava **sucesso** para a
+   UI mesmo com a importação totalmente falha. Corrigido: a action
+   agora também verifica `syncLog.status === "FAILED"`.
+2. `toAppError` (erros vindos diretamente da Meta API) nunca gerava
+   `correlationId` nem registrava log estruturado — ao contrário dos
+   erros de RPC/Supabase (`lib/meta-marketing/integration.ts`, que já
+   usava `classifyMetaMarketingDbError`/`logMetaMarketingFailure`).
+   Combinado com `friendlyMessage()` não tratando `DATABASE_ERROR`/
+   `SYNC_ALREADY_RUNNING` (caía no `default` totalmente genérico, sem
+   referência), um erro real virava a mensagem exatamente como
+   relatada. Corrigido nos dois pontos.
+3. Bug adicional encontrado (regra explícita de `docs/specs/
+   03-meta-marketing.md` §4 violada): `runHistoricalImport` chamava
+   `touchLastSyncedAt` incondicionalmente, mesmo quando a importação
+   terminava com `chunkErrors.length > 0` (falha parcial) —
+   `last_synced_at` avançava apesar da falha. Corrigido: só avança
+   quando todos os chunks tiveram sucesso.
+4. Hipótese não confirmável sem logs de produção (`fbtrace_id`/HTTP
+   status reais daquela chamada): o nome exibido como o próprio ID
+   numérico é um padrão conhecido da Graph API para contas recebidas
+   via parceria/Business Manager quando o token não tem visibilidade
+   completa do ativo compartilhado (asset sharing sem `business_management`
+   completo). Não implementado "o ajuste" porque a causa raiz exigiria
+   confirmação contra uma resposta real da API — em vez disso, a UI
+   agora **avisa explicitamente** quando `name === meta_account_id`
+   (`ad-accounts-panel.tsx`), nunca mais um dado incompleto apresentado
+   como se fosse completo (CLAUDE.md §7).
+5. Investigado e não alterado (sem evidência de bug): paginação
+   (`getAllPages`/`paging.next`, com limite de segurança `MAX_PAGES`),
+   rate limit/retry com backoff (`isRetryableMetaError`, já cobre os
+   códigos documentados em `docs/REFERENCES.md`), timeout (`AbortController`,
+   30s), divisão em lotes de 90 dias (`HISTORICAL_CHUNK_DAYS`), upsert
+   idempotente por `(organization_id, meta_id)`/`(..., entity_type,
+   entity_id, date)`, distinção `null` (indisponível) vs `0`
+   (`normalizeInsightRow`) — toda essa parte já estava correta.
+
+### Correções de observabilidade (Etapa 2 do pedido)
+
+- `lib/meta-marketing/errors.ts` (`toAppError`): agora gera
+  `correlationId` e chama `logMetaMarketingFailure` sempre, com um novo
+  caso `META_API_ERROR` específico para objeto/conta inacessível (HTTP
+  404 ou código 100/subcódigo 33 — catálogo do Airbyte, `docs/REFERENCES.md`).
+  Pendência genuína: "pendência financeira efetivamente reportada pela
+  Meta" não tem código confirmado sem uma resposta real da API para uma
+  conta nessa condição — não implementado um caso específico para não
+  adivinhar (CLAUDE.md §7); continua caindo em `META_API_ERROR` genérico,
+  mas agora SEMPRE com correlationId e log.
+- `lib/meta-marketing/sync.ts` e `lib/meta-marketing/mutations.ts`:
+  todo `DATABASE_ERROR` lançado por estes dois módulos passa por um
+  novo helper `dbFail()` (correlationId + `logMetaMarketingFailure` com
+  `stage: "persistence"` e o nome da função de origem) — antes, a
+  maioria desses erros não tinha nem correlationId nem log estruturado.
+- `friendlyMessage()` em `.../meta-marketing/actions.ts` e `.../trafego-pago/[clientId]/actions.ts`:
+  casos explícitos para `DATABASE_ERROR`/`SYNC_ALREADY_RUNNING`/
+  `HAS_DEPENDENCIES` — nenhum deles mais cai no texto 100% genérico sem
+  referência.
+
+### Etapa 4 — ações administrativas de contas de anúncio
+
+Migration `20261209150000_add_ad_account_admin_management_columns.sql`:
+`ad_accounts.auto_sync_enabled` (default true) e `ad_accounts.removed_at`
+(soft delete). Novas mutations (`lib/meta-marketing/mutations.ts`):
+`setAdAccountAutoSyncEnabled`, `removeAdAccountLocally` (nunca afeta a
+Meta nem métricas já sincronizadas; desvincula do cliente e desativa
+auto-sync), `deleteAdAccountMetrics` (só `ad_metrics_daily`, nunca o
+token/outras contas/hierarquia de campanhas — `createAdminClient()`
+pelo mesmo motivo de RLS documentado em `sync.ts`). `listAdAccounts`
+agora filtra `removed_at is null`; `importDiscoveredAdAccounts` limpa
+`removed_at` automaticamente quando a conta reaparece na descoberta
+(rediscovery — comportamento avisado na UI, não silencioso).
+`listAdAccountsDueForSync`/`listAllAdAccountsDueForSync` agora respeitam
+`auto_sync_enabled`/`removed_at`. UI em `ad-accounts-panel.tsx`: botões
+"Desativar/Reativar sync automática", "Excluir métricas importadas" e
+"Remover localmente" (com `ConfirmDialog` reaproveitado, explicando a
+consequência de cada ação antes de confirmar).
+
+### Etapa 5 — exclusão/desativação (continuação de `0e083e5`/`8b76d8d`)
+
+Auditoria do estado atual: clientes, leads, propostas (rascunho),
+contratos (rascunho), pagamentos/recebimentos (estorno), despesas
+recorrentes, tarefas de produção, comentários de tarefa e compromissos
+já têm UI completa (confirmado em `8b76d8d`). Gap real encontrado e
+corrigido nesta etapa: **contas financeiras, categorias financeiras e
+centros de custo** (`financial_accounts`/`financial_categories`/
+`cost_centers`) tinham a coluna `active` e RLS de UPDATE desde a
+migration original, mas nenhuma mutation/UI para desativar/reativar —
+só criação. Novas mutations `setFinancialAccountActive`/
+`setFinancialCategoryActive`/`setCostCenterActive` + ações + toggle na
+UI (`financeiro/contas/finance-setup-panel.tsx`), mesmo padrão de
+`setRecurringExpenseTemplateActive` (nunca excluir — já usados em
+lançamentos/FK RESTRICT; desativar impede uso em cadastro novo sem
+afetar histórico).
+
+**Não auditado nesta etapa** (fora do escopo do bug relatado, para não
+expandir demais uma única entrega — CLAUDE.md §3): modelos de contrato
+(`contract_templates`, só tem create/update/duplicate, sem desativar/
+excluir), modelos de relatório (não existe tabela — os 5 modelos do
+relatório semanal da Meta são constantes de código, não cadastro do
+usuário, então não se aplica), serviços (`service_types`, já tem
+`active` e uma tela própria em `/configuracoes/servicos` não
+re-verificada aqui).
+
+### Validação
+
+`npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (568 testes,
++13 novos: `mutations.test.ts` dos dois módulos, `sync.test.ts`
+regressão do bug de falso-sucesso, `errors.test.ts` correlationId),
+`npm run build` ✅. Nenhuma chamada real à Meta API nem a produção/VPS
+nesta sessão (restrição do pedido) — as hipóteses de causa raiz #1-#3
+são confirmadas por leitura/teste de código; #4 e a pendência financeira
+em #5 (item de observabilidade) dependem de confirmação do proprietário
+testando de novo em produção com os logs `[meta-marketing:error]`
+agora disponíveis.
+
+### Pendências reais
+
+- Não reproduzido contra a Meta API real (sem credenciais/produção
+  nesta sessão) — o próximo teste do proprietário na conta Luzanni deve
+  mostrar uma mensagem específica com `(ref: ...)` em vez da genérica;
+  se ainda aparecer genérica, o `ref` agora permite localizar a causa
+  exata no log do servidor (`[meta-marketing:error]`).
+- Código de erro específico para "pendência financeira" (Etapa 1 do
+  pedido) não implementado — nenhum código/subcódigo confirmado sem uma
+  resposta real da Meta para uma conta nessa condição.
+- Etapa 3 (robustez da importação histórica via infraestrutura de jobs
+  existente) não alterada nesta etapa — a arquitetura de chunks
+  síncronos já auditada permanece; nenhum timeout real foi reproduzido
+  para justificar reescrevê-la agora.
+- Etapa 6 (suite de regressão completa dos 15 itens do pedido) não
+  implementada integralmente — só os cenários diretamente ligados aos
+  bugs corrigidos nesta etapa têm teste novo.
+- Modelos de contrato sem desativar/excluir (ver "não auditado" acima).

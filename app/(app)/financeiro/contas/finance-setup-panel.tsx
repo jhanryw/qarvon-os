@@ -8,6 +8,9 @@ import {
   createFinancialAccountAction,
   createFinancialCategoryAction,
   createCostCenterAction,
+  setFinancialAccountActiveAction,
+  setFinancialCategoryActiveAction,
+  setCostCenterActiveAction,
 } from "@/lib/finance/actions";
 import type { FinancialAccount, FinancialCategory, CostCenter } from "@/lib/finance/queries";
 
@@ -84,6 +87,40 @@ export function FinanceSetupPanel({
     }
   }
 
+  // Desativar/reativar nunca apaga o registro (CLAUDE.md §6) — histórico
+  // de pagamentos/recebimentos/despesas já lançados com ele permanece
+  // intacto; só some dos seletores de cadastro novo quando inativo
+  // (listas aqui sempre mostram os dois estados, para poder reativar).
+  async function handleToggleAccount(account: FinancialAccount) {
+    setError(null);
+    const result = await setFinancialAccountActiveAction({ financialAccountId: account.id, active: !account.active });
+    if (result.status === "success" && result.account) {
+      setAccounts((prev) => prev.map((a) => (a.id === account.id ? result.account! : a)));
+    } else {
+      setError(result.message ?? "Falha ao atualizar conta financeira.");
+    }
+  }
+
+  async function handleToggleCategory(category: FinancialCategory) {
+    setError(null);
+    const result = await setFinancialCategoryActiveAction({ financialCategoryId: category.id, active: !category.active });
+    if (result.status === "success" && result.category) {
+      setCategories((prev) => prev.map((c) => (c.id === category.id ? result.category! : c)));
+    } else {
+      setError(result.message ?? "Falha ao atualizar categoria financeira.");
+    }
+  }
+
+  async function handleToggleCostCenter(costCenter: CostCenter) {
+    setError(null);
+    const result = await setCostCenterActiveAction({ costCenterId: costCenter.id, active: !costCenter.active });
+    if (result.status === "success" && result.costCenter) {
+      setCostCenters((prev) => prev.map((c) => (c.id === costCenter.id ? result.costCenter! : c)));
+    } else {
+      setError(result.message ?? "Falha ao atualizar centro de custo.");
+    }
+  }
+
   return (
     <div className="space-y-8">
       {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -92,8 +129,14 @@ export function FinanceSetupPanel({
         <h2 className="mb-2 text-sm font-semibold text-foreground">Contas financeiras</h2>
         <ul className="mb-3 space-y-1">
           {accounts.map((a) => (
-            <li key={a.id} className="text-sm text-foreground">
-              {a.name} — {a.type} — saldo inicial {Number(a.initial_balance).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+            <li key={a.id} className="flex items-center justify-between gap-2 text-sm text-foreground">
+              <span className={a.active ? undefined : "text-foreground-muted line-through"}>
+                {a.name} — {a.type} — saldo inicial {Number(a.initial_balance).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                {!a.active && " (inativa)"}
+              </span>
+              <Button type="button" variant="ghost" onClick={() => handleToggleAccount(a)}>
+                {a.active ? "Desativar" : "Reativar"}
+              </Button>
             </li>
           ))}
         </ul>
@@ -113,8 +156,14 @@ export function FinanceSetupPanel({
         <h2 className="mb-2 text-sm font-semibold text-foreground">Categorias financeiras</h2>
         <ul className="mb-3 space-y-1">
           {categories.map((c) => (
-            <li key={c.id} className="text-sm text-foreground">
-              {c.name} — {c.kind === "REVENUE" ? "Receita" : "Despesa"} — {DRE_GROUP_LABEL[c.dre_group]}
+            <li key={c.id} className="flex items-center justify-between gap-2 text-sm text-foreground">
+              <span className={c.active ? undefined : "text-foreground-muted line-through"}>
+                {c.name} — {c.kind === "REVENUE" ? "Receita" : "Despesa"} — {DRE_GROUP_LABEL[c.dre_group]}
+                {!c.active && " (inativa)"}
+              </span>
+              <Button type="button" variant="ghost" onClick={() => handleToggleCategory(c)}>
+                {c.active ? "Desativar" : "Reativar"}
+              </Button>
             </li>
           ))}
         </ul>
@@ -152,7 +201,15 @@ export function FinanceSetupPanel({
         <h2 className="mb-2 text-sm font-semibold text-foreground">Centros de custo</h2>
         <ul className="mb-3 space-y-1">
           {costCenters.map((c) => (
-            <li key={c.id} className="text-sm text-foreground">{c.name}</li>
+            <li key={c.id} className="flex items-center justify-between gap-2 text-sm text-foreground">
+              <span className={c.active ? undefined : "text-foreground-muted line-through"}>
+                {c.name}
+                {!c.active && " (inativo)"}
+              </span>
+              <Button type="button" variant="ghost" onClick={() => handleToggleCostCenter(c)}>
+                {c.active ? "Desativar" : "Reativar"}
+              </Button>
+            </li>
           ))}
         </ul>
         <div className="flex gap-2">

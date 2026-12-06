@@ -30,6 +30,8 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Registro não encontrado.";
     case "NO_ACCESS":
       return "Você não tem permissão para esta ação.";
+    case "DATABASE_ERROR":
+      return "Falha ao salvar/consultar dados de tráfego pago no banco de dados.";
     default:
       return "Não foi possível completar a operação. Tente novamente.";
   }
@@ -40,7 +42,9 @@ function mapError<T>(error: unknown, logLabel: string): ActionResult<T> {
     return { success: false, message: error.issues[0]?.message ?? "Dados inválidos." };
   }
   if (error instanceof AppError) {
-    return { success: false, message: friendlyMessage(error.code) };
+    const base = friendlyMessage(error.code);
+    const message = error.correlationId ? `${base} (ref: ${error.correlationId})` : base;
+    return { success: false, message };
   }
   console.error(`${logLabel}: erro inesperado`, error);
   return { success: false, message: "Não foi possível completar a operação. Tente novamente." };

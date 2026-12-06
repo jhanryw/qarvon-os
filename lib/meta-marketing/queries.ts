@@ -22,10 +22,16 @@ export async function listAdAccounts(): Promise<AdAccount[]> {
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 
+  // Contas removidas localmente (removeAdAccountLocally, Etapa 4 do
+  // briefing) nunca aparecem aqui — não existe tela de "lixeira" para
+  // elas (CLAUDE.md: "não criar funcionalidade de reset operacional,
+  // central de limpeza ou lixeira global"); reaparecem automaticamente
+  // só se forem descobertas de novo na Meta (importDiscoveredAdAccounts).
   const { data, error } = await supabase
     .from("ad_accounts")
     .select("*")
     .eq("organization_id", organizationId)
+    .is("removed_at", null)
     .order("created_at", { ascending: false });
 
   if (error) {

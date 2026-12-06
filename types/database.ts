@@ -866,6 +866,7 @@ export type Database = {
       }
       ad_accounts: {
         Row: {
+          auto_sync_enabled: boolean
           client_id: string | null
           created_at: string
           currency: string
@@ -874,11 +875,13 @@ export type Database = {
           meta_account_id: string
           name: string
           organization_id: string
+          removed_at: string | null
           status: string
           timezone: string
           updated_at: string
         }
         Insert: {
+          auto_sync_enabled?: boolean
           client_id?: string | null
           created_at?: string
           currency: string
@@ -887,11 +890,13 @@ export type Database = {
           meta_account_id: string
           name: string
           organization_id: string
+          removed_at?: string | null
           status: string
           timezone: string
           updated_at?: string
         }
         Update: {
+          auto_sync_enabled?: boolean
           client_id?: string | null
           created_at?: string
           currency?: string
@@ -900,6 +905,7 @@ export type Database = {
           meta_account_id?: string
           name?: string
           organization_id?: string
+          removed_at?: string | null
           status?: string
           timezone?: string
           updated_at?: string

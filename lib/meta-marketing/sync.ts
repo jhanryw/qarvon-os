@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { getMetaMarketingClientForOrganization } from "@/lib/meta-marketing/integration";
 import { toAppError } from "@/lib/meta-marketing/errors";
+import { createCorrelationId, logMetaMarketingFailure } from "@/lib/meta-marketing/observability";
 import { MetaMarketingClient } from "@/lib/meta-marketing/client";
 import {
   normalizeAd,
@@ -25,6 +26,27 @@ import type { AdAccount, MetricEntityType, SyncLog } from "@/lib/meta-marketing/
 // filtra toda query por ele explicitamente — nunca confiado vindo do
 // client sem essa filtragem (CLAUDE.md §4/§5).
 type SupabaseServerClient = ReturnType<typeof createAdminClient>;
+
+// Toda falha de persistência deste módulo passa por aqui — gera e anexa
+// um correlationId e registra o log estruturado ANTES de lançar a
+// AppError, para que a mensagem exibida na UI (lib/.../actions.ts,
+// `ref: <correlationId>`) sempre tenha como ser cruzada com uma linha
+// `[meta-marketing:error]` no servidor (etapa 2 do pedido do
+// proprietário — nunca mais um DATABASE_ERROR sem rastro).
+function dbFail(operation: string, message: string, cause: unknown): never {
+  const correlationId = createCorrelationId();
+  const pgCode = (cause as { code?: string } | null)?.code ?? null;
+  logMetaMarketingFailure({
+    correlationId,
+    stage: "persistence",
+    operation,
+    category: "persistence",
+    pgCode,
+    rawMessage: (cause as { message?: string } | null)?.message ?? String(cause),
+    cause,
+  });
+  throw new AppError("DATABASE_ERROR", message, cause, correlationId);
+}
 
 // Esqueleto de sincronização (docs/specs/03-meta-marketing.md §4).
 //
@@ -86,7 +108,7 @@ async function assertAdAccountUsable(
     .maybeSingle();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao consultar conta de anúncio.", error);
+    dbFail("assertAdAccountUsable", "Falha ao consultar conta de anúncio.", error);
   }
   if (!data) {
     throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
@@ -121,7 +143,7 @@ async function releaseStaleRunningLock(
     .lt("started_at", staleThreshold);
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao tentar liberar lock de sincronização expirado.", error);
+    dbFail("releaseStaleRunningLock", "Falha ao tentar liberar lock de sincronização expirado.", error);
   }
 }
 
@@ -150,7 +172,7 @@ export async function startSync(adAccountId: string, trusted?: TrustedSyncContex
         error,
       );
     }
-    throw new AppError("DATABASE_ERROR", "Falha ao iniciar sincronização.", error);
+    dbFail("startSync", "Falha ao iniciar sincronização.", error);
   }
   return data;
 }
@@ -179,7 +201,7 @@ export async function finishSync(
     .maybeSingle();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao concluir sincronização.", error);
+    dbFail("finishSync", "Falha ao concluir sincronização.", error);
   }
   if (!data) {
     throw new AppError(
@@ -221,7 +243,7 @@ async function upsertCampaigns(
     .upsert(rows, { onConflict: "organization_id,meta_id" })
     .select("id, meta_id");
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar campanhas.", error);
+    dbFail("upsertCampaigns", "Falha ao sincronizar campanhas.", error);
   }
   return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
 }
@@ -261,7 +283,7 @@ async function upsertAdSets(
     .upsert(rows, { onConflict: "organization_id,meta_id" })
     .select("id, meta_id");
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar conjuntos de anúncios.", error);
+    dbFail("upsertAdSets", "Falha ao sincronizar conjuntos de anúncios.", error);
   }
   return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
 }
@@ -292,7 +314,7 @@ async function upsertAds(
 
   const { error } = await supabase.from("ads").upsert(rows, { onConflict: "organization_id,meta_id" });
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao sincronizar anúncios.", error);
+    dbFail("upsertAds", "Falha ao sincronizar anúncios.", error);
   }
 }
 
@@ -353,7 +375,7 @@ async function metaIdMap(
     .eq("organization_id", organizationId)
     .eq("ad_account_id", adAccountId);
   if (error) {
-    throw new AppError("DATABASE_ERROR", `Falha ao consultar ${table} para sincronização de métricas.`, error);
+    dbFail("metaIdMap", `Falha ao consultar ${table} para sincronização de métricas.`, error);
   }
   return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
 }
@@ -418,7 +440,7 @@ export async function syncAdAccountMetrics(
       .from("ad_metrics_daily")
       .upsert(rows, { onConflict: "organization_id,entity_type,entity_id,date" });
     if (error) {
-      throw new AppError("DATABASE_ERROR", `Falha ao sincronizar métricas (nível ${level}).`, error);
+      dbFail("syncAdAccountMetrics", `Falha ao sincronizar métricas (nível ${level}).`, error);
     }
   }
 }
@@ -448,7 +470,7 @@ async function updateHistoricalImportProgress(
     .update({ chunks_total: progress.chunksTotal, chunks_completed: progress.chunksCompleted })
     .eq("id", syncLogId);
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao atualizar progresso da importação histórica.", error);
+    dbFail("updateHistoricalImportProgress", "Falha ao atualizar progresso da importação histórica.", error);
   }
 }
 
@@ -463,7 +485,7 @@ async function touchLastSyncedAt(
     .eq("id", adAccountId)
     .eq("organization_id", organizationId);
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao atualizar last_synced_at.", error);
+    dbFail("touchLastSyncedAt", "Falha ao atualizar last_synced_at.", error);
   }
 }
 
@@ -550,7 +572,15 @@ export async function runHistoricalImport(
       remainingDays -= chunkDays;
     }
 
-    await touchLastSyncedAt(supabase, organizationId, adAccountId);
+    // `last_synced_at` só avança quando TODOS os chunks tiveram sucesso —
+    // bug real encontrado nesta auditoria: a versão anterior chamava isto
+    // incondicionalmente, violando a regra explícita de que a data da
+    // última sincronização bem-sucedida nunca deve avançar quando a
+    // operação falha (docs/specs/03-meta-marketing.md §4), mesmo numa
+    // importação histórica apenas PARCIALMENTE com falha.
+    if (chunkErrors.length === 0) {
+      await touchLastSyncedAt(supabase, organizationId, adAccountId);
+    }
 
     const finished = await finishSync(
       syncLog.id,
@@ -585,10 +615,12 @@ export async function listAdAccountsDueForSync(intervalMinutes: number): Promise
     .select("*")
     .eq("organization_id", organizationId)
     .not("client_id", "is", null)
+    .eq("auto_sync_enabled", true)
+    .is("removed_at", null)
     .or(`last_synced_at.is.null,last_synced_at.lt.${threshold}`);
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao consultar contas pendentes de sincronização.", error);
+    dbFail("listAdAccountsDueForSync", "Falha ao consultar contas pendentes de sincronização.", error);
   }
   return data ?? [];
 }
@@ -613,6 +645,8 @@ export async function listAllAdAccountsDueForSync(intervalMinutes: number): Prom
     .from("ad_accounts")
     .select("*")
     .not("client_id", "is", null)
+    .eq("auto_sync_enabled", true)
+    .is("removed_at", null)
     .or(`last_synced_at.is.null,last_synced_at.lt.${threshold}`);
   if (error) {
     throw new AppError(

@@ -33,6 +33,7 @@ function fakeSupabase(responses: FakeResponse[]) {
     eq: () => chain,
     lt: () => chain,
     not: () => chain,
+    is: () => chain,
     or: () => chain,
     in: () => chain,
     insert: () => chain,
@@ -294,6 +295,37 @@ describe("runHistoricalImport", () => {
     expect(result.syncLog.status).toBe("FAILED");
     expect(result.chunkErrors).toHaveLength(1);
     expect(result.chunkErrors[0]).toContain("Falha ao importar um intervalo histórico.");
+  });
+
+  // Regressão do bug real encontrado nesta auditoria (relato do
+  // proprietário: importação de 365 dias respondeu com mensagem
+  // genérica sem indicar falha real). runHistoricalImport nunca lança —
+  // uma falha ANTES do primeiro chunk (aqui: token rejeitado pela Meta)
+  // é capturada no catch externo e vira syncLog.status "FAILED" com
+  // chunkErrors ainda vazio (nenhum chunk chegou a rodar). A Server
+  // Action (runHistoricalImportAction) checava só chunkErrors.length,
+  // então reportava SUCESSO para a UI mesmo com a importação totalmente
+  // falha — corrigido para também checar syncLog.status.
+  it("falha ANTES do primeiro chunk deixa chunkErrors vazio mas syncLog.status FAILED — nunca confundir com sucesso", async () => {
+    getMetaMarketingClientForOrganization.mockRejectedValue(
+      new (await import("@/lib/errors")).AppError("META_AUTH_ERROR", "Token rejeitado pela Meta."),
+    );
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // startSync -> assertAdAccountUsable
+        { data: null, error: null }, // startSync -> releaseStaleRunningLock
+        { data: { id: SYNC_LOG_ID, status: "RUNNING" }, error: null }, // startSync -> insert sync_log
+        { data: AD_ACCOUNT_ROW, error: null }, // assertAdAccountUsable (2ª vez, dentro do try)
+        // getMetaMarketingClientForOrganization lança aqui, antes de
+        // qualquer chunk — só resta o finishSync do catch externo:
+        { data: { id: SYNC_LOG_ID, status: "FAILED", error: "Token rejeitado pela Meta." }, error: null },
+      ]),
+    );
+
+    const result = await runHistoricalImport(AD_ACCOUNT_ID, { months: 1 });
+
+    expect(result.syncLog.status).toBe("FAILED");
+    expect(result.chunkErrors).toEqual([]);
   });
 });
 

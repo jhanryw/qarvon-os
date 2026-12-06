@@ -16,6 +16,9 @@ import {
   reversePayablePayment,
   createRecurringExpenseTemplate,
   setRecurringExpenseTemplateActive,
+  setFinancialAccountActive,
+  setFinancialCategoryActive,
+  setCostCenterActive,
   generateReceivablesFromActiveContracts,
   generatePayablesFromRecurringExpenses,
 } from "@/lib/finance/mutations";
@@ -107,6 +110,14 @@ export async function createFinancialAccountAction(input: unknown): Promise<Crea
   }
 }
 
+export async function setFinancialAccountActiveAction(input: unknown): Promise<CreateFinancialAccountResult> {
+  try {
+    return { status: "success", account: await setFinancialAccountActive(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível atualizar a conta financeira.", "setFinancialAccountActiveAction");
+  }
+}
+
 export interface ListFinancialCategoriesResult extends FinanceActionResult {
   categories?: FinancialCategory[];
 }
@@ -131,6 +142,14 @@ export async function createFinancialCategoryAction(input: unknown): Promise<Cre
   }
 }
 
+export async function setFinancialCategoryActiveAction(input: unknown): Promise<CreateFinancialCategoryResult> {
+  try {
+    return { status: "success", category: await setFinancialCategoryActive(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível atualizar a categoria financeira.", "setFinancialCategoryActiveAction");
+  }
+}
+
 export interface ListCostCentersResult extends FinanceActionResult {
   costCenters?: CostCenter[];
 }
@@ -150,6 +169,14 @@ export async function createCostCenterAction(input: unknown): Promise<CreateCost
     return { status: "success", costCenter: await createCostCenter(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar o centro de custo.", "createCostCenterAction");
+  }
+}
+
+export async function setCostCenterActiveAction(input: unknown): Promise<CreateCostCenterResult> {
+  try {
+    return { status: "success", costCenter: await setCostCenterActive(input) };
+  } catch (error) {
+    return wrapError(error, "Não foi possível atualizar o centro de custo.", "setCostCenterActiveAction");
   }
 }
 

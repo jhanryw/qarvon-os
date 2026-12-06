@@ -1,4 +1,5 @@
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError, mapQarvonError } from "@/lib/errors";
 import {
@@ -8,10 +9,35 @@ import {
   createOptimizationLogSchema,
   linkAdAccountSchema,
   updateOptimizationLogNotesSchema,
+  setAdAccountAutoSyncEnabledSchema,
+  removeAdAccountLocallySchema,
+  deleteAdAccountMetricsSchema,
 } from "@/lib/meta-marketing/schemas";
 import type { AdAccount, BudgetPeriod } from "@/lib/meta-marketing/types";
 import type { OptimizationLog } from "@/lib/meta-marketing/queries";
 import type { Alert } from "@/lib/meta-marketing/alerts";
+import { createCorrelationId, logMetaMarketingFailure } from "@/lib/meta-marketing/observability";
+
+// Mesmo helper de lib/meta-marketing/sync.ts (duplicado deliberadamente —
+// os dois módulos não compartilham um "core" comum hoje e introduzir essa
+// abstração agora seria além do necessário para esta correção,
+// CLAUDE.md §3) — toda falha de persistência deste módulo passa por aqui
+// para sempre carregar correlationId + log estruturado (etapa 2 do
+// pedido do proprietário).
+function dbFail(operation: string, message: string, cause: unknown): never {
+  const correlationId = createCorrelationId();
+  const pgCode = (cause as { code?: string } | null)?.code ?? null;
+  logMetaMarketingFailure({
+    correlationId,
+    stage: "persistence",
+    operation,
+    category: "persistence",
+    pgCode,
+    rawMessage: (cause as { message?: string } | null)?.message ?? String(cause),
+    cause,
+  });
+  throw new AppError("DATABASE_ERROR", message, cause, correlationId);
+}
 
 // INSERT direto (não RPC): é um UPDATE de uma única tabela, sem invariante
 // cruzando outras tabelas — mesmo critério de lib/clients/mutations.ts
@@ -28,7 +54,7 @@ export async function linkAdAccountToClient(input: unknown): Promise<AdAccount> 
     .eq("organization_id", organizationId)
     .maybeSingle();
   if (clientError) {
-    throw new AppError("DATABASE_ERROR", "Falha ao validar cliente.", clientError);
+    dbFail("linkAdAccountToClient", "Falha ao validar cliente.", clientError);
   }
   if (!client) {
     throw new AppError("VALIDATION_ERROR", "Cliente inválido para esta organização.");
@@ -43,7 +69,7 @@ export async function linkAdAccountToClient(input: unknown): Promise<AdAccount> 
     .maybeSingle();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao vincular conta de anúncio ao cliente.", error);
+    dbFail("linkAdAccountToClient", "Falha ao vincular conta de anúncio ao cliente.", error);
   }
   if (!data) {
     throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
@@ -67,7 +93,7 @@ export async function unlinkAdAccountFromClient(adAccountId: string): Promise<Ad
     .maybeSingle();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao desvincular conta de anúncio.", error);
+    dbFail("unlinkAdAccountFromClient", "Falha ao desvincular conta de anúncio.", error);
   }
   if (!data) {
     throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
@@ -92,15 +118,133 @@ export async function importDiscoveredAdAccounts(
     currency: account.currency,
     timezone: account.timezone,
     status: account.status,
+    // Rediscovery "desfaz" uma remoção local automaticamente: uma conta
+    // removida (removed_at setado por removeAdAccountLocally) que ainda
+    // é acessível pelo token reaparece aqui — comportamento documentado
+    // explicitamente para o admin (briefing Etapa 4: "pode ser
+    // descoberta novamente"), nunca silencioso (aviso na UI de descoberta).
+    removed_at: null,
   }));
 
+  // ignoreDuplicates: false (mudou de true) — sem isso, o campo
+  // removed_at acima nunca seria aplicado a uma conta já existente
+  // (upsert com ignoreDuplicates:true não atualiza a linha em conflito).
+  // Efeito colateral aceito: name/currency/timezone/status também são
+  // sempre atualizados a cada descoberta, refletindo o estado atual na
+  // Meta (desejável — nunca há edição manual desses campos na UI).
   const { error } = await supabase
     .from("ad_accounts")
-    .upsert(rows, { onConflict: "organization_id,meta_account_id", ignoreDuplicates: true });
+    .upsert(rows, { onConflict: "organization_id,meta_account_id", ignoreDuplicates: false });
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao importar contas de anúncio descobertas.", error);
+    dbFail("importDiscoveredAdAccounts", "Falha ao importar contas de anúncio descobertas.", error);
   }
+}
+
+// --- Ações administrativas de contas de anúncio (Etapa 4 do briefing) --
+
+// Liga/desliga só a varredura AGENDADA (listAdAccountsDueForSync/
+// listAllAdAccountsDueForSync) — sincronização manual
+// (triggerManualSyncAction) continua disponível sempre, mesmo desativada.
+export async function setAdAccountAutoSyncEnabled(input: unknown): Promise<AdAccount> {
+  const parsed = setAdAccountAutoSyncEnabledSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .update({ auto_sync_enabled: parsed.autoSyncEnabled })
+    .eq("id", parsed.adAccountId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    dbFail("setAdAccountAutoSyncEnabled", "Falha ao atualizar sincronização automática da conta.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
+  }
+  return data;
+}
+
+// Remoção local (soft delete) — nunca exclui a conta/campanhas/ativos na
+// Meta (integração é só leitura), nunca apaga métricas/campanhas/
+// conjuntos/anúncios já sincronizados (histórico preservado, CLAUDE.md
+// §6). Desvincula do cliente e desativa a sincronização automática
+// (não há por que continuar sincronizando uma conta removida), para que
+// o estado fique consistente mesmo que a UI não force isso. Pode ser
+// "desfeita" automaticamente por rediscovery — ver importDiscoveredAdAccounts.
+export async function removeAdAccountLocally(input: unknown): Promise<AdAccount> {
+  const parsed = removeAdAccountLocallySchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("ad_accounts")
+    .update({ removed_at: new Date().toISOString(), client_id: null, auto_sync_enabled: false })
+    .eq("id", parsed.adAccountId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    dbFail("removeAdAccountLocally", "Falha ao remover conta de anúncio localmente.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
+  }
+  return data;
+}
+
+// Exclui só as métricas diárias importadas (ad_metrics_daily) desta
+// conta — nunca o token, nunca campaigns/ad_sets/ads (mantidos para que
+// o histórico de hierarquia continue navegável; uma nova sincronização
+// os atualiza normalmente), nunca outras contas. Usa createAdminClient()
+// porque ad_metrics_daily só tem policy de SELECT para "authenticated"
+// (mesmo motivo documentado em lib/meta-marketing/sync.ts) — o DELETE
+// com client de sessão seria rejeitado pelo RLS real.
+export async function deleteAdAccountMetrics(input: unknown): Promise<{ adAccountId: string }> {
+  const parsed = deleteAdAccountMetricsSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const admin = createAdminClient();
+
+  const { data: account, error: accountError } = await admin
+    .from("ad_accounts")
+    .select("id")
+    .eq("id", parsed.adAccountId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (accountError) {
+    dbFail("deleteAdAccountMetrics", "Falha ao validar conta de anúncio.", accountError);
+  }
+  if (!account) {
+    throw new AppError("NOT_FOUND", "Conta de anúncio não encontrada.");
+  }
+
+  const { error } = await admin
+    .from("ad_metrics_daily")
+    .delete()
+    .eq("organization_id", organizationId)
+    .eq("ad_account_id", parsed.adAccountId);
+
+  if (error) {
+    dbFail("deleteAdAccountMetrics", "Falha ao excluir métricas importadas.", error);
+  }
+
+  // last_synced_at some junto — sem isso a UI continuaria mostrando a
+  // data da última sincronização mesmo sem nenhuma métrica importada,
+  // o que confundiria o estado real da conta.
+  const { error: touchError } = await admin
+    .from("ad_accounts")
+    .update({ last_synced_at: null })
+    .eq("id", parsed.adAccountId)
+    .eq("organization_id", organizationId);
+  if (touchError) {
+    dbFail("deleteAdAccountMetrics", "Métricas excluídas, mas falha ao limpar a data da última sincronização.", touchError);
+  }
+
+  return { adAccountId: parsed.adAccountId };
 }
 
 // --- Verba (RPC — ver supabase/migrations/20261204110200, justificativa
@@ -178,7 +322,7 @@ export async function createOptimizationLog(input: unknown): Promise<Optimizatio
     .eq("organization_id", organizationId)
     .maybeSingle();
   if (clientError) {
-    throw new AppError("DATABASE_ERROR", "Falha ao validar cliente.", clientError);
+    dbFail("createOptimizationLog", "Falha ao validar cliente.", clientError);
   }
   if (!client) {
     throw new AppError("VALIDATION_ERROR", "Cliente inválido para esta organização.");
@@ -201,7 +345,7 @@ export async function createOptimizationLog(input: unknown): Promise<Optimizatio
     .single();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao registrar otimização.", error);
+    dbFail("createOptimizationLog", "Falha ao registrar otimização.", error);
   }
   return data;
 }
@@ -223,7 +367,7 @@ export async function updateOptimizationLogNotes(input: unknown): Promise<Optimi
     .maybeSingle();
 
   if (error) {
-    throw new AppError("DATABASE_ERROR", "Falha ao atualizar observações.", error);
+    dbFail("updateOptimizationLogNotes", "Falha ao atualizar observações.", error);
   }
   if (!data) {
     throw new AppError("NOT_FOUND", "Registro de otimização não encontrado.");

@@ -23,6 +23,9 @@ const {
   reverseReceivablePayment,
   reversePayablePayment,
   setRecurringExpenseTemplateActive,
+  setFinancialAccountActive,
+  setFinancialCategoryActive,
+  setCostCenterActive,
   generateReceivablesForOrganization,
   generatePayablesForOrganization,
 } = await import("@/lib/finance/mutations");
@@ -410,5 +413,55 @@ describe("setRecurringExpenseTemplateActive", () => {
     await expect(
       setRecurringExpenseTemplateActive({ templateId: "66666666-6666-4666-8666-666666666601", active: true }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+// Mesmo padrão de setRecurringExpenseTemplateActive para os três novos
+// cadastros financeiros (Etapa 5 — nunca excluir conta/categoria/centro
+// de custo já usados em lançamentos; desativar é suficiente e seguro).
+describe("setFinancialAccountActive / setFinancialCategoryActive / setCostCenterActive", () => {
+  function fakeToggleClient(table: string, result: { data: unknown; error: unknown }) {
+    const single = vi.fn().mockResolvedValue(result);
+    const select = vi.fn(() => ({ single }));
+    const eqOrg = vi.fn(() => ({ select }));
+    const eqId = vi.fn(() => ({ eq: eqOrg }));
+    const update = vi.fn(() => ({ eq: eqId }));
+    const from = vi.fn(() => ({ update }));
+    return { from, update, eqId, eqOrg, table };
+  }
+
+  it("desativa uma conta financeira isolada pela organização do chamador", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const client = fakeToggleClient("financial_accounts", {
+      data: { id: "66666666-6666-4666-8666-666666666611", active: false },
+      error: null,
+    });
+    createClient.mockResolvedValue(client);
+
+    const result = await setFinancialAccountActive({ financialAccountId: "66666666-6666-4666-8666-666666666611", active: false });
+
+    expect(client.from).toHaveBeenCalledWith("financial_accounts");
+    expect(client.update).toHaveBeenCalledWith({ active: false });
+    expect(result).toEqual({ id: "66666666-6666-4666-8666-666666666611", active: false });
+  });
+
+  it("devolve NOT_FOUND quando a categoria financeira não existe na organização", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    createClient.mockResolvedValue(fakeToggleClient("financial_categories", { data: null, error: null }));
+
+    await expect(
+      setFinancialCategoryActive({ financialCategoryId: "66666666-6666-4666-8666-666666666612", active: true }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("reativa um centro de custo", async () => {
+    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    const client = fakeToggleClient("cost_centers", { data: { id: "66666666-6666-4666-8666-666666666613", active: true }, error: null });
+    createClient.mockResolvedValue(client);
+
+    const result = await setCostCenterActive({ costCenterId: "66666666-6666-4666-8666-666666666613", active: true });
+
+    expect(client.from).toHaveBeenCalledWith("cost_centers");
+    expect(result).toEqual({ id: "66666666-6666-4666-8666-666666666613", active: true });
   });
 });

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   discoverAdAccountsAction,
   getLatestSyncLogAction,
@@ -12,8 +13,15 @@ import {
   runHistoricalImportAction,
   unlinkAdAccountFromClientAction,
   triggerManualSyncAction,
+  setAdAccountAutoSyncEnabledAction,
+  removeAdAccountLocallyAction,
+  deleteAdAccountMetricsAction,
 } from "@/app/(app)/configuracoes/integracoes/meta-marketing/actions";
 import type { AdAccount } from "@/lib/meta-marketing/types";
+
+type PendingDialog =
+  | { kind: "remove"; account: AdAccount }
+  | { kind: "deleteMetrics"; account: AdAccount };
 
 const IMPORT_PROGRESS_POLL_MS = 2000;
 
@@ -52,6 +60,9 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
   const [importProgressByAccount, setImportProgressByAccount] = useState<Record<string, ImportProgress>>({});
   const [importMonthsByAccount, setImportMonthsByAccount] = useState<Record<string, number>>({});
   const importPollRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
+  const [pendingDialog, setPendingDialog] = useState<PendingDialog | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [dialogPending, setDialogPending] = useState(false);
 
   // Nunca deixa um polling de progresso rodando depois que o componente
   // desmonta (ex.: navegação para outra tela no meio de uma importação
@@ -105,6 +116,38 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
     runAction(accountId, async () => {
       const result = await unlinkAdAccountFromClientAction(accountId);
       return result.success ? { success: true, message: "Conta desvinculada." } : result;
+    });
+  }
+
+  function handleToggleAutoSync(account: AdAccount) {
+    runAction(account.id, async () => {
+      const result = await setAdAccountAutoSyncEnabledAction(account.id, !account.auto_sync_enabled);
+      return result.success
+        ? { success: true, message: account.auto_sync_enabled ? "Sincronização automática desativada." : "Sincronização automática reativada." }
+        : result;
+    });
+  }
+
+  function handleConfirmDialog() {
+    if (!pendingDialog) return;
+    setDialogPending(true);
+    setDialogError(null);
+    const task =
+      pendingDialog.kind === "remove"
+        ? removeAdAccountLocallyAction(pendingDialog.account.id)
+        : deleteAdAccountMetricsAction(pendingDialog.account.id);
+    void task.then((result) => {
+      setDialogPending(false);
+      if (!result.success) {
+        setDialogError(result.message ?? "Falha na operação.");
+        return;
+      }
+      setPendingDialog(null);
+      setMessage({
+        kind: "success",
+        text: pendingDialog.kind === "remove" ? "Conta removida localmente." : "Métricas importadas excluídas.",
+      });
+      router.refresh();
     });
   }
 
@@ -205,6 +248,13 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
             <tbody>
               {adAccounts.map((account) => {
                 const rowPending = isPending && pendingAccountId === account.id;
+                // A Meta às vezes devolve o nome vazio/igual ao próprio ID
+                // numérico para contas recebidas via parceria/Business
+                // Manager quando o token não tem "visibilidade" completa
+                // do ativo (observado no relato que motivou esta
+                // auditoria, conta Luzanni 378418208418317) — nunca
+                // mostrado como se fosse o nome real sem aviso.
+                const nameUnavailable = !account.name || account.name === account.meta_account_id;
                 return (
                   <tr key={account.id} className="border-b border-border-subtle last:border-0">
                     <td className="px-3 py-2">
@@ -219,6 +269,11 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                         <span className="font-medium text-foreground">{account.name}</span>
                       )}
                       <p className="text-xs text-foreground-muted">{account.meta_account_id}</p>
+                      {nameUnavailable && (
+                        <p className="text-xs text-warning" title="A Meta não retornou um nome distinto do ID para esta conta — comum em contas compartilhadas via Business Manager quando o token não tem visibilidade completa do ativo. Verifique as permissões concedidas na parceria.">
+                          Nome não disponível (conta compartilhada?)
+                        </p>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-foreground-secondary">{account.status}</td>
                     <td className="px-3 py-2 text-foreground-secondary">
@@ -299,6 +354,15 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                           <Button
                             type="button"
                             variant="ghost"
+                            onClick={() => handleToggleAutoSync(account)}
+                            disabled={isPending}
+                            title="Desativa/reativa só a sincronização AGENDADA — sincronização manual continua disponível"
+                          >
+                            {account.auto_sync_enabled ? "Desativar sync automática" : "Reativar sync automática"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
                             onClick={() => handleUnlink(account.id)}
                             disabled={isPending}
                           >
@@ -306,6 +370,30 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                           </Button>
                         </div>
                       )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            setDialogError(null);
+                            setPendingDialog({ kind: "deleteMetrics", account });
+                          }}
+                          disabled={isPending}
+                        >
+                          Excluir métricas importadas
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          onClick={() => {
+                            setDialogError(null);
+                            setPendingDialog({ kind: "remove", account });
+                          }}
+                          disabled={isPending}
+                        >
+                          Remover localmente
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -314,6 +402,26 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDialog !== null}
+        title={pendingDialog?.kind === "remove" ? "Remover conta localmente" : "Excluir métricas importadas"}
+        description={
+          pendingDialog?.kind === "remove"
+            ? `Tem certeza que deseja remover "${pendingDialog.account.name}" do cadastro local? A conta e seus dados continuam intactos na Meta — só o espelho local é removido (fica desvinculada do cliente, com a sincronização desligada). Se esta conta continuar acessível pelo token, "Buscar contas na Meta" pode descobri-la de novo no futuro.`
+            : pendingDialog
+              ? `Tem certeza que deseja excluir todas as métricas diárias já importadas de "${pendingDialog.account.name}"? Isto não afeta o token, outras contas, nem a hierarquia de campanhas/conjuntos/anúncios — só os dados de desempenho (investimento, cliques, etc.) já sincronizados, que podem ser reimportados depois.`
+              : ""
+        }
+        confirmLabel={pendingDialog?.kind === "remove" ? "Remover" : "Excluir métricas"}
+        pending={dialogPending}
+        error={dialogError}
+        onConfirm={handleConfirmDialog}
+        onClose={() => {
+          setPendingDialog(null);
+          setDialogError(null);
+        }}
+      />
     </div>
   );
 }

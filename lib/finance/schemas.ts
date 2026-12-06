@@ -99,6 +99,24 @@ export const createRecurringExpenseTemplateSchema = z.object({
 });
 export type CreateRecurringExpenseTemplateInput = z.infer<typeof createRecurringExpenseTemplateSchema>;
 
+export const setFinancialAccountActiveSchema = z.object({
+  financialAccountId: z.string().uuid(),
+  active: z.boolean(),
+});
+export type SetFinancialAccountActiveInput = z.infer<typeof setFinancialAccountActiveSchema>;
+
+export const setFinancialCategoryActiveSchema = z.object({
+  financialCategoryId: z.string().uuid(),
+  active: z.boolean(),
+});
+export type SetFinancialCategoryActiveInput = z.infer<typeof setFinancialCategoryActiveSchema>;
+
+export const setCostCenterActiveSchema = z.object({
+  costCenterId: z.string().uuid(),
+  active: z.boolean(),
+});
+export type SetCostCenterActiveInput = z.infer<typeof setCostCenterActiveSchema>;
+
 export const periodSchema = z.object({
   from: z.string(),
   to: z.string(),

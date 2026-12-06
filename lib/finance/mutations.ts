@@ -16,6 +16,9 @@ import {
   reversePayablePaymentSchema,
   createRecurringExpenseTemplateSchema,
   setRecurringExpenseTemplateActiveSchema,
+  setFinancialAccountActiveSchema,
+  setFinancialCategoryActiveSchema,
+  setCostCenterActiveSchema,
 } from "@/lib/finance/schemas";
 import { getReceivableById, getPayableById } from "@/lib/finance/queries";
 import type {
@@ -91,6 +94,66 @@ export async function createCostCenter(input: unknown): Promise<CostCenter> {
     .single();
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao criar centro de custo.", error);
   if (!data) throw new AppError("DATABASE_ERROR", "Falha ao criar centro de custo.");
+  return data as CostCenter;
+}
+
+// Desativar nunca apaga a conta financeira nem os pagamentos/recebimentos
+// já registrados nela (CLAUDE.md §6) — só impede novo uso em seletores de
+// cadastros novos (as páginas de listagem continuam exibindo/filtrando
+// "activeOnly" conforme já suportado por listFinancialAccounts). Reativar
+// (active: true) é o mesmo caminho, sem RPC: UPDATE de uma coluna só.
+export async function setFinancialAccountActive(input: unknown): Promise<FinancialAccount> {
+  const parsed = setFinancialAccountActiveSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await mutationClient();
+
+  const { data, error } = await supabase
+    .from("financial_accounts")
+    .update({ active: parsed.active })
+    .eq("id", parsed.financialAccountId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao atualizar a conta financeira.", error);
+  if (!data) throw new AppError("NOT_FOUND", "Conta financeira não encontrada.");
+  return data as FinancialAccount;
+}
+
+// Mesma lógica de setFinancialAccountActive — categorias/centros de custo
+// já usados em receivables/payables/recurring_expense_templates nunca são
+// apagados (FK RESTRICT), só desativados para não aparecerem em novos
+// cadastros; histórico com a categoria/centro antigo continua legível.
+export async function setFinancialCategoryActive(input: unknown): Promise<FinancialCategory> {
+  const parsed = setFinancialCategoryActiveSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await mutationClient();
+
+  const { data, error } = await supabase
+    .from("financial_categories")
+    .update({ active: parsed.active })
+    .eq("id", parsed.financialCategoryId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao atualizar a categoria financeira.", error);
+  if (!data) throw new AppError("NOT_FOUND", "Categoria financeira não encontrada.");
+  return data as FinancialCategory;
+}
+
+export async function setCostCenterActive(input: unknown): Promise<CostCenter> {
+  const parsed = setCostCenterActiveSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await mutationClient();
+
+  const { data, error } = await supabase
+    .from("cost_centers")
+    .update({ active: parsed.active })
+    .eq("id", parsed.costCenterId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao atualizar o centro de custo.", error);
+  if (!data) throw new AppError("NOT_FOUND", "Centro de custo não encontrado.");
   return data as CostCenter;
 }
 

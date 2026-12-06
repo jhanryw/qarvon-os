@@ -72,4 +72,21 @@ describe("toAppError", () => {
   it("erro desconhecido usa a mensagem de fallback", () => {
     expect(toAppError(new Error("boom"), "mensagem de fallback").message).toBe("mensagem de fallback");
   });
+
+  // Regressão desta auditoria: antes, toAppError nunca gerava
+  // correlationId nem registrava log estruturado — qualquer erro vindo
+  // diretamente da Meta API (ao contrário dos erros de RPC/Supabase, que
+  // já passavam por classifyMetaMarketingDbError) chegava à UI sem
+  // nenhuma referência para cruzar com os logs do servidor (etapa 2 do
+  // pedido do proprietário).
+  it("sempre anexa um correlationId, mesmo para erro desconhecido", () => {
+    expect(toAppError(new Error("boom"), "x").correlationId).toBeTruthy();
+    expect(toAppError(err(401, 190), "x").correlationId).toBeTruthy();
+  });
+
+  it("conta/objeto inacessível (HTTP 404) vira META_API_ERROR com mensagem específica", () => {
+    const result = toAppError(err(404, undefined, "Unsupported get request."), "x");
+    expect(result.code).toBe("META_API_ERROR");
+    expect(result.message).toContain("não encontrado ou não acessível");
+  });
 });

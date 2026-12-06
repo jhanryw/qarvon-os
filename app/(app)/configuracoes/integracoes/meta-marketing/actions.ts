@@ -13,6 +13,9 @@ import {
   importDiscoveredAdAccounts,
   linkAdAccountToClient,
   unlinkAdAccountFromClient,
+  setAdAccountAutoSyncEnabled,
+  removeAdAccountLocally,
+  deleteAdAccountMetrics,
 } from "@/lib/meta-marketing/mutations";
 import { listSyncLogForAccount } from "@/lib/meta-marketing/queries";
 import { runHistoricalImport, runIncrementalSync } from "@/lib/meta-marketing/sync";
@@ -46,6 +49,15 @@ function friendlyMessage(code: AppErrorCode): string {
       return "Configuração do ambiente incompleta para esta integração. Verifique as variáveis necessárias no EasyPanel.";
     case "ENCRYPTION_ERROR":
       return "Falha ao proteger/decifrar o token no banco de dados. Verifique a chave de criptografia configurada.";
+    case "SYNC_ALREADY_RUNNING":
+      return "Já existe uma sincronização em andamento para esta conta. Aguarde a conclusão antes de tentar novamente.";
+    case "DATABASE_ERROR":
+      // Antes desta correção caía no default totalmente genérico — etapa
+      // 2 do pedido do proprietário pede explicitamente para nunca deixar
+      // um erro de persistência indistinguível de "nada aconteceu".
+      return "Falha ao salvar/consultar dados desta integração no banco de dados.";
+    case "HAS_DEPENDENCIES":
+      return "Esta operação não pode ser concluída porque há registros dependentes.";
     default:
       return "Não foi possível completar a operação. Tente novamente.";
   }
@@ -142,6 +154,19 @@ export async function runHistoricalImportAction(
 ): Promise<ActionResult<{ syncLog: SyncLog; chunkErrors: string[] }>> {
   try {
     const data = await runHistoricalImport(adAccountId, options);
+    // Bug real encontrado nesta auditoria: runHistoricalImport nunca
+    // lança — qualquer falha ANTES do primeiro chunk (conta inacessível,
+    // token inválido, erro de banco) é capturada internamente e vira
+    // syncLog.status "FAILED" com chunkErrors ainda vazio (nenhum chunk
+    // chegou a rodar). Esta action checava só chunkErrors.length,
+    // reportando sucesso para o usuário mesmo com a sincronização
+    // totalmente falha — provável causa raiz da mensagem genérica
+    // relatada ("Não foi possível completar a operação") aparecendo sem
+    // nenhuma indicação de erro real: a UI tratava como sucesso.
+    if (data.syncLog.status === "FAILED") {
+      const message = data.syncLog.error ?? "A importação histórica falhou antes de concluir qualquer intervalo.";
+      return { success: false, message, data };
+    }
     if (data.chunkErrors.length > 0) {
       return {
         success: false,
@@ -166,5 +191,39 @@ export async function getLatestSyncLogAction(adAccountId: string): Promise<Actio
     return { success: true, data: latest ?? null };
   } catch (error) {
     return mapError(error, "getLatestSyncLogAction");
+  }
+}
+
+// --- Ações administrativas (Etapa 4 do briefing) -----------------------
+
+export async function setAdAccountAutoSyncEnabledAction(
+  adAccountId: string,
+  autoSyncEnabled: boolean,
+): Promise<ActionResult<AdAccount>> {
+  try {
+    const data = await setAdAccountAutoSyncEnabled({ adAccountId, autoSyncEnabled });
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "setAdAccountAutoSyncEnabledAction");
+  }
+}
+
+export async function removeAdAccountLocallyAction(adAccountId: string): Promise<ActionResult<AdAccount>> {
+  try {
+    const data = await removeAdAccountLocally({ adAccountId });
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "removeAdAccountLocallyAction");
+  }
+}
+
+export async function deleteAdAccountMetricsAction(
+  adAccountId: string,
+): Promise<ActionResult<{ adAccountId: string }>> {
+  try {
+    const data = await deleteAdAccountMetrics({ adAccountId });
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "deleteAdAccountMetricsAction");
   }
 }

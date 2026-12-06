@@ -26,6 +26,25 @@ export const linkAdAccountSchema = z.object({
   clientId: z.string().uuid(),
 });
 
+// Etapa 4 (gestão de contas de anúncio) do pedido do proprietário —
+// ações administrativas distintas umas das outras, cada uma com sua
+// própria confirmação na UI (nunca combinadas num botão só):
+export const setAdAccountAutoSyncEnabledSchema = z.object({
+  adAccountId: z.string().uuid(),
+  autoSyncEnabled: z.boolean(),
+});
+export type SetAdAccountAutoSyncEnabledInput = z.infer<typeof setAdAccountAutoSyncEnabledSchema>;
+
+export const removeAdAccountLocallySchema = z.object({
+  adAccountId: z.string().uuid(),
+});
+export type RemoveAdAccountLocallyInput = z.infer<typeof removeAdAccountLocallySchema>;
+
+export const deleteAdAccountMetricsSchema = z.object({
+  adAccountId: z.string().uuid(),
+});
+export type DeleteAdAccountMetricsInput = z.infer<typeof deleteAdAccountMetricsSchema>;
+
 export const createBudgetPeriodSchema = z
   .object({
     clientId: z.string().uuid(),

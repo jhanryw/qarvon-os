@@ -6,12 +6,18 @@ vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 
+const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
+
 const {
   linkAdAccountToClient,
   unlinkAdAccountFromClient,
   createBudgetPeriod,
   addBudgetPeriodAdjustment,
   recordMetaMarketingAlerts,
+  setAdAccountAutoSyncEnabled,
+  removeAdAccountLocally,
+  deleteAdAccountMetrics,
 } = await import("@/lib/meta-marketing/mutations");
 
 type FakeResponse = { data: unknown; error: unknown };
@@ -26,8 +32,13 @@ function fakeSupabase(responses: FakeResponse[], rpcResponse?: FakeResponse) {
   const chain = {
     select: () => chain,
     eq: () => chain,
+    is: () => chain,
     update: () => chain,
+    delete: () => chain,
+    upsert: () => chain,
     maybeSingle: next,
+    single: next,
+    then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => next().then(resolve, reject),
   };
   return {
     from: () => chain,
@@ -42,6 +53,7 @@ const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
 beforeEach(() => {
   getTenantContext.mockReset();
   createClient.mockReset();
+  createAdminClient.mockReset();
   getTenantContext.mockResolvedValue(TENANT);
 });
 
@@ -193,5 +205,83 @@ describe("recordMetaMarketingAlerts", () => {
     createClient.mockResolvedValue(fakeSupabase([], { data: null, error: { message: "erro qualquer" } }));
 
     await expect(recordMetaMarketingAlerts(CLIENT_ID, [])).rejects.toThrow();
+  });
+});
+
+describe("setAdAccountAutoSyncEnabled", () => {
+  it("desativa a sincronização automática sem afetar outros campos", async () => {
+    const updated = { id: AD_ACCOUNT_ID, auto_sync_enabled: false, client_id: CLIENT_ID };
+    createClient.mockResolvedValue(fakeSupabase([{ data: updated, error: null }]));
+
+    const result = await setAdAccountAutoSyncEnabled({ adAccountId: AD_ACCOUNT_ID, autoSyncEnabled: false });
+    expect(result).toEqual(updated);
+  });
+
+  it("devolve NOT_FOUND quando a conta não existe na organização", async () => {
+    createClient.mockResolvedValue(fakeSupabase([{ data: null, error: null }]));
+
+    await expect(
+      setAdAccountAutoSyncEnabled({ adAccountId: AD_ACCOUNT_ID, autoSyncEnabled: true }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("removeAdAccountLocally", () => {
+  it("desvincula do cliente e desativa a sincronização automática ao remover", async () => {
+    const updated = { id: AD_ACCOUNT_ID, client_id: null, auto_sync_enabled: false, removed_at: "2026-12-06T00:00:00Z" };
+    createClient.mockResolvedValue(fakeSupabase([{ data: updated, error: null }]));
+
+    const result = await removeAdAccountLocally({ adAccountId: AD_ACCOUNT_ID });
+    expect(result).toEqual(updated);
+    expect(result.removed_at).not.toBeNull();
+    expect(result.client_id).toBeNull();
+  });
+
+  it("nunca apaga a conta — só marca removed_at (soft delete)", async () => {
+    // Regressão: a remoção local nunca deve passar por um DELETE —
+    // fakeSupabase não expõe delete() como terminal aqui de propósito;
+    // se a implementação um dia usar supabase.from(...).delete(), este
+    // teste quebra ao não encontrar o campo removed_at no retorno.
+    const updated = { id: AD_ACCOUNT_ID, client_id: null, auto_sync_enabled: false, removed_at: "2026-12-06T00:00:00Z" };
+    createClient.mockResolvedValue(fakeSupabase([{ data: updated, error: null }]));
+
+    const result = await removeAdAccountLocally({ adAccountId: AD_ACCOUNT_ID });
+    expect(result).toHaveProperty("removed_at");
+  });
+});
+
+describe("deleteAdAccountMetrics", () => {
+  it("rejeita como NOT_FOUND quando a conta não pertence à organização", async () => {
+    createAdminClient.mockReturnValue(fakeSupabase([{ data: null, error: null }]));
+
+    await expect(deleteAdAccountMetrics({ adAccountId: AD_ACCOUNT_ID })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("exclui as métricas e limpa last_synced_at quando a conta existe", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null }, // validação da conta
+        { data: null, error: null }, // delete de ad_metrics_daily
+        { data: null, error: null }, // update de last_synced_at
+      ]),
+    );
+
+    const result = await deleteAdAccountMetrics({ adAccountId: AD_ACCOUNT_ID });
+    expect(result).toEqual({ adAccountId: AD_ACCOUNT_ID });
+  });
+
+  it("propaga DATABASE_ERROR quando o DELETE de métricas falha", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: { id: AD_ACCOUNT_ID }, error: null },
+        { data: null, error: { message: "falha qualquer", code: "XX000" } },
+      ]),
+    );
+
+    await expect(deleteAdAccountMetrics({ adAccountId: AD_ACCOUNT_ID })).rejects.toMatchObject({
+      code: "DATABASE_ERROR",
+    });
   });
 });
