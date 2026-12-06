@@ -13,8 +13,12 @@ export interface EntityRow {
   metrics: AggregatedMetrics;
 }
 export type CampaignRow = EntityRow;
-export type AdSetRow = EntityRow;
-export type AdRow = EntityRow;
+export interface AdSetRow extends EntityRow {
+  campaignId: string;
+}
+export interface AdRow extends EntityRow {
+  adSetId: string;
+}
 
 interface EntityTablesProps {
   currency: string;
@@ -23,7 +27,14 @@ interface EntityTablesProps {
   ads: AdRow[];
 }
 
+type Level = "campaigns" | "adSets" | "ads";
 type SortKey = "name" | "spend" | "impressions" | "clicks" | "leads" | "cpl";
+
+const LEVEL_LABEL: Record<Level, string> = {
+  campaigns: "Campanhas",
+  adSets: "Conjuntos de anúncios",
+  ads: "Anúncios",
+};
 
 function cell(value: Metric, format: (value: number) => string): string {
   return value === null ? "—" : format(value);
@@ -46,11 +57,10 @@ function sortValue(row: EntityRow, key: SortKey): number | string {
   return row.metrics[key] ?? -1;
 }
 
-function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow[]; currency: string }) {
+function useTableState(rows: EntityRow[]) {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("spend");
   const [sortDesc, setSortDesc] = useState(true);
-  const currencyFmt = (value: number) => formatBRCurrency(value, currency);
 
   const visibleRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -64,13 +74,27 @@ function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow
   }, [rows, search, sortKey, sortDesc]);
 
   function toggleSort(key: SortKey) {
-    if (key === sortKey) {
-      setSortDesc((current) => !current);
-    } else {
+    if (key === sortKey) setSortDesc((current) => !current);
+    else {
       setSortKey(key);
       setSortDesc(true);
     }
   }
+
+  return { search, setSearch, sortKey, sortDesc, toggleSort, visibleRows };
+}
+
+function EntityTable({
+  rows,
+  currency,
+  onRowClick,
+}: {
+  rows: EntityRow[];
+  currency: string;
+  onRowClick?: (row: EntityRow) => void;
+}) {
+  const { search, setSearch, sortKey, sortDesc, toggleSort, visibleRows } = useTableState(rows);
+  const currencyFmt = (value: number) => formatBRCurrency(value, currency);
 
   function headerButton(key: SortKey, label: string) {
     return (
@@ -82,11 +106,8 @@ function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow
   }
 
   return (
-    <div className="mb-6 last:mb-0">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-foreground">
-          {title} <span className="font-normal text-foreground-muted">({rows.length})</span>
-        </h3>
+    <div>
+      <div className="mb-2 flex items-center justify-end">
         {rows.length > 0 && (
           <Input
             type="search"
@@ -94,7 +115,7 @@ function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             className="h-8 w-56 text-xs"
-            aria-label={`Buscar em ${title}`}
+            aria-label="Buscar"
           />
         )}
       </div>
@@ -122,8 +143,15 @@ function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow
                 const derived = computeDerivedMetrics(row.metrics);
                 const delivered = hadDelivery(row.metrics);
                 return (
-                  <tr key={row.id} className="border-b border-border-subtle last:border-0">
-                    <td className="px-3 py-2 font-medium text-foreground">{row.name}</td>
+                  <tr
+                    key={row.id}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    className={`border-b border-border-subtle last:border-0 ${onRowClick ? "cursor-pointer hover:bg-surface-hover" : ""}`}
+                  >
+                    <td className="px-3 py-2 font-medium text-foreground">
+                      {row.name}
+                      {onRowClick && <span className="ml-1 text-foreground-muted">→</span>}
+                    </td>
                     <td className="px-3 py-2 text-foreground-secondary">{row.status}</td>
                     <td className="px-3 py-2">
                       <span className={delivered ? "text-success" : "text-foreground-muted"}>
@@ -146,20 +174,99 @@ function EntityTable({ title, rows, currency }: { title: string; rows: EntityRow
   );
 }
 
-// Tabelas de campanha/conjunto/anúncio do dashboard individual
-// (docs/specs/03-meta-marketing.md §6) — mesma métrica-base
-// (AggregatedMetrics) agregada em cada nível da hierarquia. Busca,
-// ordenação por coluna e distinção "com/sem entrega no período" (briefing
-// §9.6) adicionadas na reformulação de UX — sem paginação server-side:
-// volume por nível é o de campanhas/conjuntos/anúncios de UM cliente
-// (dezenas a poucas centenas), filtrado/ordenado no cliente é suficiente
-// (CLAUDE.md §14: não otimizar sem necessidade demonstrada).
+// Navegação hierárquica Conta→Campanha→Conjunto→Anúncio (briefing §9.6,
+// revisão de UX) — abas por nível (nunca páginas intermediárias) +
+// breadcrumb do caminho escolhido. Clicar numa campanha filtra os
+// conjuntos dela; clicar num conjunto filtra os anúncios dele; qualquer
+// aba pode ser reaberta em "todos os registros" a qualquer momento. Os
+// dados dos 3 níveis já chegam prontos de page.tsx (uma consulta em lote
+// por nível, hotfix P0) — esta navegação só FILTRA no cliente o que já
+// foi carregado, sem nenhuma requisição nova; período, conta e
+// comparações do restante da página não são afetados por navegar aqui.
 export function EntityTables({ currency, campaigns, adSets, ads }: EntityTablesProps) {
+  const [level, setLevel] = useState<Level>("campaigns");
+  const [selectedCampaign, setSelectedCampaign] = useState<CampaignRow | null>(null);
+  const [selectedAdSet, setSelectedAdSet] = useState<AdSetRow | null>(null);
+
+  const visibleAdSets = selectedCampaign ? adSets.filter((adSet) => adSet.campaignId === selectedCampaign.id) : adSets;
+  const visibleAds = selectedAdSet ? ads.filter((ad) => ad.adSetId === selectedAdSet.id) : ads;
+
+  function goToLevel(target: Level) {
+    setLevel(target);
+    if (target === "campaigns") {
+      setSelectedCampaign(null);
+      setSelectedAdSet(null);
+    } else if (target === "adSets") {
+      setSelectedAdSet(null);
+    }
+  }
+
   return (
     <div>
-      <EntityTable title="Campanhas" rows={campaigns} currency={currency} />
-      <EntityTable title="Conjuntos de anúncios" rows={adSets} currency={currency} />
-      <EntityTable title="Anúncios" rows={ads} currency={currency} />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <nav className="flex items-center gap-1 text-sm">
+          <button
+            type="button"
+            onClick={() => goToLevel("campaigns")}
+            className={level === "campaigns" ? "font-semibold text-foreground" : "text-foreground-secondary hover:text-foreground"}
+          >
+            Campanhas ({campaigns.length})
+          </button>
+          {selectedCampaign && (
+            <>
+              <span className="text-foreground-muted">/</span>
+              <button
+                type="button"
+                onClick={() => goToLevel("adSets")}
+                className={level === "adSets" ? "font-semibold text-foreground" : "text-foreground-secondary hover:text-foreground"}
+              >
+                {selectedCampaign.name} — Conjuntos ({visibleAdSets.length})
+              </button>
+            </>
+          )}
+          {selectedAdSet && (
+            <>
+              <span className="text-foreground-muted">/</span>
+              <span className="font-semibold text-foreground">{selectedAdSet.name} — Anúncios ({visibleAds.length})</span>
+            </>
+          )}
+        </nav>
+        <div className="flex gap-1 rounded-md bg-surface-hover p-0.5 text-xs">
+          {(["campaigns", "adSets", "ads"] as Level[]).map((candidate) => (
+            <button
+              key={candidate}
+              type="button"
+              onClick={() => setLevel(candidate)}
+              className={`rounded px-2 py-1 ${level === candidate ? "bg-surface text-foreground shadow-sm" : "text-foreground-secondary"}`}
+            >
+              {LEVEL_LABEL[candidate]} ({candidate === "campaigns" ? campaigns.length : candidate === "adSets" ? adSets.length : ads.length})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {level === "campaigns" && (
+        <EntityTable
+          rows={campaigns}
+          currency={currency}
+          onRowClick={(row) => {
+            setSelectedCampaign(row as CampaignRow);
+            setSelectedAdSet(null);
+            setLevel("adSets");
+          }}
+        />
+      )}
+      {level === "adSets" && (
+        <EntityTable
+          rows={visibleAdSets}
+          currency={currency}
+          onRowClick={(row) => {
+            setSelectedAdSet(row as AdSetRow);
+            setLevel("ads");
+          }}
+        />
+      )}
+      {level === "ads" && <EntityTable rows={visibleAds} currency={currency} />}
     </div>
   );
 }
