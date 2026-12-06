@@ -6,11 +6,29 @@ implementar algo novo, não uma repetição dos princípios.
 
 ## 1. Já implementado (preservar)
 
-- RLS habilitada em toda tabela de negócio (`organizations`, `profiles`,
-  `leads`, `lead_sources`, `pipelines`, `pipeline_stages`,
+- RLS habilitada em toda tabela de negócio criada até aqui (confirmado
+  por varredura de todas as migrations na revisão de segurança da
+  Etapa 5 — nenhuma tabela `create table public.*` sem o `enable row
+  level security` correspondente), incluindo: `organizations`,
+  `profiles`, `leads`, `lead_sources`, `pipelines`, `pipeline_stages`,
   `lead_stage_history`, `deals`, `lost_reasons`, `integration_credentials`,
   `lead_submissions`, `lead_attribution`, `meta_integrations`,
-  `meta_integration_secrets`, `conversion_events`).
+  `meta_integration_secrets`, `conversion_events`, `contracts`,
+  `contract_services`, `contract_versions`, `receivables`,
+  `receivable_payments`, `payables`, `payable_payments`,
+  `recurring_expense_templates`, `financial_accounts`,
+  `financial_categories`, `receivable_category_splits`,
+  `production_tasks`, `appointments`, `google_calendar_connections`.
+- RPCs `SECURITY DEFINER` como único caminho de escrita quando a regra
+  de negócio exige atomicidade/lock, sem policy de INSERT/UPDATE
+  concorrente na tabela (RPC ignora RLS, então nenhuma policy "solta" é
+  necessária nem deve existir): `move_lead_to_stage`,
+  `register_receivable_payment`, `register_payable_payment`. **Lição
+  da Etapa 5** (`docs/DECISIONS.md` #68): ao migrar uma tabela de
+  "escrita direta pelo client" para "escrita só por RPC", a policy de
+  INSERT/UPDATE antiga precisa ser removida na mesma migration — do
+  contrário ela continua ativa e reabre o bypass que a RPC foi criada
+  para fechar.
 - FKs compostas `(id, organization_id)` para impedir, no banco, que uma
   linha referencie outra organização — não depende só de RLS.
 - `lead_stage_history` sem policy de INSERT/UPDATE/DELETE direta — escrita
@@ -50,6 +68,18 @@ Antes de considerar uma feature pronta:
 - [ ] Mudança de estado relevante (estágio, fechamento, pagamento,
       recebimento, otimização de campanha) gera histórico, não só
       atualiza o estado atual
+- [ ] Toda rota pública nova (sem sessão Supabase — link por token,
+      endpoint server-to-server, cron) está explicitamente excluída do
+      matcher de `proxy.ts` **e** de `lib/supabase/public-paths.ts`
+      quando for uma página renderizada (não só uma API route) — lição
+      da Etapa 5 (`docs/DECISIONS.md` #67): sem isso, `updateSession`
+      redireciona a requisição para `/login` antes de qualquer lógica
+      própria rodar, e como o método original é preservado no redirect,
+      um `POST` acaba em `405` (login só aceita `GET`)
+- [ ] Ao substituir "escrita direta pelo client autenticado" por "RPC
+      SECURITY DEFINER com lock", remover a policy de INSERT/UPDATE
+      antiga na mesma migration — lição da Etapa 5
+      (`docs/DECISIONS.md` #68)
 
 ## 3. Pendente — integrações futuras
 
