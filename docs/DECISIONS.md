@@ -1051,3 +1051,35 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    Nenhuma chave foi rotacionada, nenhuma credencial real foi usada,
    nenhuma migration antiga foi editada — correção via migration nova,
    validação só em Postgres local descartável com dados fictícios.
+70. **Limpeza de dados operacionais de teste — scripts SQL manuais, fora
+   de `supabase/migrations/`, decisões de classificação tabela por
+   tabela.** Pedido explícito: nenhuma funcionalidade de "reset" dentro
+   do ERP — a limpeza geral é um script SQL executado manualmente pelo
+   proprietário, uma única vez. Entregue em `supabase/maintenance/`
+   (nunca aplicado automaticamente, diferente de `supabase/migrations/`):
+   `00_eventos_google_calendar_para_conferencia.sql` (leitura),
+   `01_diagnostico.sql` (leitura), `02_limpeza.sql` (transacional,
+   idempotente, restrito a `:org_id`), `03_validacao.sql` (leitura).
+   Auditoria do schema efetivamente implementado (nenhum nome de tabela
+   presumido) encontrou 38 tabelas operacionais e a ordem real de
+   dependências entre elas (ver comentários em `02_limpeza.sql`).
+   Decisões de classificação que não estavam explícitas no pedido:
+   - `ad_accounts` **nunca é removido** — só `client_id` é posto `null`
+     para contas vinculadas a um cliente que está sendo removido (pedido
+     explícito: "removendo somente os vínculos com clientes excluídos").
+     `campaigns`/`ad_sets`/`ads`/`ad_metrics_daily`/`budget_periods`/
+     `optimization_logs`/`meta_marketing_alerts`/`sync_log` SÃO
+     removidos (métricas/histórico importados, não a conta em si).
+   - `lead_sources`/`lost_reasons` tratados como catálogo de configuração
+     (mesmo padrão de `pipeline_stages`/`production_stages`) —
+     preservados, nunca removidos junto com os leads.
+   - `public_booking_links`/`appointment_action_tokens` removidos junto
+     com `leads`/`appointments` (são operacionais, vinculados a um lead
+     específico, não configuração).
+   Validado em Postgres local descartável com as **107 migrations reais
+   do repositório aplicadas** (não um schema minimalista reconstruído à
+   mão) — garante que a ordem de dependências dos scripts bate com o
+   schema de verdade. Testado: limpeza completa, idempotência (segunda
+   execução sem erro, 0 linhas afetadas), preservação de tabelas de
+   configuração/integração, e que `ad_accounts` fica sem vínculo mas não
+   é removido.

@@ -2314,3 +2314,53 @@ Calendar conectar**.
 ### Pendências
 
 - Validação manual acima pelo proprietário.
+
+## Limpeza de dados de teste — Etapa 1-2 (scripts SQL) — 2026-12-05
+
+### Implementado
+
+- `supabase/maintenance/` (nova pasta, fora de `supabase/migrations/` —
+  nunca aplicada automaticamente):
+  - `00_eventos_google_calendar_para_conferencia.sql` — leitura, lista
+    compromissos com `google_event_id` preenchido, para o proprietário
+    cancelar manualmente no Google antes da limpeza SQL.
+  - `01_diagnostico.sql` — leitura, conta registros a remover/preservar
+    por tabela, para a organização informada.
+  - `02_limpeza.sql` — transacional (`BEGIN`/`COMMIT`), idempotente,
+    restrito a `:org_id`, ordem de dependências auditada no schema real
+    (38 tabelas operacionais). `ad_accounts` nunca é apagado, só
+    desvinculado.
+  - `03_validacao.sql` — leitura, confirma 0 linhas operacionais
+    restantes e que nada preservado foi tocado.
+  - `README.md` — como usar os três scripts e como suspender/reativar
+    os três cron jobs no EasyPanel antes/depois da limpeza.
+- Decisões de classificação tabela-a-tabela registradas em
+  `docs/DECISIONS.md` #70.
+
+### Arquivos novos
+
+`supabase/maintenance/{README.md,00_eventos_google_calendar_para_conferencia.sql,01_diagnostico.sql,02_limpeza.sql,03_validacao.sql}`,
+`docs/DECISIONS.md`.
+
+### Banco
+
+Nenhuma migration — scripts de manutenção fora de
+`supabase/migrations/`, nunca aplicados automaticamente.
+
+### Validação técnica
+
+Validado em Postgres local descartável com as **107 migrations reais do
+repositório aplicadas** (não um fixture reconstruído à mão) + dados
+fictícios cobrindo cliente/lead/contrato/receivable/production_task/
+ad_account vinculado. Confirmado: limpeza completa sem erro de FK (ordem
+de dependências correta), idempotência (segunda execução: todos os
+DELETE/UPDATE em 0), `ad_accounts` preservado com vínculo desfeito,
+tabelas de configuração/integração (`pipelines`, `production_stages`,
+`profiles`, `service_types`, etc.) com contagem idêntica antes/depois.
+`npm run typecheck`/`lint` ✅ (nenhum código TS alterado nesta etapa).
+
+### Pendências
+
+- Etapa 3-6 do pedido (exclusão individual pela UI, regras de
+  integridade, estorno, testes automatizados) ainda em andamento nesta
+  mesma sessão.
