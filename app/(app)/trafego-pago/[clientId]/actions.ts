@@ -7,9 +7,11 @@ import {
   closeBudgetPeriod,
   createBudgetPeriod,
   createOptimizationLog,
+  deleteReportTemplate,
+  saveReportTemplate,
   updateOptimizationLogNotes,
 } from "@/lib/meta-marketing/mutations";
-import type { OptimizationLog } from "@/lib/meta-marketing/queries";
+import type { OptimizationLog, ReportTemplate } from "@/lib/meta-marketing/queries";
 import type { BudgetPeriod } from "@/lib/meta-marketing/types";
 
 interface ActionResult<T = undefined> {
@@ -92,5 +94,23 @@ export async function updateOptimizationLogNotesAction(input: unknown): Promise<
     return { success: true, data };
   } catch (error) {
     return mapError(error, "updateOptimizationLogNotesAction");
+  }
+}
+
+export async function saveReportTemplateAction(input: unknown): Promise<ActionResult<ReportTemplate>> {
+  try {
+    const data = await saveReportTemplate(input);
+    return { success: true, data };
+  } catch (error) {
+    return mapError(error, "saveReportTemplateAction");
+  }
+}
+
+export async function deleteReportTemplateAction(input: unknown): Promise<ActionResult> {
+  try {
+    await deleteReportTemplate(input);
+    return { success: true };
+  } catch (error) {
+    return mapError(error, "deleteReportTemplateAction");
   }
 }

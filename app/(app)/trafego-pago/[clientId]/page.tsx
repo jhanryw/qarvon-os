@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { getClientById, type Client } from "@/lib/clients/queries";
-import { dateInTimezone, addDays } from "@/lib/meta-marketing/dates";
+import { dateInTimezone, addDays, resolvePeriodPreset } from "@/lib/meta-marketing/dates";
+import { formatBRCurrency, formatBRPercent } from "@/lib/meta-marketing/reports";
 import {
   getAggregatedMetricsForEntities,
   getAggregatedMetricsForEntity,
@@ -14,6 +15,7 @@ import {
   listCampaignsForAccount,
   listMetricsForEntity,
   listOptimizationLogsForClient,
+  listReportTemplatesForAccount,
   listSyncLogForAccount,
 } from "@/lib/meta-marketing/queries";
 import { EvolutionChart, type EvolutionChartDailyPoint } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
@@ -27,15 +29,56 @@ import { MetricsSection } from "@/app/(app)/trafego-pago/[clientId]/metrics-sect
 import { EntityTables, type CampaignRow, type AdSetRow, type AdRow } from "@/app/(app)/trafego-pago/[clientId]/entity-tables";
 import { AlertsBanner } from "@/app/(app)/trafego-pago/[clientId]/alerts-banner";
 import { BudgetSection } from "@/app/(app)/trafego-pago/[clientId]/budget-section";
-import { ReportsSection } from "@/app/(app)/trafego-pago/[clientId]/reports-section";
+import { ReportBuilderPanel } from "@/app/(app)/trafego-pago/[clientId]/report-builder-panel";
 import { OptimizationLogSection } from "@/app/(app)/trafego-pago/[clientId]/optimization-log-section";
 import { computeBudgetSummary } from "@/lib/meta-marketing/budget";
 import type { AggregatedMetrics } from "@/lib/meta-marketing/types";
 import { OperationalErrorCard } from "@/components/ui/operational-error-card";
+import { decodeReportBuilderConfig } from "@/lib/meta-marketing/report-builder/query";
+import { buildReport } from "@/lib/meta-marketing/report-builder/builder";
 
 interface ClientTrafficDashboardPageProps {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ accountId?: string; since?: string; until?: string }>;
+  searchParams: Promise<{ accountId?: string; since?: string; until?: string; cfg?: string }>;
+}
+
+async function loadHierarchyWithMetrics(
+  accountId: string,
+  since: string,
+  until: string,
+): Promise<{ campaignRows: CampaignRow[]; adSetRows: AdSetRow[]; adRows: AdRow[] }> {
+  const campaigns = await listCampaignsForAccount(accountId);
+  const campaignMetrics = await getAggregatedMetricsForEntities("CAMPAIGN", campaigns.map((c) => c.id), { since, until });
+  const campaignRows: CampaignRow[] = campaigns.map((campaign) => ({
+    id: campaign.id,
+    name: campaign.name,
+    status: campaign.status,
+    metrics: campaignMetrics.get(campaign.id) ?? EMPTY_METRICS,
+  }));
+
+  const adSetsByCampaign = await Promise.all(campaigns.map((campaign) => listAdSetsForCampaign(campaign.id)));
+  const allAdSets = adSetsByCampaign.flat();
+  const adSetMetrics = await getAggregatedMetricsForEntities("AD_SET", allAdSets.map((adSet) => adSet.id), { since, until });
+  const adSetRows: AdSetRow[] = allAdSets.map((adSet) => ({
+    id: adSet.id,
+    name: adSet.name,
+    status: adSet.status,
+    campaignId: adSet.campaign_id,
+    metrics: adSetMetrics.get(adSet.id) ?? EMPTY_METRICS,
+  }));
+
+  const adsByAdSet = await Promise.all(allAdSets.map((adSet) => listAdsForAdSet(adSet.id)));
+  const allAds = adsByAdSet.flat();
+  const adMetrics = await getAggregatedMetricsForEntities("AD", allAds.map((ad) => ad.id), { since, until });
+  const adRows: AdRow[] = allAds.map((ad) => ({
+    id: ad.id,
+    name: ad.name,
+    status: ad.status,
+    adSetId: ad.ad_set_id,
+    metrics: adMetrics.get(ad.id) ?? EMPTY_METRICS,
+  }));
+
+  return { campaignRows, adSetRows, adRows };
 }
 
 function toChartPoints(rows: Awaited<ReturnType<typeof listMetricsForEntity>>): EvolutionChartDailyPoint[] {
@@ -133,49 +176,14 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
     // ad_metrics_daily POR campanha/conjunto/anúncio (N+1) — mesmo
     // paralelizadas via Promise.all, ainda N round-trips. Agora uma única
     // consulta por nível, com .in(entity_id) para todas as entidades
-    // daquele nível (getAggregatedMetricsForEntities).
-    const campaigns = await listCampaignsForAccount(selectedAccount.id);
-    const campaignMetrics = await getAggregatedMetricsForEntities(
-      "CAMPAIGN",
-      campaigns.map((c) => c.id),
-      { since, until },
-    );
-    campaignRows = campaigns.map((campaign) => ({
-      id: campaign.id,
-      name: campaign.name,
-      status: campaign.status,
-      metrics: campaignMetrics.get(campaign.id) ?? EMPTY_METRICS,
-    }));
-
-    const adSetsByCampaign = await Promise.all(campaigns.map((campaign) => listAdSetsForCampaign(campaign.id)));
-    const allAdSets = adSetsByCampaign.flat();
-    const adSetMetrics = await getAggregatedMetricsForEntities(
-      "AD_SET",
-      allAdSets.map((adSet) => adSet.id),
-      { since, until },
-    );
-    adSetRows = allAdSets.map((adSet) => ({
-      id: adSet.id,
-      name: adSet.name,
-      status: adSet.status,
-      campaignId: adSet.campaign_id,
-      metrics: adSetMetrics.get(adSet.id) ?? EMPTY_METRICS,
-    }));
-
-    const adsByAdSet = await Promise.all(allAdSets.map((adSet) => listAdsForAdSet(adSet.id)));
-    const allAds = adsByAdSet.flat();
-    const adMetrics = await getAggregatedMetricsForEntities(
-      "AD",
-      allAds.map((ad) => ad.id),
-      { since, until },
-    );
-    adRows = allAds.map((ad) => ({
-      id: ad.id,
-      name: ad.name,
-      status: ad.status,
-      adSetId: ad.ad_set_id,
-      metrics: adMetrics.get(ad.id) ?? EMPTY_METRICS,
-    }));
+    // daquele nível (getAggregatedMetricsForEntities). Extraído para
+    // loadHierarchyWithMetrics — reaproveitado pelo construtor de
+    // relatórios (ETAPA 4) com um período independente, sem duplicar
+    // esta lógica (CLAUDE.md §9).
+    const hierarchy = await loadHierarchyWithMetrics(selectedAccount.id, since, until);
+    campaignRows = hierarchy.campaignRows;
+    adSetRows = hierarchy.adSetRows;
+    adRows = hierarchy.adRows;
 
     const recentSyncs = await listSyncLogForAccount(selectedAccount.id, 1);
     const lastSync = recentSyncs[0];
@@ -275,6 +283,82 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
     console.error("ClientTrafficDashboardPage: falha ao persistir alertas", error);
   }
 
+  // Construtor avançado de relatórios (ETAPA 4) — período PRÓPRIO,
+  // independente do filtro `since`/`until` do dashboard (requisito
+  // explícito: semana anterior/mês atual/mês anterior/personalizado).
+  // Falha isolada do dashboard e da verba: nunca impede o resto da
+  // página de renderizar, e nunca permite copiar um relatório cujos
+  // dados não puderam ser consultados (requisito #8) — `reportWarnings`
+  // não-vazio é a UI do construtor desabilitar "Copiar".
+  let reportConfig = decodeReportBuilderConfig(query.cfg);
+  let reportText = "";
+  let reportWarnings: string[] = [];
+  let reportTemplates: Awaited<ReturnType<typeof listReportTemplatesForAccount>> = [];
+  let reportCampaigns: { id: string; name: string }[] = [];
+  let reportAdSets: { id: string; name: string }[] = [];
+  let accountHasActiveBudgetPeriod = false;
+
+  if (selectedAccount) {
+    try {
+      reportTemplates = await listReportTemplatesForAccount(selectedAccount.id);
+      const defaultTemplate = reportTemplates.find((t) => t.is_default);
+      if (!query.cfg && defaultTemplate) {
+        reportConfig = decodeReportBuilderConfig(JSON.stringify(defaultTemplate.config));
+      }
+
+      const { since: rSince, until: rUntil } = resolvePeriodPreset(
+        reportConfig.periodPreset,
+        today,
+        reportConfig.customSince && reportConfig.customUntil
+          ? { since: reportConfig.customSince, until: reportConfig.customUntil }
+          : undefined,
+      );
+      const rPeriodDays = Math.max(daysBetween(rSince, rUntil), 1);
+      const rPreviousUntil = addDays(rSince, -1);
+      const rPreviousSince = addDays(rPreviousUntil, -(rPeriodDays - 1));
+
+      const reportHierarchy = await loadHierarchyWithMetrics(selectedAccount.id, rSince, rUntil);
+      reportCampaigns = reportHierarchy.campaignRows.map((c) => ({ id: c.id, name: c.name }));
+      reportAdSets = reportHierarchy.adSetRows.map((a) => ({ id: a.id, name: a.name }));
+
+      const [reportAccountCurrent, reportAccountPrevious] = await Promise.all([
+        getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: rSince, until: rUntil }),
+        reportConfig.includeComparison
+          ? getAggregatedMetricsForEntity("AD_ACCOUNT", selectedAccount.id, { since: rPreviousSince, until: rPreviousUntil })
+          : Promise.resolve(null),
+      ]);
+
+      const accountBudgetEntry = budgetSummaries.find((entry) => entry.accountIds.includes(selectedAccount.id));
+      accountHasActiveBudgetPeriod = Boolean(accountBudgetEntry);
+      const budgetSummaryText = accountBudgetEntry
+        ? `Consumido ${formatBRCurrency(accountBudgetEntry.summary.consumedInvestment, selectedAccount.currency)} de ${formatBRCurrency(accountBudgetEntry.summary.totalBudget, selectedAccount.currency)}${accountBudgetEntry.summary.percentConsumed !== null ? ` (${formatBRPercent(accountBudgetEntry.summary.percentConsumed * 100)})` : ""}.`
+        : undefined;
+
+      const result = buildReport({
+        clientName: client.trade_name,
+        accountName: selectedAccount.name,
+        currency: selectedAccount.currency,
+        periodLabel: `${rSince} a ${rUntil}`,
+        config: reportConfig,
+        accountCurrent: reportAccountCurrent,
+        accountPrevious: reportAccountPrevious,
+        campaigns: reportHierarchy.campaignRows,
+        adSets: reportHierarchy.adSetRows,
+        ads: reportHierarchy.adRows,
+        budgetSummaryText,
+      });
+      reportText = result.text;
+      reportWarnings = result.warnings;
+    } catch (error) {
+      const correlationId = createCorrelationId();
+      console.error(`ClientTrafficDashboardPage: falha ao gerar relatório (correlationId=${correlationId})`, error);
+      reportText = "";
+      reportWarnings = [
+        `Não foi possível gerar o relatório agora — dados incompletos ou falha de consulta (ref: ${correlationId}). Tente novamente.`,
+      ];
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -364,28 +448,16 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
 
       {selectedAccount && (
         <Card>
-          {metricsError ? (
-            // As métricas desta conta falharam ao carregar (metricsError
-            // acima) — nunca gerar relatório com currentMetrics/
-            // currentDerived vazios, que pareceriam "zero resultados" em
-            // vez de "falha de consulta". Geração fica desabilitada até a
-            // próxima carga da página ter sucesso.
-            <p className="text-sm text-foreground-secondary">
-              Geração de relatório indisponível: as métricas desta conta não
-              puderam ser carregadas agora. Tente novamente na seção acima
-              antes de gerar o relatório.
-            </p>
-          ) : (
-            <ReportsSection
-              clientName={client.trade_name}
-              currency={selectedAccount.currency}
-              current={currentMetrics}
-              currentDerived={currentDerived}
-              previous={previousMetrics}
-              previousDerived={previousDerived}
-              periodLabel={`${since} a ${until}`}
-            />
-          )}
+          <ReportBuilderPanel
+            accountId={selectedAccount.id}
+            initialConfig={reportConfig}
+            reportText={reportText}
+            warnings={reportWarnings}
+            campaigns={reportCampaigns}
+            adSets={reportAdSets}
+            templates={reportTemplates}
+            hasBudgetPeriod={accountHasActiveBudgetPeriod}
+          />
         </Card>
       )}
 

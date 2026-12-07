@@ -12,9 +12,12 @@ import {
   setAdAccountAutoSyncEnabledSchema,
   removeAdAccountLocallySchema,
   deleteAdAccountMetricsSchema,
+  saveReportTemplateSchema,
+  deleteReportTemplateSchema,
 } from "@/lib/meta-marketing/schemas";
 import type { AdAccount, BudgetPeriod } from "@/lib/meta-marketing/types";
-import type { OptimizationLog } from "@/lib/meta-marketing/queries";
+import type { OptimizationLog, ReportTemplate } from "@/lib/meta-marketing/queries";
+import type { Json } from "@/types/database";
 import type { Alert } from "@/lib/meta-marketing/alerts";
 import { createCorrelationId, logMetaMarketingFailure } from "@/lib/meta-marketing/observability";
 
@@ -396,5 +399,67 @@ export async function recordMetaMarketingAlerts(clientId: string, alerts: Alert[
 
   if (error) {
     throw mapQarvonError(error, "Falha ao persistir alertas.");
+  }
+}
+
+// Cria ou atualiza (quando `id` é informado) um modelo de relatório
+// (ETAPA 4). "Definir como padrão" desmarca qualquer outro padrão DA
+// MESMA conta antes de marcar este — em duas instruções (não um upsert
+// único) porque o índice único parcial report_templates_one_default_per_account
+// rejeitaria a transição direta se a linha antiga ainda estivesse
+// marcada como padrão no momento do insert/update da nova.
+export async function saveReportTemplate(input: unknown): Promise<ReportTemplate> {
+  const parsed = saveReportTemplateSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  if (parsed.isDefault && parsed.adAccountId) {
+    const { error: clearError } = await supabase
+      .from("report_templates")
+      .update({ is_default: false })
+      .eq("organization_id", organizationId)
+      .eq("ad_account_id", parsed.adAccountId)
+      .eq("is_default", true);
+    if (clearError) {
+      dbFail("saveReportTemplate", "Falha ao atualizar modelo padrão anterior.", clearError);
+    }
+  }
+
+  const row = {
+    organization_id: organizationId,
+    ad_account_id: parsed.adAccountId,
+    name: parsed.name,
+    config: parsed.config as Json,
+    is_default: parsed.isDefault,
+  };
+
+  const query = parsed.id
+    ? supabase.from("report_templates").update(row).eq("id", parsed.id).eq("organization_id", organizationId)
+    : supabase.from("report_templates").insert(row);
+
+  const { data, error } = await query.select("*").maybeSingle();
+
+  if (error) {
+    dbFail("saveReportTemplate", "Falha ao salvar modelo de relatório.", error);
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Modelo de relatório não encontrado.");
+  }
+  return data as ReportTemplate;
+}
+
+export async function deleteReportTemplate(input: unknown): Promise<void> {
+  const parsed = deleteReportTemplateSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { error } = await supabase
+    .from("report_templates")
+    .delete()
+    .eq("id", parsed.reportTemplateId)
+    .eq("organization_id", organizationId);
+
+  if (error) {
+    dbFail("deleteReportTemplate", "Falha ao excluir modelo de relatório.", error);
   }
 }

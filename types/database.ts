@@ -1208,6 +1208,47 @@ export type Database = {
           },
         ]
       }
+      report_templates: {
+        Row: {
+          ad_account_id: string | null
+          config: Json
+          created_at: string
+          id: string
+          is_default: boolean
+          name: string
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          ad_account_id?: string | null
+          config: Json
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name: string
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          ad_account_id?: string | null
+          config?: Json
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name?: string
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "report_templates_ad_account_same_organization"
+            columns: ["ad_account_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ad_accounts"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       budget_periods: {
         Row: {
           client_id: string

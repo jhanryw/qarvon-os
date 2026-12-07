@@ -141,9 +141,40 @@ Estados: **Não iniciado** / **Parcialmente implementado** / **Implementado** / 
 na rodada anterior (gráfico consolidado na landing; navegação
 hierárquica real) foram fechadas e validadas nesta continuação.
 
-### Construtor de relatórios, demais etapas
+### Construtor avançado de relatórios (ETAPA 4)
 
-**Não iniciado.** Ver `docs/PROGRESS.md` para o estado e a próxima ação exata — não implementado nesta sessão por limite de tempo/escopo, não por decisão de reduzir o pedido.
+Módulo novo: `lib/meta-marketing/report-builder/` (tipos, templates,
+ranking, comparação, formatação, orquestração, query de URL),
+`app/(app)/trafego-pago/[clientId]/report-builder-panel.tsx` (UI em 3
+partes) e migration `20261206090000_create_report_templates.sql`
+(persistência de modelos personalizados + padrão por conta — pendente de
+execução manual pelo proprietário no Supabase).
+
+| Requisito | Estado |
+|---|---|
+| Separação de responsabilidades (query/config/seleção/ranking/formatação/preview/persistência) | Implementado e validado — módulos independentes em `lib/meta-marketing/report-builder/*`, nenhum conhece Supabase/React exceto a camada de persistência (queries/mutations) |
+| 6 modelos iniciais (incl. Conversões personalizadas condicionado) | Implementado e validado — "Conversões personalizadas" aparece desabilitado na UI (`CUSTOM_CONVERSIONS_AVAILABLE = false`), nunca simula dado inexistente |
+| Criar/editar/duplicar/excluir modelos personalizados; padrão por conta | Implementado (CRUD completo via `saveReportTemplateAction`/`deleteReportTemplateAction`; "duplicar" é "salvar como novo" sem um botão dedicado — reaproveita o fluxo de salvar sem `id`); índice único garante só um padrão por conta no banco. Não validado visualmente (depende de tenant/auth reais, fora do dev-preview) |
+| Período (personalizado/semana anterior/mês atual/mês anterior) + comparação | Implementado e validado — `resolvePeriodPreset` com testes unitários cobrindo virada de ano e os dois extremos da semana |
+| Seleção de campanhas/conjuntos/anúncios (específica ou todas) | Implementado e validado |
+| Métricas por bloco, nunca misturando naturezas, "indisponível" explícito | Implementado e validado — reach/frequency nunca oferecidos (ausentes de `AggregatedMetrics`), CPL/CPA nunca combinados |
+| Ranking (Top N/custom/todos/ativos/com entrega/manual), 10 critérios, mín. investimento/resultados, nunca só a 1ª página | Implementado e validado — testado com fixture de 1.158 e 5.000 anúncios (teste unitário com 5.000), ranking correto além da primeira página |
+| Comparação de período com variação absoluta/percentual e direção correta (aumento de custo = piora) | Implementado e validado — `compareMetric` com testes unitários cobrindo divisão por zero, período sem resultado e a classificação assimétrica custo vs. volume |
+| Personalização de apresentação (título, blocos, notas, otimizações, verba, emoji, formato WhatsApp) | Implementado e validado |
+| Fluxo padrão (abrir conta → gerar → período → preview → copiar), modelo padrão sem reconfigurar, avançado colapsável, formatação BR | Implementado e validado |
+| Nunca copiar relatório incompleto em falha de consulta | Implementado e validado — falha na consulta do período do relatório produz `warnings` e o texto fica vazio; UI mostra o aviso (bloquear o botão "Copiar" nesse caso ainda não tem um teste de UI dedicado) |
+| Histórico de relatórios gerados | **Não existe mecanismo anterior** (confirmado via grep em `types/database.ts`) — por instrução explícita do proprietário ("preserve se já existir; não crie estrutura redundante"), nenhum histórico de relatórios GERADOS foi construído nesta etapa. Só a persistência de MODELOS (configuração reutilizável) foi implementada |
+| Performance: nunca carregar milhares de entidades no browser só para rankear | Implementado e validado — ranking roda inteiramente no servidor sobre arrays já carregados em lotes seguros (`getAggregatedMetricsForEntities`); o client só recebe o texto final + a configuração (pequena) |
+| Incorporar conversões personalizadas futuramente sem reconstruir o módulo | Arquitetura preparada (template reservado, métricas calculadas via `ReportMetricKey`/`DerivedMetrics` já extensível), mas não implementado — depende da ETAPA 7 (não solicitada agora) |
+
+**Limitações documentadas explicitamente (não escondidas):**
+- "Teve entrega no período" (filtro de entidade e critério de ranking `ALL_WITH_DELIVERY`) usa `spend > 0 OU impressions > 0` das métricas já agregadas da entidade, não uma consulta diária por entidade — evita reintroduzir o risco do hotfix P0 em escala (milhares de consultas diárias por anúncio).
+- Seleção manual de anúncios no ranking é uma lista de nomes (textarea, um por linha) casada server-side, não um seletor interativo rico — desproporcional para contas com milhares de anúncios.
+- A navegação hierárquica (`EntityTables`, ETAPA 3) segue com a limitação de performance já registrada anteriormente — avaliação adiada para a ETAPA 8 (Validação final), conforme instrução explícita do proprietário.
+
+### Demais etapas (5–8)
+
+**Não iniciado.** Ver `docs/PROGRESS.md` para o estado e a próxima ação exata.
 
 ## Não escopo desta auditoria
 

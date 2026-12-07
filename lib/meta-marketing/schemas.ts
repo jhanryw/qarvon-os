@@ -83,3 +83,24 @@ export const updateOptimizationLogNotesSchema = z.object({
   optimizationLogId: z.string().uuid(),
   notes: z.string().trim().max(2000),
 });
+
+// Construtor avançado de relatórios (ETAPA 4) — config é validado como
+// `unknown`/`z.record` aqui (estrutura fina fica em
+// lib/meta-marketing/report-builder/types.ts, só TypeScript, sem runtime
+// parse próprio): o schema server-side garante apenas que é um objeto
+// JSON serializável, nunca confiando que o client enviou um objeto do
+// shape certo para os CAMPOS USADOS NA ORDENAÇÃO/FILTRO, que são
+// revalidados pela própria lógica pura do builder ao serem lidos de
+// volta (valores fora do esperado degradam para o default, nunca lançam).
+export const saveReportTemplateSchema = z.object({
+  id: z.string().uuid().optional(),
+  adAccountId: z.string().uuid().nullable(),
+  name: z.string().trim().min(1, "Informe um nome para o modelo.").max(120),
+  config: z.record(z.string(), z.unknown()),
+  isDefault: z.boolean(),
+});
+export type SaveReportTemplateInput = z.infer<typeof saveReportTemplateSchema>;
+
+export const deleteReportTemplateSchema = z.object({
+  reportTemplateId: z.string().uuid(),
+});

@@ -3277,3 +3277,89 @@ renderizando os componentes reais (não mockup) no dev server local,
 com dados fictícios — screenshots conferidos via navegador, interações
 (busca) testadas de fato, não assumidas. Nenhuma validação na
 aplicação hospedada feita ou declarada.
+
+## ETAPA 4 — Construtor avançado de relatórios (concluída nesta sessão)
+
+### Implementado
+
+Módulo `lib/meta-marketing/report-builder/` (types, templates, ranking,
+compare, format, builder, query) + UI `report-builder-panel.tsx`
+substituindo a antiga `ReportsSection` (removida — totalmente
+superada). Ver `docs/UX_AUDIT.md` para a matriz de requisitos completa
+item a item, incluindo as 3 limitações documentadas explicitamente
+("teve entrega no período" via proxy de spend/impressions; seleção
+manual por nome em vez de seletor rico; navegação hierárquica adiada
+para ETAPA 8).
+
+Persistência de modelos personalizados + padrão por conta: nova tabela
+`report_templates` (migration abaixo), `listReportTemplatesForAccount`
+(queries.ts), `saveReportTemplate`/`deleteReportTemplate`
+(mutations.ts), `saveReportTemplateAction`/`deleteReportTemplateAction`
+(actions.ts). Histórico de relatórios GERADOS: confirmado que não
+existia nenhum mecanismo antes (grep em `types/database.ts`) — por
+instrução explícita do proprietário, não foi construído (só a
+persistência de MODELOS, que é o que foi pedido).
+
+### Arquivos principais
+
+- `lib/meta-marketing/report-builder/*.ts` (novo módulo)
+- `lib/meta-marketing/dates.ts` (+ `resolvePeriodPreset`, `PeriodPreset`)
+- `lib/meta-marketing/schemas.ts` (+ `saveReportTemplateSchema`, `deleteReportTemplateSchema`)
+- `lib/meta-marketing/queries.ts` (+ `listReportTemplatesForAccount`, `ReportTemplate`)
+- `lib/meta-marketing/mutations.ts` (+ `saveReportTemplate`, `deleteReportTemplate`)
+- `app/(app)/trafego-pago/[clientId]/actions.ts` (+ 2 server actions)
+- `app/(app)/trafego-pago/[clientId]/report-builder-panel.tsx` (novo)
+- `app/(app)/trafego-pago/[clientId]/page.tsx` (período próprio do relatório via `resolvePeriodPreset` + `loadHierarchyWithMetrics` extraído para reuso, sem duplicar a lógica da ETAPA 3)
+- `app/(app)/trafego-pago/[clientId]/reports-section.tsx` (removido — superado)
+- `types/database.ts` (+ tipo da tabela `report_templates`, mantido manualmente em sincronia com a migration abaixo, já que o CLI do Supabase não roda nesta sessão)
+
+### Migrations pendentes (nova, ordem de aplicação)
+
+1. `20261210090000_add_production_tasks_date_overlay_indexes.sql` (já listada antes).
+2. `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql` (já listada antes).
+3. **`20261206090000_create_report_templates.sql`** (nova) — cria
+   `report_templates` com RLS por `organization_id`, índice único
+   parcial garantindo um único padrão por conta. Executar manualmente no
+   Supabase self-hosted antes de validar "salvar modelo"/"definir como
+   padrão" na aplicação hospedada.
+
+### Validação
+
+`npx tsc --noEmit` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (617
+testes + 1 skip — 21 testes novos: `ranking.test.ts` (7, incluindo
+ordenação correta sobre 5.000 anúncios, nunca só a primeira página),
+`compare.test.ts` (7, incluindo a classificação assimétrica
+custo-vs-volume e divisão por zero), `dates.test.ts` (+6 para
+`resolvePeriodPreset`, cobrindo virada de ano e os dois extremos da
+semana)), `npm run build` ✅ (confirma que `app/dev-preview/*` foi
+removido antes do commit final, sem vazamento).
+
+Validação visual: componente real (`ReportBuilderPanel`) renderizado no
+dev server local via rota temporária (`app/dev-preview/report-builder`,
+removida antes deste commit) com fixture de conta com 1.158 anúncios
+em 3 campanhas/6 conjuntos, nomes parecidos, mistura de ativos/
+arquivados e anúncios sem conversão. Testado de fato no navegador:
+troca de modelo (Resumo executivo → Melhores anúncios) recalculando o
+ranking servidor-side sobre os 1.158 anúncios corretamente; troca de
+critério de ordenação (investimento → conversas) recalculando
+corretamente; formatação BR e "indisponível" explícito para métricas
+sem dado (custo por resultado quando não há compra) conferidos por
+screenshot. Não testado nesta rodada: fluxo de salvar/excluir modelo
+personalizado (depende de tenant/auth reais — Supabase self-hosted —
+fora do alcance do dev-preview local) e o estado "copiar desabilitado
+por falha de consulta" (não reproduzido no fixture, só coberto pela
+lógica/testes unitários). Nenhuma validação na aplicação hospedada
+feita ou declarada.
+
+### Commits desta sessão (ETAPA 4)
+
+A ser commitado nesta etapa: implementação completa do construtor de
+relatórios + migration + documentação.
+
+### Próxima ação exata
+
+Prosseguir para a ETAPA 5 (Visão geral e Meu trabalho), por ordem
+explícita do proprietário, sem pausar para autorização. Antes de
+validar "salvar modelo"/"definir como padrão" na aplicação hospedada,
+o proprietário precisa aplicar manualmente a migration
+`20261206090000_create_report_templates.sql` no Supabase self-hosted.

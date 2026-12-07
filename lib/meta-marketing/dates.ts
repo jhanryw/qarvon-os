@@ -30,3 +30,46 @@ export function addDays(date: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+// Presets de período do construtor de relatórios (ETAPA 4,
+// docs/specs/03-meta-marketing.md §7) — calculados a partir do "hoje" da
+// organização (nunca do fuso do servidor, mesma regra de dateInTimezone
+// acima), para que "semana anterior"/"mês atual"/"mês anterior" nunca
+// dependam do fuso do processo Node.
+export type PeriodPreset = "CUSTOM" | "PREVIOUS_WEEK" | "CURRENT_MONTH" | "PREVIOUS_MONTH";
+
+export function resolvePeriodPreset(
+  preset: PeriodPreset,
+  today: string,
+  custom?: { since: string; until: string },
+): { since: string; until: string } {
+  if (preset === "CUSTOM") {
+    return custom ?? { since: addDays(today, -6), until: today };
+  }
+
+  const todayDate = new Date(`${today}T00:00:00Z`);
+
+  if (preset === "PREVIOUS_WEEK") {
+    // Segunda a domingo da semana anterior. getUTCDay(): 0=domingo..6=sábado.
+    const weekday = todayDate.getUTCDay();
+    const daysSinceMonday = weekday === 0 ? 6 : weekday - 1;
+    const thisMonday = addDays(today, -daysSinceMonday);
+    const previousMonday = addDays(thisMonday, -7);
+    const previousSunday = addDays(previousMonday, 6);
+    return { since: previousMonday, until: previousSunday };
+  }
+
+  if (preset === "CURRENT_MONTH") {
+    const year = todayDate.getUTCFullYear();
+    const month = todayDate.getUTCMonth();
+    const firstDay = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    return { since: firstDay, until: today };
+  }
+
+  // PREVIOUS_MONTH
+  const year = todayDate.getUTCFullYear();
+  const month = todayDate.getUTCMonth();
+  const firstDayPrevMonth = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10);
+  const lastDayPrevMonth = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return { since: firstDayPrevMonth, until: lastDayPrevMonth };
+}

@@ -431,6 +431,38 @@ export async function listOptimizationLogsForClient(clientId: string): Promise<O
   return data.map((log) => ({ ...log, responsibleName: nameById.get(log.responsible_profile_id) ?? null }));
 }
 
+export interface ReportTemplate {
+  id: string;
+  ad_account_id: string | null;
+  name: string;
+  config: Record<string, unknown>;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// Modelos elegíveis para uma conta: os específicos dela + os globais
+// (ad_account_id null) — nunca modelos de OUTRAS contas específicas.
+// Ordenado por padrão primeiro (is_default desc) para a UI já destacar
+// qual é o modelo padrão da conta sem lógica extra no client.
+export async function listReportTemplatesForAccount(adAccountId: string): Promise<ReportTemplate[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("report_templates")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .or(`ad_account_id.eq.${adAccountId},ad_account_id.is.null`)
+    .order("is_default", { ascending: false })
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar modelos de relatório.", error);
+  }
+  return (data ?? []) as ReportTemplate[];
+}
+
 export async function listAdAccountIdsForBudgetPeriod(budgetPeriodId: string): Promise<string[]> {
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
