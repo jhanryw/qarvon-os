@@ -146,7 +146,7 @@ hierárquica real) foram fechadas e validadas nesta continuação.
 Módulo novo: `lib/meta-marketing/report-builder/` (tipos, templates,
 ranking, comparação, formatação, orquestração, query de URL),
 `app/(app)/trafego-pago/[clientId]/report-builder-panel.tsx` (UI em 3
-partes) e migration `20261206090000_create_report_templates.sql`
+partes) e migration `20261211100000_create_report_templates.sql`
 (persistência de modelos personalizados + padrão por conta — pendente de
 execução manual pelo proprietário no Supabase).
 

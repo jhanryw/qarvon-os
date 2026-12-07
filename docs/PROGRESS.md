@@ -3317,11 +3317,13 @@ persistência de MODELOS, que é o que foi pedido).
 
 1. `20261210090000_add_production_tasks_date_overlay_indexes.sql` (já listada antes).
 2. `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql` (já listada antes).
-3. **`20261206090000_create_report_templates.sql`** (nova) — cria
-   `report_templates` com RLS por `organization_id`, índice único
-   parcial garantindo um único padrão por conta. Executar manualmente no
-   Supabase self-hosted antes de validar "salvar modelo"/"definir como
-   padrão" na aplicação hospedada.
+3. **`20261211100000_create_report_templates.sql`** (nova — nome
+   corrigido na entrega intermediária seguinte, ver abaixo; o timestamp
+   original `20261206090000` ficava antes de migrations já existentes)
+   — cria `report_templates` com RLS por `organization_id`, índice
+   único parcial garantindo um único padrão por conta. Executar
+   manualmente no Supabase self-hosted antes de validar "salvar
+   modelo"/"definir como padrão" na aplicação hospedada.
 
 ### Validação
 
@@ -3353,13 +3355,148 @@ feita ou declarada.
 
 ### Commits desta sessão (ETAPA 4)
 
-A ser commitado nesta etapa: implementação completa do construtor de
-relatórios + migration + documentação.
+`c320802` (implementação completa do construtor de relatórios +
+migration + documentação).
+
+## Entrega intermediária estável — verificações pré-ETAPA 5
+
+Antes de iniciar a ETAPA 5, o proprietário pediu uma rodada extra de
+verificação sobre a entrega da ETAPA 4 (commit `c320802` preservado,
+nada revertido). Resultado de cada item pedido:
+
+### 1. Ordem cronológica da migration nova
+
+A migration `20261206090000_create_report_templates.sql` tinha
+timestamp (6 de dezembro) ANTERIOR a 6 migrations já existentes no
+commit `c320802`, até `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql`
+(11 de dezembro) — um erro: o nome do arquivo usou a data do dia da
+sessão, não a posição real na sequência. Não há mecanismo de controle
+de migrations aplicadas além da ordem alfabética dos arquivos (ver
+`supabase/README.md` — aplicação é um loop `psql` em ordem, sem tabela
+`schema_migrations`/CLI tracking nesta instância self-hosted).
+**Corrigido**: renomeada (só este arquivo, ainda não aplicado em
+produção) para `20261211100000_create_report_templates.sql` —
+posterior à última migration existente, sem reordenar nenhuma outra.
+
+### 2. Validação em Postgres descartável
+
+PostgreSQL 17.11 local (binário Homebrew, sem Docker disponível neste
+ambiente) + shim mínimo de compatibilidade Supabase (roles
+`anon`/`authenticated`/`service_role`, schema `auth` com `auth.users` e
+`auth.uid()` lendo `request.jwt.claim.sub` — único ponto do ambiente
+Supabase que as migrations realmente exigem; confirmado via grep que
+nenhuma referencia `storage.*`/`realtime.*`/`supabase_admin` como
+dependência de schema). **Todas as ~70 migrations, da primeira até
+`20261211100000_create_report_templates.sql`, aplicadas em sequência
+sem erro**, banco descartado ao final (nenhum artefato persistiu fora
+do ambiente de teste).
+
+### 3. Persistência de modelos personalizados (fixture com 2 organizações)
+
+Script transacional (`begin` ... `rollback` ao final — nenhum dado de
+teste persistiu) cobrindo, como usuários autenticados reais via
+`set local role authenticated` + `request.jwt.claim.sub`:
+
+- Criar, editar, duplicar e excluir modelo: **OK**.
+- Definir modelo padrão por conta: **OK**.
+- Alterar modelo padrão (desmarcar o antigo + marcar o novo, mesma
+  transação): **OK**. Tentar marcar dois padrões na mesma conta SEM
+  desmarcar o anterior primeiro: **corretamente rejeitado** pelo
+  índice único parcial (`report_templates_one_default_per_account`).
+- Excluir um modelo padrão: a conta fica sem padrão (nenhuma outra
+  linha é promovida automaticamente) — **comportamento esperado,
+  documentado, não um bug**; a aplicação (UI) sempre mostra os modelos
+  existentes e qual é "padrão" via a própria coluna, nunca assume um
+  padrão implícito.
+- Isolamento entre organizações: usuário da Org A não enxerga (SELECT),
+  não altera (UPDATE afeta 0 linhas) e não apaga (DELETE afeta 0
+  linhas) o modelo da Org B; confirmado depois, como usuário da Org B,
+  que o registro sobreviveu intacto (nome inalterado) ao ataque.
+  INSERT com `organization_id` de outra organização: **rejeitado** pelo
+  `WITH CHECK` da policy de INSERT.
+- `anon` (sem policy): **0 linhas visíveis**, como esperado.
+- FK composta `(ad_account_id, organization_id)`: inserir um
+  `ad_account_id` de uma conta de OUTRA organização, mesmo com
+  `organization_id` "correto" no insert, é **rejeitado** por violação
+  de chave estrangeira — a garantia de isolamento não depende só da
+  policy de RLS, uma segunda camada no próprio schema.
+
+Resultado: **20 asserções, todas aprovadas**; os 3 cenários que devem
+FALHAR por desenho (dois padrões, insert cross-tenant, FK cruzada)
+falharam exatamente como esperado.
+
+### 4. Conflito com estruturas de templates existentes
+
+`report_templates` não colide, por nome nem por propósito, com
+`contract_templates`/`contract_template_sections`/
+`contract_template_versions` (modelos de CONTRATO) nem com
+`recurring_expense_templates` (modelos de DESPESA recorrente) — os
+três já existiam antes desta sessão e continuam intactos.
+
+### 5. Ranking com 5.000 anúncios
+
+Novo teste unitário (`ranking.test.ts`) além do cenário de 1.158 já
+validado visualmente: 5.000 anúncios com nomes de campanha parecidos
+("Campanha A" / "Campanha A (cópia)" / "Campanha B"), mistura de
+ativos/arquivados, anúncios ativos sem entrega e arquivados com
+entrega histórica, e anúncios sem conversão. Confirmado: Top 10 por
+investimento correto mesmo com 5.000 registros (nunca restrito à
+primeira página); "todos ativos" nunca inclui um `ARCHIVED`; "com
+entrega no período" nunca inclui um anúncio sem spend/impressões;
+"menor custo por resultado" sempre empurra anúncios sem conversão
+(`purchases: null`) para o fim, nunca como custo zero.
+
+### 6. Persistência completa da configuração do modelo
+
+Confirmado no mesmo script SQL (item 3): um modelo salvo com 3 blocos
+em ordem específica, métricas diferentes por bloco, critério de
+ranking `CPA_ASC` e filtros de investimento/resultado mínimos — tudo
+sobrevive exatamente ao round-trip JSONB (ordem dos blocos, métricas
+por bloco, critério e filtros, todos conferidos individualmente).
+
+### 7. Ausência de histórico de relatórios gerados
+
+Grep confirma: nenhum código em `app/`/`lib/` referencia
+`ReportsSection` (removida), `report_history` ou `generated_reports` —
+nada no sistema dependia ou ainda depende de um histórico de
+relatórios GERADOS existir. A única persistência nova é de MODELOS
+(configuração reutilizável), que é o que foi pedido; nenhuma
+funcionalidade anterior foi comprometida.
+
+### 8. Validação técnica
+
+`npx tsc --noEmit` ✅, `npx eslint .` ✅, `npx vitest run` ✅ (619
+testes + 1 skip — +1 teste novo desde o commit anterior, o cenário de
+5.000 anúncios do item 5), `npm run build` ✅ (`.next` limpo antes do
+build).
+
+### 9. Migrations pendentes desde o hotfix `158171e` (ordem de aplicação)
+
+Confirmado via `git log 158171e..HEAD -- supabase/migrations/`: só um
+arquivo de migration foi adicionado desde o hotfix (nesta sessão, já
+renomeado no item 1). Lista exata, em ordem:
+
+1. `20261210090000_add_production_tasks_date_overlay_indexes.sql`
+2. `20261211090000_create_get_aggregated_metrics_for_entities_rpc.sql`
+3. `20261211100000_create_report_templates.sql`
+
+### 10. Checklist curto para validação em produção
+
+- [ ] Confirmar conexão com a instância Qarvon (nunca Santtorini) antes de aplicar qualquer migration.
+- [ ] Aplicar as 3 migrations acima, em ordem, parando no primeiro erro.
+- [ ] Conferir `\d public.report_templates` (colunas, índice único parcial, policies) igual ao validado localmente.
+- [ ] Abrir `/trafego-pago/[clientId]`, selecionar uma conta e gerar um relatório com o modelo "Resumo executivo" (período padrão).
+- [ ] Trocar para "Melhores anúncios" e conferir que o ranking responde (mesmo em conta com muitos anúncios).
+- [ ] Salvar um modelo personalizado e confirmar que ele aparece na lista ao recarregar a página.
+- [ ] Definir esse modelo como padrão da conta e confirmar que ele vem pré-selecionado numa nova visita à página.
+- [ ] Excluir o modelo de teste criado.
+- [ ] Conferir que o botão "Copiar relatório" realmente copia o texto exibido no preview.
 
 ### Próxima ação exata
 
-Prosseguir para a ETAPA 5 (Visão geral e Meu trabalho), por ordem
-explícita do proprietário, sem pausar para autorização. Antes de
-validar "salvar modelo"/"definir como padrão" na aplicação hospedada,
-o proprietário precisa aplicar manualmente a migration
-`20261206090000_create_report_templates.sql` no Supabase self-hosted.
+Entrega intermediária concluída e validada — prosseguir imediatamente
+para a ETAPA 5 (Visão geral e Meu trabalho), por ordem explícita do
+proprietário, sem pausar para autorização. Antes de validar "salvar
+modelo"/"definir como padrão" na aplicação hospedada, o proprietário
+precisa aplicar as 3 migrations pendentes listadas no item 9 acima, em
+ordem, no Supabase self-hosted.
