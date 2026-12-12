@@ -61,6 +61,7 @@ const METRIC_KEYS: ReportMetricKey[] = [
   "ctr",
   "cpl",
   "cpa",
+  "cpConversation",
   "roas",
 ];
 

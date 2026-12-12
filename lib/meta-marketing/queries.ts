@@ -478,3 +478,53 @@ export async function listAdAccountIdsForBudgetPeriod(budgetPeriodId: string): P
   }
   return (data ?? []).map((row) => row.ad_account_id);
 }
+
+export interface AdSetClassificationRow {
+  id: string;
+  ad_account_id: string;
+  campaign_id: string;
+  optimization_goal: string | null;
+  destination_type: string | null;
+  promoted_custom_event_type: string | null;
+  campaign_objective: string | null;
+}
+
+// Conjuntos (com objetivo da campanha) de várias contas — usado pelo
+// dashboard consolidado. Sempre filtrado por organização (além do RLS) e
+// paginado: o db-max-rows do PostgREST trunca respostas silenciosamente
+// (hotfix P0), então nunca confiamos numa única página.
+export async function listAdSetClassificationsForAccounts(accountIds: string[]): Promise<AdSetClassificationRow[]> {
+  if (accountIds.length === 0) return [];
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+  const PAGE = 500;
+
+  const objectiveByCampaign = new Map<string, string | null>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("campaigns")
+      .select("id, objective")
+      .eq("organization_id", organizationId)
+      .in("ad_account_id", accountIds)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar campanhas.", error);
+    for (const c of data) objectiveByCampaign.set(c.id, c.objective);
+    if (data.length < PAGE) break;
+  }
+
+  const rows: AdSetClassificationRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("ad_sets")
+      .select("id, ad_account_id, campaign_id, optimization_goal, destination_type, promoted_custom_event_type")
+      .eq("organization_id", organizationId)
+      .in("ad_account_id", accountIds)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar conjuntos de anúncios.", error);
+    for (const a of data) rows.push({ ...a, campaign_objective: objectiveByCampaign.get(a.campaign_id) ?? null });
+    if (data.length < PAGE) break;
+  }
+  return rows;
+}

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { costPerResult, type ConversationStats, type ResultResolution, type RowResult } from "@/lib/meta-marketing/results";
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
 import { formatBRCurrency, formatBRNumber } from "@/lib/meta-marketing/reports";
 import type { AggregatedMetrics, Metric } from "@/lib/meta-marketing/types";
@@ -11,10 +12,15 @@ export interface EntityRow {
   name: string;
   status: string;
   metrics: AggregatedMetrics;
+  // Parte de conversas dos conjuntos elegíveis (null = não aplicável).
+  conv: ConversationStats | null;
+  // Resultado da meta de desempenho (results.ts).
+  result: RowResult;
 }
 export type CampaignRow = EntityRow;
 export interface AdSetRow extends EntityRow {
   campaignId: string;
+  resolution: ResultResolution;
 }
 export interface AdRow extends EntityRow {
   adSetId: string;
@@ -28,13 +34,29 @@ interface EntityTablesProps {
 }
 
 type Level = "campaigns" | "adSets" | "ads";
-type SortKey = "name" | "spend" | "impressions" | "clicks" | "leads" | "cpl";
+type SortKey = "name" | "spend" | "impressions" | "clicks" | "leads" | "cpl" | "conversationsStarted";
 
 const LEVEL_LABEL: Record<Level, string> = {
   campaigns: "Campanhas",
   adSets: "Conjuntos de anúncios",
   ads: "Anúncios",
 };
+
+function resultCell(result: RowResult, currencyFmt: (value: number) => string): string {
+  switch (result.state) {
+    case "OK": {
+      const count = result.count === null ? "indisponível" : formatBRNumber(result.count);
+      const cost = result.cost === null ? "—" : currencyFmt(result.cost);
+      return `${count} ${result.label.toLowerCase()} · ${cost}${result.partial ? " (parcial)" : ""}`;
+    }
+    case "MIXED":
+      return "Resultados distintos";
+    case "UNSUPPORTED":
+      return `Meta não suportada (${result.goal})`;
+    case "UNKNOWN":
+      return "—";
+  }
+}
 
 function cell(value: Metric, format: (value: number) => string): string {
   return value === null ? "—" : format(value);
@@ -136,6 +158,9 @@ function EntityTable({
                 <th className="px-3 py-2">{headerButton("clicks", "Cliques")}</th>
                 <th className="px-3 py-2">{headerButton("leads", "Leads")}</th>
                 <th className="px-3 py-2">{headerButton("cpl", "CPL")}</th>
+                <th className="px-3 py-2">{headerButton("conversationsStarted", "Conversas")}</th>
+                <th className="px-3 py-2">Custo/conversa</th>
+                <th className="px-3 py-2">Resultado (meta)</th>
               </tr>
             </thead>
             <tbody>
@@ -163,6 +188,13 @@ function EntityTable({
                     <td className="px-3 py-2 text-foreground-secondary">{cell(row.metrics.clicks, formatBRNumber)}</td>
                     <td className="px-3 py-2 text-foreground-secondary">{cell(row.metrics.leads, formatBRNumber)}</td>
                     <td className="px-3 py-2 text-foreground-secondary">{cell(derived.cpl, currencyFmt)}</td>
+                    <td className="px-3 py-2 text-foreground-secondary">
+                      {row.conv ? cell(row.conv.conversations, formatBRNumber) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-foreground-secondary">
+                      {row.conv ? cell(costPerResult(row.conv.spend, row.conv.conversations), currencyFmt) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-foreground-secondary">{resultCell(row.result, currencyFmt)}</td>
                   </tr>
                 );
               })}

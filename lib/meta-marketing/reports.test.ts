@@ -22,6 +22,7 @@ const METRICS: ReportMetricValues = {
   ctr: 2.0,
   cpl: 30.0,
   cpa: 150.0,
+  cpConversation: 50.0,
   roas: 3.33,
 };
 

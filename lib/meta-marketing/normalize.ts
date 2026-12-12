@@ -105,7 +105,12 @@ export interface RawAdSetOrAd {
   updated_time?: string | null;
 }
 
-export type RawAdSet = RawAdSetOrAd & { campaign_id: string };
+export type RawAdSet = RawAdSetOrAd & {
+  campaign_id: string;
+  optimization_goal?: string | null;
+  destination_type?: string | null;
+  promoted_object?: { custom_event_type?: string | null } | null;
+};
 export type RawAd = RawAdSetOrAd & { adset_id: string };
 
 export interface NormalizedAdSetOrAd {
@@ -116,8 +121,16 @@ export interface NormalizedAdSetOrAd {
   metaUpdatedTime: string | null;
 }
 
-export function normalizeAdSet(raw: RawAdSet): NormalizedAdSetOrAd & { metaCampaignId: string } {
-  return { ...normalizeAdOrAdSet(raw), metaCampaignId: raw.campaign_id };
+export function normalizeAdSet(
+  raw: RawAdSet,
+): NormalizedAdSetOrAd & { metaCampaignId: string; optimizationGoal: string | null; destinationType: string | null; promotedCustomEvent: string | null } {
+  return {
+    ...normalizeAdOrAdSet(raw),
+    metaCampaignId: raw.campaign_id,
+    optimizationGoal: raw.optimization_goal ?? null,
+    destinationType: raw.destination_type ?? null,
+    promotedCustomEvent: raw.promoted_object?.custom_event_type ?? null,
+  };
 }
 
 export function normalizeAd(raw: RawAd): NormalizedAdSetOrAd & { metaAdSetId: string } {

@@ -7,6 +7,7 @@ export interface RankableAd {
   name: string;
   status: string;
   metrics: AggregatedMetrics;
+  conv?: import("@/lib/meta-marketing/results").ConversationStats | null;
 }
 
 // Valor de comparação de cada critério — sempre a partir de

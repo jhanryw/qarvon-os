@@ -96,7 +96,7 @@ export function NewTaskForm({ clientId, stages, profiles, onSuccess, onCancel }:
 
       <div>
         <Label htmlFor="script">Roteiro</Label>
-        <Textarea id="script" name="script" rows={3} />
+        <Textarea id="script" name="script" rows={8} />
       </div>
 
       <div className="grid grid-cols-3 gap-3">

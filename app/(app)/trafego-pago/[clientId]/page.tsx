@@ -20,6 +20,8 @@ import {
 } from "@/lib/meta-marketing/queries";
 import { EvolutionChart, type EvolutionChartDailyPoint } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
+import { consolidateConversations, compareConversationPeriods } from "@/lib/meta-marketing/conversations";
+import { conversationStatsForUnit, conversationStatsForUnits, describeResult, resolveAdSetResult, summarizeResults } from "@/lib/meta-marketing/results";
 import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
 import { recordMetaMarketingAlerts } from "@/lib/meta-marketing/mutations";
 import { AppError } from "@/lib/errors";
@@ -49,24 +51,46 @@ async function loadHierarchyWithMetrics(
 ): Promise<{ campaignRows: CampaignRow[]; adSetRows: AdSetRow[]; adRows: AdRow[] }> {
   const campaigns = await listCampaignsForAccount(accountId);
   const campaignMetrics = await getAggregatedMetricsForEntities("CAMPAIGN", campaigns.map((c) => c.id), { since, until });
-  const campaignRows: CampaignRow[] = campaigns.map((campaign) => ({
-    id: campaign.id,
-    name: campaign.name,
-    status: campaign.status,
-    metrics: campaignMetrics.get(campaign.id) ?? EMPTY_METRICS,
-  }));
 
   const adSetsByCampaign = await Promise.all(campaigns.map((campaign) => listAdSetsForCampaign(campaign.id)));
   const allAdSets = adSetsByCampaign.flat();
-  const adSetMetrics = await getAggregatedMetricsForEntities("AD_SET", allAdSets.map((adSet) => adSet.id), { since, until });
-  const adSetRows: AdSetRow[] = allAdSets.map((adSet) => ({
-    id: adSet.id,
-    name: adSet.name,
-    status: adSet.status,
-    campaignId: adSet.campaign_id,
-    metrics: adSetMetrics.get(adSet.id) ?? EMPTY_METRICS,
-  }));
 
+  // Resultado/elegibilidade por CONJUNTO (results.ts): meta de desempenho
+  // + objetivo; destino de conversão sozinho nunca basta.
+  const adSetMetrics = await getAggregatedMetricsForEntities("AD_SET", allAdSets.map((adSet) => adSet.id), { since, until });
+  const objectiveByCampaign = new Map(campaigns.map((c) => [c.id, c.objective]));
+  const adSetRows: AdSetRow[] = allAdSets.map((adSet) => {
+    const resolution = resolveAdSetResult({
+      optimizationGoal: adSet.optimization_goal,
+      destinationType: adSet.destination_type,
+      promotedCustomEvent: adSet.promoted_custom_event_type,
+      campaignObjective: objectiveByCampaign.get(adSet.campaign_id) ?? null,
+    });
+    const metrics = adSetMetrics.get(adSet.id) ?? EMPTY_METRICS;
+    const unit = { resolution, metrics };
+    return {
+      id: adSet.id,
+      name: adSet.name,
+      status: adSet.status,
+      campaignId: adSet.campaign_id,
+      metrics,
+      resolution,
+      conv: conversationStatsForUnit(unit),
+      result: describeResult([unit]),
+    };
+  });
+  const campaignRows: CampaignRow[] = campaigns.map((campaign) => {
+    const units = adSetRows.filter((a) => a.campaignId === campaign.id);
+    return {
+      id: campaign.id,
+      name: campaign.name,
+      status: campaign.status,
+      metrics: campaignMetrics.get(campaign.id) ?? EMPTY_METRICS,
+      conv: conversationStatsForUnits(units),
+      result: describeResult(units),
+    };
+  });
+  const adSetById = new Map(adSetRows.map((a) => [a.id, a]));
   const adsByAdSet = await Promise.all(allAdSets.map((adSet) => listAdsForAdSet(adSet.id)));
   const allAds = adsByAdSet.flat();
   const adMetrics = await getAggregatedMetricsForEntities("AD", allAds.map((ad) => ad.id), { since, until });
@@ -76,6 +100,14 @@ async function loadHierarchyWithMetrics(
     status: ad.status,
     adSetId: ad.ad_set_id,
     metrics: adMetrics.get(ad.id) ?? EMPTY_METRICS,
+    ...(() => {
+      const parent = adSetById.get(ad.ad_set_id);
+      const unit = parent ? { resolution: parent.resolution, metrics: adMetrics.get(ad.id) ?? EMPTY_METRICS } : null;
+      return {
+        conv: unit ? conversationStatsForUnit(unit) : null,
+        result: unit ? describeResult([unit]) : ({ state: "UNKNOWN" } as const),
+      };
+    })(),
   }));
 
   return { campaignRows, adSetRows, adRows };
@@ -147,6 +179,9 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   let previousMetrics: AggregatedMetrics = EMPTY_METRICS;
   let campaignRows: CampaignRow[] = [];
   let adSetRows: AdSetRow[] = [];
+  let convCurrent = consolidateConversations([]);
+  let convPrevious = consolidateConversations([]);
+  let resultsSummary = summarizeResults([]);
   let adRows: AdRow[] = [];
   let dailyRows: Awaited<ReturnType<typeof listMetricsForEntity>> = [];
   let previousDailyRows: Awaited<ReturnType<typeof listMetricsForEntity>> = [];
@@ -185,6 +220,21 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
     adSetRows = hierarchy.adSetRows;
     adRows = hierarchy.adRows;
 
+    // Período anterior: mesmas classificações e mesma consolidação, só as
+    // métricas dos conjuntos mudam — uma consulta local em lote, nenhuma
+    // chamada à Meta.
+    const previousAdSetMetrics = await getAggregatedMetricsForEntities(
+      "AD_SET",
+      adSetRows.map((a) => a.id),
+      { since: previousSince, until: previousUntil },
+    );
+    const currentUnits = adSetRows.map((a) => ({ resolution: a.resolution, metrics: a.metrics }));
+    convCurrent = consolidateConversations(currentUnits);
+    convPrevious = consolidateConversations(
+      adSetRows.map((a) => ({ resolution: a.resolution, metrics: previousAdSetMetrics.get(a.id) ?? EMPTY_METRICS })),
+    );
+    resultsSummary = summarizeResults(currentUnits);
+
     const recentSyncs = await listSyncLogForAccount(selectedAccount.id, 1);
     const lastSync = recentSyncs[0];
     if (lastSync) {
@@ -205,6 +255,9 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       previousMetrics = EMPTY_METRICS;
       campaignRows = [];
       adSetRows = [];
+      convCurrent = consolidateConversations([]);
+      convPrevious = consolidateConversations([]);
+      resultsSummary = summarizeResults([]);
       adRows = [];
       dailyRows = [];
       previousDailyRows = [];
@@ -406,6 +459,8 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
                     previous={previousMetrics}
                     previousDerived={previousDerived}
                     lastSyncedAt={selectedAccount.last_synced_at}
+                    conversations={{ current: convCurrent, previous: convPrevious, comparison: compareConversationPeriods(convCurrent, convPrevious) }}
+                    results={resultsSummary}
                   />
                   <Card>
                     <EvolutionChart

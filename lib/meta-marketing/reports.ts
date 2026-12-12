@@ -25,6 +25,7 @@ export const METRIC_LABELS: Record<ReportMetricKey, string> = {
   ctr: "CTR",
   cpl: "Custo por lead",
   cpa: "Custo por resultado",
+  cpConversation: "Custo por conversa",
   roas: "ROAS",
 };
 
@@ -32,7 +33,7 @@ export const METRIC_LABELS: Record<ReportMetricKey, string> = {
 // ponto de partida editável pelo cliente, nunca a lista final fechada (o
 // briefing permite selecionar/reordenar livremente).
 export const DEFAULT_TEMPLATES: Record<ReportTemplateGroup, ReportMetricKey[]> = {
-  MESSAGING: ["spend", "conversationsStarted", "cpa", "impressions", "clicks"],
+  MESSAGING: ["spend", "conversationsStarted", "cpConversation", "impressions", "clicks"],
   ECOMMERCE: ["spend", "purchases", "conversionValue", "roas", "cpa"],
   AWARENESS: ["spend", "impressions", "cpm", "clicks", "ctr"],
   LEAD_GEN: ["spend", "leads", "cpl", "clicks", "ctr"],
@@ -47,7 +48,7 @@ export interface ReportTemplate {
 export type ReportMetricValues = AggregatedMetrics & DerivedMetrics;
 
 const PERCENT_METRICS = new Set<ReportMetricKey>(["ctr"]);
-const CURRENCY_METRICS = new Set<ReportMetricKey>(["spend", "conversionValue", "cpc", "cpm", "cpl", "cpa"]);
+const CURRENCY_METRICS = new Set<ReportMetricKey>(["spend", "conversionValue", "cpc", "cpm", "cpl", "cpa", "cpConversation"]);
 const RATIO_METRICS = new Set<ReportMetricKey>(["roas"]);
 
 export function formatBRNumber(value: number): string {

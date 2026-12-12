@@ -3500,3 +3500,15 @@ proprietário, sem pausar para autorização. Antes de validar "salvar
 modelo"/"definir como padrão" na aplicação hospedada, o proprietário
 precisa aplicar as 3 migrations pendentes listadas no item 9 acima, em
 ordem, no Supabase self-hosted.
+
+## Roteiros (PDF) e Conversas iniciadas / Custo por conversa
+
+- **Roteiros:** aba `/producao/[clientId]/roteiros` lê `production_tasks` (mesma fonte do Kanban/calendário; coluna `script` já existia — sem migration). Exporta PDF sob demanda via `POST /api/producao/[clientId]/roteiros/pdf` (`@react-pdf/renderer`, já no projeto). Exportar nunca altera status.
+- **Tráfego:** `conversationsStarted` já era extraído (`messaging_conversation_started_7d`); faltava o custo (o "Custo por resultado" = investimento ÷ compras). Novo `cpConversation` = investimento ÷ conversas; consolidado ponderado só de campanhas de mensagens (`lib/meta-marketing/conversations.ts`). Migration `20261211110000` guarda `optimization_goal`/`destination_type` dos conjuntos (preenchidos na próxima sincronização de estrutura; sem backfill de métricas).
+- Pendente de validação do proprietário na aplicação hospedada (conferir com o Gerenciador de Anúncios).
+
+### Revisão técnica (Roteiros/Tráfego) — 2026-12-11
+
+- Elegibilidade e consolidação passaram para o nível do **conjunto** (`lib/meta-marketing/results.ts`): meta de desempenho mapeada → resultado; destino de conversão sozinho não classifica. Nova migration `20261211120000` (`promoted_custom_event_type`).
+- "Custo por resultado" por meta (conversas/leads/compras); CPA mantido só para compras; comparação com período anterior, "dados parciais" e dashboard consolidado por moeda.
+- Migrations pendentes e diagnóstico: `docs/MIGRATIONS_PENDENTES.md`, `supabase/maintenance/04_diagnostico_migrations_pendentes.sql`.

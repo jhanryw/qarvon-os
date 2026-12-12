@@ -6,18 +6,24 @@ import {
   getAggregatedMetricsForEntities,
   listAdAccountIdsForBudgetPeriod,
   listAdAccounts,
+  listAdSetClassificationsForAccounts,
   listBudgetPeriods,
   listDailyMetricsForAccounts,
   listSyncLogForAccount,
 } from "@/lib/meta-marketing/queries";
 import { computeBudgetSummary } from "@/lib/meta-marketing/budget";
 import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
+import { consolidateConversationsByCurrency } from "@/lib/meta-marketing/conversations";
+import { resolveAdSetResult } from "@/lib/meta-marketing/results";
+import type { ConversationsByCurrency } from "@/app/(app)/trafego-pago/dashboard-view";
 import { AppError } from "@/lib/errors";
 import { TrafegoPagoDashboardView } from "@/app/(app)/trafego-pago/dashboard-view";
 import { PeriodFilterBar } from "@/app/(app)/trafego-pago/period-filter-bar";
 import { AlertsBanner } from "@/app/(app)/trafego-pago/[clientId]/alerts-banner";
 import { EvolutionChart, type EvolutionChartDailyPoint } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
 import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-marketing/types";
+
+const EMPTY_RESULT_METRICS = { spend: 0, conversationsStarted: null, leads: null, purchases: null };
 
 interface TrafegoPagoPageProps {
   searchParams: Promise<{ since?: string; until?: string; accountId?: string }>;
@@ -85,6 +91,7 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
   let previousChartDailyRows: EvolutionChartDailyPoint[] = [];
   let chartAccounts: { id: string; name: string; clientName: string }[] = [];
   const selectedAccountId = query.accountId ?? "";
+  let conversationsByCurrency: ConversationsByCurrency[] | null = null;
 
   try {
     const { organization } = await getTenantContext();
@@ -162,6 +169,41 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
     chartDailyRows = mergeDailySeries(toPoints(dailyByAccount));
     previousChartDailyRows = mergeDailySeries(toPoints(previousDailyByAccount));
 
+    // Conversas por moeda (nunca um custo único entre moedas): consolida
+    // apenas conjuntos cuja meta é conversas, mesma metodologia do
+    // dashboard por cliente, respeitando conta/período do filtro. Falha
+    // aqui não derruba o restante do dashboard.
+    try {
+      const classifications = await listAdSetClassificationsForAccounts(chartScopeIds);
+      const adSetIds = classifications.map((c) => c.id);
+      const [currentAdSetMetrics, previousAdSetMetrics] = await Promise.all([
+        getAggregatedMetricsForEntities("AD_SET", adSetIds, { since, until }),
+        getAggregatedMetricsForEntities("AD_SET", adSetIds, { since: previousSince, until: previousUntil }),
+      ]);
+      const currencyByAccount = new Map(chartScopeAccounts.map((account) => [account.id, account.currency]));
+      const items = classifications.flatMap((row) => {
+        const currency = currencyByAccount.get(row.ad_account_id);
+        if (!currency) return [];
+        const resolution = resolveAdSetResult({
+          optimizationGoal: row.optimization_goal,
+          destinationType: row.destination_type,
+          promotedCustomEvent: row.promoted_custom_event_type,
+          campaignObjective: row.campaign_objective,
+        });
+        return [
+          {
+            currency,
+            current: { resolution, metrics: currentAdSetMetrics.get(row.id) ?? EMPTY_RESULT_METRICS },
+            previous: { resolution, metrics: previousAdSetMetrics.get(row.id) ?? EMPTY_RESULT_METRICS },
+          },
+        ];
+      });
+      conversationsByCurrency = consolidateConversationsByCurrency(items);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      conversationsByCurrency = null;
+    }
+
     const activePeriods = periods.filter((period) => period.status === "ACTIVE");
     budgetSummaries = await computeOrgBudgetSummaries(activePeriods, today, clientNameById);
     const budgetAlerts = budgetSummaries.flatMap((entry) => entry.alerts);
@@ -221,6 +263,7 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
             accountMetrics={accountMetrics}
             previousAccountMetrics={previousAccountMetrics}
             clientNameByAccountId={clientNameByAccountId}
+            conversationsByCurrency={conversationsByCurrency}
           />
         </div>
       )}

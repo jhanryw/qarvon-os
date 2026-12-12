@@ -23,6 +23,7 @@ const DIRECTION_BY_METRIC: Partial<Record<ReportMetricKey, "HIGHER_IS_BETTER" | 
   cpc: "LOWER_IS_BETTER",
   cpl: "LOWER_IS_BETTER",
   cpa: "LOWER_IS_BETTER",
+  cpConversation: "LOWER_IS_BETTER",
 };
 
 export interface MetricComparison {

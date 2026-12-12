@@ -5,6 +5,7 @@ import { getClientById, type Client } from "@/lib/clients/queries";
 import { getProductionBoard, listProductionStages, type ProductionBoard, type ProductionStage } from "@/lib/production/queries";
 import { listOrganizationProfiles, type ProfileOption } from "@/lib/profiles/queries";
 import { ProductionBoardClient } from "@/app/(app)/producao/[clientId]/production-board";
+import { ClientProductionTabs } from "@/app/(app)/producao/[clientId]/client-tabs";
 import { ProducaoSubnav } from "@/app/(app)/producao/producao-subnav";
 
 export default async function ProducaoClientPage({
@@ -57,6 +58,8 @@ export default async function ProducaoClientPage({
           WhatsApp.
         </p>
       </div>
+
+      <ClientProductionTabs clientId={clientId} active="kanban" />
 
       <ProductionBoardClient
         clientId={clientId}

@@ -29,34 +29,34 @@ function block(id: ReportBlockConfig["id"], title: string, metrics: ReportBlockC
 function defaultBlocksFor(templateId: ReportTemplateId): ReportBlockConfig[] {
   switch (templateId) {
     case "EXECUTIVE_SUMMARY":
-      return [block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpa"])];
+      return [block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpConversation", "cpa"])];
     case "CAMPAIGN_PERFORMANCE":
       return [
-        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpa"]),
-        block("CAMPAIGNS", "Campanhas", ["spend", "impressions", "purchases", "cpa"]),
+        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpConversation", "cpa"]),
+        block("CAMPAIGNS", "Campanhas", ["spend", "impressions", "conversationsStarted", "cpConversation", "purchases", "cpa"]),
       ];
     case "ADSET_PERFORMANCE":
       return [
-        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpa"]),
-        block("ADSETS", "Conjuntos de anúncios", ["spend", "impressions", "purchases", "cpa"]),
+        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpConversation", "cpa"]),
+        block("ADSETS", "Conjuntos de anúncios", ["spend", "impressions", "conversationsStarted", "cpConversation", "purchases", "cpa"]),
       ];
     case "BEST_ADS":
       return [
-        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpa"]),
-        block("RANKING", "Melhores anúncios", ["spend", "clicks", "conversationsStarted", "ctr", "cpa"]),
+        block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpConversation", "cpa"]),
+        block("RANKING", "Melhores anúncios", ["spend", "clicks", "conversationsStarted", "cpConversation", "ctr", "cpa"]),
       ];
     case "FULL_REPORT":
       return [
-        block("SUMMARY", "Resumo geral", ["spend", "impressions", "clicks", "conversationsStarted", "purchases", "cpa"]),
-        block("CAMPAIGNS", "Campanhas", ["spend", "impressions", "purchases", "cpa"]),
-        block("ADSETS", "Conjuntos de anúncios", ["spend", "impressions", "purchases", "cpa"]),
-        block("RANKING", "Melhores anúncios", ["spend", "clicks", "conversationsStarted", "ctr", "cpa"]),
+        block("SUMMARY", "Resumo geral", ["spend", "impressions", "clicks", "conversationsStarted", "cpConversation", "purchases", "cpa"]),
+        block("CAMPAIGNS", "Campanhas", ["spend", "impressions", "conversationsStarted", "cpConversation", "purchases", "cpa"]),
+        block("ADSETS", "Conjuntos de anúncios", ["spend", "impressions", "conversationsStarted", "cpConversation", "purchases", "cpa"]),
+        block("RANKING", "Melhores anúncios", ["spend", "clicks", "conversationsStarted", "cpConversation", "ctr", "cpa"]),
         block("NOTES", "Observações", []),
       ];
     case "CUSTOM_CONVERSIONS":
       return [];
     case "CUSTOM":
-      return [block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpa"])];
+      return [block("SUMMARY", "Resumo geral", ["spend", "conversationsStarted", "cpConversation", "cpa"])];
   }
 }
 

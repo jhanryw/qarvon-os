@@ -980,6 +980,9 @@ export type Database = {
           meta_id: string
           meta_updated_time: string | null
           name: string
+          optimization_goal: string | null
+          destination_type: string | null
+          promoted_custom_event_type: string | null
           organization_id: string
           status: string
           updated_at: string
@@ -993,6 +996,9 @@ export type Database = {
           meta_id: string
           meta_updated_time?: string | null
           name: string
+          optimization_goal?: string | null
+          destination_type?: string | null
+          promoted_custom_event_type?: string | null
           organization_id: string
           status: string
           updated_at?: string
@@ -1006,6 +1012,9 @@ export type Database = {
           meta_id?: string
           meta_updated_time?: string | null
           name?: string
+          optimization_goal?: string | null
+          destination_type?: string | null
+          promoted_custom_event_type?: string | null
           organization_id?: string
           status?: string
           updated_at?: string

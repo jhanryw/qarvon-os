@@ -117,6 +117,7 @@ export async function createProductionTaskAction(
     const input = parseCreateProductionTaskFormData(formData);
     await createProductionTask({ ...input, clientId });
     revalidatePath(`/producao/${clientId}`);
+    revalidatePath(`/producao/${clientId}/roteiros`);
     return { status: "success" };
   } catch (error) {
     return mapFormError(error, "createProductionTaskAction");
@@ -170,6 +171,7 @@ export async function updateProductionTaskAction(
     const input = parseUpdateProductionTaskFormData(formData);
     await updateProductionTask({ ...input, taskId });
     revalidatePath(`/producao/${clientId}`);
+    revalidatePath(`/producao/${clientId}/roteiros`);
     revalidatePath("/producao/todas");
     revalidatePath("/producao/minhas-tarefas");
     revalidatePath("/producao/calendario");
@@ -186,6 +188,7 @@ export async function archiveProductionTaskAction(
   try {
     await archiveProductionTask({ taskId });
     revalidatePath(`/producao/${clientId}`);
+    revalidatePath(`/producao/${clientId}/roteiros`);
     revalidatePath("/producao/todas");
     revalidatePath("/producao/minhas-tarefas");
     return { success: true };
@@ -201,6 +204,7 @@ export async function unarchiveProductionTaskAction(
   try {
     await unarchiveProductionTask({ taskId });
     revalidatePath(`/producao/${clientId}`);
+    revalidatePath(`/producao/${clientId}/roteiros`);
     revalidatePath("/producao/todas");
     return { success: true };
   } catch (error) {
@@ -218,6 +222,7 @@ export async function deleteProductionTaskAction(
   try {
     await deleteProductionTask(taskId);
     revalidatePath(`/producao/${clientId}`);
+    revalidatePath(`/producao/${clientId}/roteiros`);
     revalidatePath("/producao/todas");
     revalidatePath("/producao/minhas-tarefas");
     return { success: true };

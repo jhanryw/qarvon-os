@@ -87,7 +87,7 @@ export function TaskEditForm({ task, profiles, onSuccess, onCancel }: TaskEditFo
 
       <div>
         <Label htmlFor="edit-script">Roteiro</Label>
-        <Textarea id="edit-script" name="script" rows={3} defaultValue={task.script ?? ""} />
+        <Textarea id="edit-script" name="script" rows={8} defaultValue={task.script ?? ""} />
       </div>
 
       <div className="grid grid-cols-3 gap-3">

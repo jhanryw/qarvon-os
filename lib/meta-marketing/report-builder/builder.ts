@@ -1,4 +1,6 @@
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
+import { consolidateConversations } from "@/lib/meta-marketing/conversations";
+import { costPerResult, type ConversationStats, type ResultResolution } from "@/lib/meta-marketing/results";
 import type { AggregatedMetrics } from "@/lib/meta-marketing/types";
 import type { ReportMetricValues } from "@/lib/meta-marketing/reports";
 import type { ReportBuilderConfig } from "@/lib/meta-marketing/report-builder/types";
@@ -10,6 +12,8 @@ export interface EntityRowInput {
   name: string;
   status: string;
   metrics: AggregatedMetrics;
+  // Parte de conversas dos conjuntos elegíveis; ausente/null = não aplicável.
+  conv?: ConversationStats | null;
 }
 
 export interface BuildReportInput {
@@ -21,7 +25,7 @@ export interface BuildReportInput {
   accountCurrent: AggregatedMetrics;
   accountPrevious: AggregatedMetrics | null;
   campaigns: EntityRowInput[];
-  adSets: (EntityRowInput & { campaignId: string })[];
+  adSets: (EntityRowInput & { campaignId: string; resolution?: ResultResolution })[];
   ads: (EntityRowInput & { adSetId: string })[];
   // Verba (opcional): só incluído quando includeBudgetInfo e um período
   // ativo existir para a conta — nunca inventado quando não há controle
@@ -40,8 +44,14 @@ function hadDeliveryInPeriod(metrics: AggregatedMetrics): boolean {
   return metrics.spend > 0 || (metrics.impressions ?? 0) > 0;
 }
 
-function toReportMetricValues(metrics: AggregatedMetrics): ReportMetricValues {
-  return { ...metrics, ...computeDerivedMetrics(metrics) };
+function toReportMetricValues(
+  metrics: AggregatedMetrics,
+  options: { conv?: ConversationStats | null } = {},
+): ReportMetricValues {
+  const derived = computeDerivedMetrics(metrics);
+  // Custo por conversa só da parte elegível (conv); sem conv = não aplicável.
+  const cpConversation = options.conv ? costPerResult(options.conv.spend, options.conv.conversations) : null;
+  return { ...metrics, ...derived, cpConversation };
 }
 
 function entityDisplayName(row: EntityRowInput): string {
@@ -79,8 +89,19 @@ export function buildReport(input: BuildReportInput): BuildReportResult {
   const adSetIdSet = new Set(adSets.map((a) => a.id));
   const ads = input.ads.filter((ad) => adSetIdSet.has(ad.adSetId));
 
-  const currentValues = toReportMetricValues(input.accountCurrent);
-  const previousValues = config.includeComparison && input.accountPrevious ? toReportMetricValues(input.accountPrevious) : null;
+  // Custo por conversa consolidado = Σ investimento ÷ Σ conversas apenas
+  // dos CONJUNTOS cuja meta é conversas (nunca média de custos, nunca
+  // investimento de conjuntos de outras metas; um único nível, sem somar
+  // campanha + conjunto). Sem comparação no texto: o detalhamento por
+  // conjunto do período anterior não é recebido pelo construtor.
+  const consolidated = consolidateConversations(
+    adSets.map((a) => ({ resolution: a.resolution ?? { status: "UNKNOWN" as const }, metrics: a.metrics })),
+  );
+  const currentValues = toReportMetricValues(input.accountCurrent, { conv: { spend: consolidated.spendConsidered, conversations: consolidated.withDataCount > 0 ? consolidated.results : null } });
+  const previousValues =
+    config.includeComparison && input.accountPrevious
+      ? toReportMetricValues(input.accountPrevious, { conv: null })
+      : null;
 
   const lines: string[] = [];
   lines.push(config.useEmoji ? `📊 *${config.title}*` : config.title);
@@ -105,7 +126,7 @@ export function buildReport(input: BuildReportInput): BuildReportResult {
         lines.push("Nenhuma campanha elegível neste período com os filtros atuais.");
       }
       for (const campaign of campaigns) {
-        const values = toReportMetricValues(campaign.metrics);
+        const values = toReportMetricValues(campaign.metrics, { conv: campaign.conv });
         const parts = buildMetricLines(block.metrics, values, null, input.currency).map((m) => `${m.label}: ${m.text}`);
         lines.push(`• ${entityDisplayName(campaign)} — ${parts.join(" | ")}`);
       }
@@ -118,7 +139,7 @@ export function buildReport(input: BuildReportInput): BuildReportResult {
         lines.push("Nenhum conjunto de anúncios elegível neste período com os filtros atuais.");
       }
       for (const adSet of adSets) {
-        const values = toReportMetricValues(adSet.metrics);
+        const values = toReportMetricValues(adSet.metrics, { conv: adSet.conv });
         const parts = buildMetricLines(block.metrics, values, null, input.currency).map((m) => `${m.label}: ${m.text}`);
         lines.push(`• ${entityDisplayName(adSet)} — ${parts.join(" | ")}`);
       }
@@ -136,7 +157,7 @@ export function buildReport(input: BuildReportInput): BuildReportResult {
         lines.push("Nenhum anúncio elegível para o ranking com os filtros/critérios atuais.");
       }
       ranked.forEach((ad, index) => {
-        const values = toReportMetricValues(ad.metrics);
+        const values = toReportMetricValues(ad.metrics, { conv: ad.conv });
         const parts = buildMetricLines(block.metrics, values, null, input.currency).map((m) => `${m.label}: ${m.text}`);
         lines.push(`${index + 1}. ${entityDisplayName(ad)} — ${parts.join(" | ")}`);
       });

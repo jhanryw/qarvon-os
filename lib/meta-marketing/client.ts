@@ -159,7 +159,7 @@ export class MetaMarketingClient {
 
   async listAdSets(adAccountMetaId: string): Promise<RawAdSet[]> {
     const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/adsets`, {
-      fields: "id,name,campaign_id,effective_status,created_time,updated_time",
+      fields: "id,name,campaign_id,effective_status,optimization_goal,destination_type,promoted_object,created_time,updated_time",
       limit: 100,
     });
     return this.getAllPages<RawAdSet>(url);

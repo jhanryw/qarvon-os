@@ -44,6 +44,8 @@ export interface DerivedMetrics {
   ctr: Metric;
   cpl: Metric;
   cpa: Metric;
+  // Investimento ÷ conversas iniciadas (conversations.ts). Não substitui `cpa`.
+  cpConversation: Metric;
   roas: Metric;
 }
 

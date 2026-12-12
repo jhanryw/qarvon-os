@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { formatBRCurrency, formatBRNumber, percentChange } from "@/lib/meta-marketing/reports";
+import {
+  conversationCoverageText,
+  type ConversationComparison,
+  type ConversationConsolidation,
+} from "@/lib/meta-marketing/conversations";
 import type { BudgetSummary } from "@/lib/meta-marketing/budget";
 import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-marketing/types";
 
@@ -36,7 +41,16 @@ const EMPTY_METRICS: AggregatedMetrics = {
   addToCart: null,
 };
 
+export interface ConversationsByCurrency {
+  currency: string;
+  current: ConversationConsolidation;
+  previous: ConversationConsolidation;
+  comparison: ConversationComparison;
+}
+
 export interface TrafegoPagoDashboardViewProps {
+  // null = falha ao carregar (indisponível, não zero).
+  conversationsByCurrency: ConversationsByCurrency[] | null;
   linkedAccounts: AdAccount[];
   unlinkedAccounts: AdAccount[];
   budgetPeriods: BudgetPeriod[];
@@ -58,6 +72,7 @@ export function TrafegoPagoDashboardView({
   accountMetrics,
   previousAccountMetrics,
   clientNameByAccountId,
+  conversationsByCurrency,
 }: TrafegoPagoDashboardViewProps) {
   // Investimento consumido nunca é somado entre moedas diferentes
   // (CLAUDE.md §8) — agrupa por moeda em vez de um único total. Leads e
@@ -122,6 +137,59 @@ export function TrafegoPagoDashboardView({
               <p className="mt-1 text-lg font-semibold text-foreground">{formatBRNumber(totalPurchases)}</p>
             </div>
           </div>
+
+          <h3 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-foreground-muted">
+            Conversas iniciadas (conjuntos com meta de conversas)
+          </h3>
+          {conversationsByCurrency === null ? (
+            <p className="text-xs text-foreground-secondary">Conversas indisponíveis no momento.</p>
+          ) : conversationsByCurrency.length === 0 || conversationsByCurrency.every((c) => c.current.eligibleCount === 0) ? (
+            <p className="text-xs text-foreground-secondary">
+              Nenhum conjunto com meta de conversas identificado no período (a classificação é atualizada na
+              sincronização das contas).
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {conversationsByCurrency
+                .filter((c) => c.current.eligibleCount > 0)
+                .map(({ currency, current, comparison }) => {
+                  const fmt = (value: number) => formatBRCurrency(value, currency);
+                  const coverage = conversationCoverageText(current, fmt);
+                  const costGood = comparison.costChange !== null && comparison.costChange <= 0;
+                  const convGood = comparison.conversationsChange !== null && comparison.conversationsChange >= 0;
+                  return (
+                    <div key={currency} className="rounded-md border border-border-subtle p-3">
+                      <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                        Conversas e custo por conversa ({currency})
+                      </p>
+                      <p className="mt-1 text-lg font-semibold text-foreground">
+                        {current.withDataCount > 0 ? formatBRNumber(current.results) : "—"}{" "}
+                        <span className="text-sm font-normal text-foreground-secondary">
+                          · {current.costPerResult === null ? "—" : fmt(current.costPerResult)} por conversa
+                        </span>
+                      </p>
+                      {comparison.conversationsChange !== null && (
+                        <p className={`text-xs ${convGood ? "text-success" : "text-danger"}`}>
+                          Conversas {comparison.conversationsChange >= 0 ? "+" : ""}
+                          {formatBRNumber(Math.round(comparison.conversationsChange * 10) / 10)}%
+                        </p>
+                      )}
+                      {comparison.costChange !== null && (
+                        <p className={`text-xs ${costGood ? "text-success" : "text-danger"}`}>
+                          Custo por conversa {comparison.costChange >= 0 ? "+" : ""}
+                          {formatBRNumber(Math.round(comparison.costChange * 10) / 10)}%
+                        </p>
+                      )}
+                      {[coverage, ...comparison.notes].filter(Boolean).map((note) => (
+                        <p key={note} className="text-xs text-foreground-muted">
+                          {note}
+                        </p>
+                      ))}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </section>
       )}
 

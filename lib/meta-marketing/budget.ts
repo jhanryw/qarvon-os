@@ -1,3 +1,4 @@
+import { costPerResult } from "@/lib/meta-marketing/results";
 import type { AggregatedMetrics, DerivedMetrics, Metric } from "@/lib/meta-marketing/types";
 
 // Divisão seguro para indicadores derivados: numerador ou denominador
@@ -22,6 +23,7 @@ export function computeDerivedMetrics(metrics: AggregatedMetrics): DerivedMetric
     ctr: safeDivide(metrics.clicks, metrics.impressions),
     cpl: safeDivide(metrics.spend, metrics.leads),
     cpa: safeDivide(metrics.spend, metrics.purchases),
+    cpConversation: costPerResult(metrics.spend, metrics.conversationsStarted),
     roas: safeDivide(metrics.conversionValue, metrics.spend),
   };
 }

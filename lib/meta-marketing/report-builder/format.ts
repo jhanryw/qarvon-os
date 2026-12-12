@@ -11,6 +11,7 @@ const METRIC_KIND: Record<ReportMetricKey, MetricKind> = {
   cpc: "CURRENCY",
   cpl: "CURRENCY",
   cpa: "CURRENCY",
+  cpConversation: "CURRENCY",
   impressions: "COUNT",
   clicks: "COUNT",
   leads: "COUNT",
@@ -26,7 +27,9 @@ const METRIC_KIND: Record<ReportMetricKey, MetricKind> = {
 // dados existentes, CLAUDE.md §7): mostra "indisponível" em vez de 0 ou
 // "-" ambíguo.
 export function formatMetricValue(key: ReportMetricKey, value: number | null, currency: string): string {
-  if (value === null) return "indisponível";
+  // Custo por conversa não calculável (zero conversas, não aplicável ou
+  // sem dado) sempre "—", nunca R$ 0,00 nem texto longo.
+  if (value === null) return key === "cpConversation" ? "—" : "indisponível";
   const kind = METRIC_KIND[key];
   if (kind === "CURRENCY") return formatBRCurrency(value, currency);
   if (kind === "PERCENT") return formatBRPercent(value * 100);

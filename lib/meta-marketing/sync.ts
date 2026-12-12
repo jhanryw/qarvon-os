@@ -273,6 +273,9 @@ async function upsertAdSets(
       meta_id: adSet.metaId,
       name: adSet.name,
       status: adSet.status,
+      optimization_goal: adSet.optimizationGoal,
+      destination_type: adSet.destinationType,
+      promoted_custom_event_type: adSet.promotedCustomEvent,
       meta_created_time: adSet.metaCreatedTime,
       meta_updated_time: adSet.metaUpdatedTime,
     }));
