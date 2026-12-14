@@ -1171,3 +1171,27 @@ D3, D4 e D5 estão decididas, **ainda não implementadas** (backlog B13, B14, B2
 - Cockpit não calcula métricas próprias: reutiliza as funções dos módulos e anota estado/fonte.
 - Metas são arquivadas, nunca apagadas nem reescritas.
 - Regras provisórias (rever com os sócios): 14 dias sem movimentação; atraso de rotinas 3 h/26 h; novos contratos por data de início.
+
+## Financeiro — incrementos A e B (2026-12-14)
+- Lançamento não é tabela nova: é `receivables` (receita) e `payables` (despesa), agora com cliente e fornecedor opcionais. Contratos continuam exigindo cliente.
+- Recorrência de receita usa `recurring_expense_templates.kind = 'REVENUE'` (nome da tabela mantido). Não entra no MRR, que segue só contratual.
+- `NON_OPERATING` (aporte, empréstimo, amortização, lucros): movimenta caixa, fica fora de DRE, receita/despesa (caixa e competência) e receita prevista. Juros de empréstimo são despesa operacional.
+- Transferência entre contas é registro próprio, estornável, nunca lançamento.
+- Saldo de abertura (colunas próprias; `initial_balance` preservado) é o saldo no início do dia de referência: a partir dele só contam liquidações dessa data em diante; consultas de datas anteriores não mudam.
+- Agendado não é liquidado: exige registro manual com data efetiva não futura.
+- Receita de conta interna continua proibida; lançar sem cliente.
+- Lançamento gerado por contrato/recorrência não permite alterar valor, competência nem cliente.
+
+## Financeiro — incremento C (2026-12-14)
+- Projeção nunca grava lançamentos; uma única função (`lib/finance/projection.ts`) atende Fluxo, Dashboard, Cockpit e perfil do cliente.
+- "Esta e as próximas" encerra o modelo anterior e cria outro, levando os títulos já gerados; "somente uma" lança (ou altera) apenas aquela competência. Títulos com liquidação ou cancelados não têm valores alterados.
+- LTV histórico é registro só de inclusão (`client_ltv_records`); a data de início usa `clients.relationship_started_at`.
+- Contas internas não têm LTV nem receita recorrente.
+
+## Conclusão do financeiro (2026-12-14)
+- Carteira: ativa = ACTIVE ou PAUSED; encerrada = CHURNED. Médias só com histórico completo (LTV histórico informado, ou relacionamento iniciado após o corte). Contas internas fora.
+- Modalidade: usa a categoria de receita do título ou o rateio completo do contrato; sem isso o valor fica "não atribuído". O LTV histórico nunca é distribuído.
+- CAC: campo opcional no registro de LTV do cliente; LTV/CAC = soma dos LTVs / soma dos CACs apenas dos clientes com ambos.
+- Importação: lote atômico, mesmo arquivo recusado enquanto aplicado, nenhum cadastro criado automaticamente. Reversão cancela, nunca apaga; liquidados ou alterados são mantidos.
+- Período "Desde 2027" é o padrão dos painéis a partir de 01/01/2027.
+- Futuro extrato CSV/OFX: basta um leitor que devolva a mesma tabela (`lib/finance/import/csv.ts`); conciliação não implementada.

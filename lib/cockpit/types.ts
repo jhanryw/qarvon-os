@@ -1,3 +1,4 @@
+import type { Portfolio } from "@/lib/finance/portfolio";
 // Contrato de dados do Executive Cockpit. É também a entrada prevista para
 // uma futura camada de interpretação por IA (somente leitura): nada aqui
 // depende de React ou do banco.
@@ -83,6 +84,7 @@ export interface Section {
 }
 
 export interface CockpitSnapshot {
+  portfolio: Portfolio | null;
   generatedAt: string;
   today: string;
   period: { from: string; to: string; label: string };

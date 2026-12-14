@@ -83,6 +83,15 @@ B14 + B17 ─► B18 ─► B19
 
 Externas (proprietário): aplicar migrations (inclusive as de `docs/MIGRATIONS_PENDENTES.md`), configurar agendador e segredos no EasyPanel, validar a Meta na aplicação hospedada, responder D1–D7.
 
+## Financeiro — primeira etapa
+
+A, B, C e D (importador CSV) implementados localmente em 2026-12-14; validação na VPS pendente.
+
+### Fora desta etapa
+- Extrato CSV/OFX e conciliação bancária.
+- Edição em lote de contratos; premissas de churn/renovação na projeção.
+- Recorrência não mensal.
+
 ## Próximo incremento
 
 **Validar esta fase na VPS** e então o primeiro incremento do Cockpit (B15, sem Santtorini), especificado em `2027-EXECUTIVE-COCKPIT-ARCHITECTURE.md` §9. B09/B01 continuam em paralelo.

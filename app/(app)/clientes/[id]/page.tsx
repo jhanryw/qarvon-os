@@ -6,7 +6,7 @@ import { getClientById, listClientServices, listServiceTypes } from "@/lib/clien
 import { listContractsByClient, listContractSummaries } from "@/lib/contracts/queries";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { can } from "@/lib/auth/permissions";
-import { listReceivables, listPayables } from "@/lib/finance/queries";
+import { ClientFinancePanel } from "@/app/(app)/clientes/[id]/client-finance-panel";
 import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
 import { listAdAccountsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
@@ -41,9 +41,6 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
-function formatMoney(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
 
 export default async function ClientPage({ params }: ClientPageProps) {
   const { id } = await params;
@@ -62,16 +59,10 @@ export default async function ClientPage({ params }: ClientPageProps) {
     throw error;
   }
 
-  const [services, serviceTypes, contracts, receivables, payables, productionTasks, adAccounts] = await Promise.all([
+  const [services, serviceTypes, contracts, productionTasks, adAccounts] = await Promise.all([
     listClientServices(id),
     listServiceTypes({ includeInactive: true }),
     canManageContracts ? listContractsByClient(id) : canSeeContracts ? listContractSummaries(id) : [],
-    canFinance ? listReceivables({ clientId: id }) : [],
-    // Antes: listPayables() sem filtro buscava TODAS as contas a pagar da
-    // organização (ilimitado, qualquer status) só para filtrar em JS a 1
-    // cliente — auditoria de performance fase 2. Agora filtra client_id no
-    // banco (índice payables_org_client_idx já existente).
-    canFinance ? listPayables({ clientId: id }) : [],
     listProductionTasks({ clientId: id }),
     listAdAccountsForClient(id),
   ]);
@@ -92,8 +83,6 @@ export default async function ClientPage({ params }: ClientPageProps) {
   ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
   const productionIndicators = computeProductionTaskIndicators(productionTasks, dateInTimezone(organization.timezone));
-  const openReceivables = receivables.filter((r) => r.status !== "CANCELLED");
-  const openPayables = payables.filter((p) => p.status !== "CANCELLED");
 
   // "Exiba somente módulos relevantes para os serviços do cliente"
   // (briefing) — Produção e Tráfego pago só aparecem quando há dado real
@@ -205,44 +194,17 @@ export default async function ClientPage({ params }: ClientPageProps) {
     {
       key: "financeiro",
       label: "Financeiro",
-      content: (
-        <div className="space-y-4">
-          <Card>
-            <h2 className="mb-3 text-sm font-semibold text-foreground">Contas a receber</h2>
-            {openReceivables.length === 0 ? (
-              <p className="text-sm text-foreground-secondary">Nenhuma conta a receber registrada.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {openReceivables.map((r) => (
-                  <li key={r.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
-                    <Link href={`/financeiro/receber/${r.id}`} className="text-foreground hover:underline">
-                      Vencimento {formatDate(r.due_date)}
-                    </Link>
-                    <span className="text-foreground-muted">{formatMoney(Number(r.amount))} · {r.status}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          <Card>
-            <h2 className="mb-3 text-sm font-semibold text-foreground">Contas a pagar associadas</h2>
-            {openPayables.length === 0 ? (
-              <p className="text-sm text-foreground-secondary">Nenhuma conta a pagar associada a este cliente.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {openPayables.map((p) => (
-                  <li key={p.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
-                    <span className="text-foreground">Vencimento {formatDate(p.due_date)}</span>
-                    <span className="text-foreground-muted">{formatMoney(Number(p.amount))} · {p.status}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          <Link href="/financeiro" className="text-sm text-accent hover:underline">
-            Ver Financeiro completo →
+      content: !canFinance ? null : client.is_internal ? (
+        <Card>
+          <p className="text-sm text-foreground-secondary">
+            Conta interna: fora das métricas comerciais (mensalidade, LTV, margem e inadimplência).
+          </p>
+          <Link href={`/financeiro/lancamentos?clientId=${client.id}&from=&to=`} className="text-sm text-accent hover:underline">
+            Ver despesas vinculadas →
           </Link>
-        </div>
+        </Card>
+      ) : (
+        <ClientFinancePanel clientId={client.id} relationshipStartedAt={client.relationship_started_at} />
       ),
     },
     ...(showProduction

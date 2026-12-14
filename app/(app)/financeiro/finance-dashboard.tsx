@@ -1,6 +1,6 @@
 "use client";
 
-import { periodFromPreset } from "@/lib/utils/periods";
+import { defaultPreset, MANAGEMENT_START, periodFromPreset, type DashboardPreset } from "@/lib/utils/periods";
 import { useOrgToday } from "@/components/layout/org-timezone";
 import { useEffect, useState } from "react";
 import { summarizeRevenueByCategory } from "@/lib/finance/calculations";
@@ -12,7 +12,7 @@ import {
   type FinanceDashboardResult,
 } from "@/lib/finance/actions";
 
-type PeriodPreset = "today" | "7" | "30" | "60" | "90" | "custom";
+type PeriodPreset = DashboardPreset;
 
 function formatMoney(value: number): string {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -20,7 +20,7 @@ function formatMoney(value: number): string {
 
 export function FinanceDashboard() {
   const today = useOrgToday();
-  const [preset, setPreset] = useState<PeriodPreset>("30");
+  const [preset, setPreset] = useState<PeriodPreset>(() => defaultPreset(today));
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [data, setData] = useState<FinanceDashboardResult["data"] | null>(null);
@@ -47,7 +47,7 @@ export function FinanceDashboard() {
     ]);
     if (receivables.status === "success" && payables.status === "success") {
       setMessage(
-        `Geradas ${receivables.created ?? 0} conta(s) a receber e ${payables.created ?? 0} conta(s) a pagar do mês (chamadas repetidas não duplicam).`,
+        `Geradas ${(receivables.created ?? 0) + (payables.revenueCreated ?? 0)} conta(s) a receber e ${payables.created ?? 0} conta(s) a pagar do mês (chamadas repetidas não duplicam).`,
       );
       const { from, to } = periodFromPreset(preset, today, customFrom, customTo);
       const result = await getFinanceDashboardAction({ from, to });
@@ -62,14 +62,29 @@ export function FinanceDashboard() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {(["today", "7", "30", "60", "90"] as PeriodPreset[]).map((p) => (
+        {(["today", "7", "30", "60", "90", ...(today >= MANAGEMENT_START ? ["2027"] : [])] as PeriodPreset[]).map((p) => (
           <Button key={p} type="button" variant={preset === p ? "primary" : "secondary"} onClick={() => setPreset(p)}>
-            {p === "today" ? "Hoje" : `${p} dias`}
+            {p === "today" ? "Hoje" : p === "2027" ? "Desde 2027" : `${p} dias`}
           </Button>
         ))}
         <Button type="button" variant={preset === "custom" ? "primary" : "secondary"} onClick={() => setPreset("custom")}>
           Personalizado
         </Button>
+        <label className="flex items-center gap-1 text-xs text-foreground-muted">
+          DRE do mês
+          <input
+            type="month"
+            aria-label="DRE do mês"
+            onChange={(e) => {
+              const [y, m] = e.target.value.split("-").map(Number);
+              if (!y || !m) return;
+              setCustomFrom(`${e.target.value}-01`);
+              setCustomTo(new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10));
+              setPreset("custom");
+            }}
+            className="rounded-md border border-border px-2 py-1 text-sm"
+          />
+        </label>
         {preset === "custom" && (
           <>
             <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="rounded-md border border-border px-2 py-1 text-sm" />
@@ -123,6 +138,12 @@ export function FinanceDashboard() {
             <p className="mt-2 text-xs text-foreground-muted">
               Só entram nos grupos acima lançamentos com categoria financeira resolvida.
             </p>
+            {data.dre.pendingClassificationExpenses > 0 && (
+              <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {formatMoney(data.dre.pendingClassificationExpenses)} em despesa do período está sem categoria e não
+                entra na DRE acima.
+              </p>
+            )}
             {data.dre.pendingClassificationRevenue > 0 && (
               <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
                 {formatMoney(data.dre.pendingClassificationRevenue)} em receita do período está pendente de
@@ -165,7 +186,11 @@ export function FinanceDashboard() {
                 <tbody>
                   {data.clientProfitability.map((row) => (
                     <tr key={row.clientId} className="border-t border-neutral-100">
-                      <td className="py-1">{row.clientName}</td>
+                      <td className="py-1">
+                        <a href={`/financeiro/lancamentos?clientId=${row.clientId}&from=&to=`} className="hover:underline">
+                          {row.clientName}
+                        </a>
+                      </td>
                       <td className="py-1">{formatMoney(row.revenue)}</td>
                       <td className="py-1">{formatMoney(row.directCosts)}</td>
                       <td className="py-1 font-medium">{formatMoney(row.contributionMargin)}</td>

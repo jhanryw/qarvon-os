@@ -107,3 +107,80 @@ export function computeMrr(
       .map((contract) => contract.monthly_value),
   );
 }
+
+export interface AccountBase {
+  id: string;
+  initial_balance: string;
+  opening_balance?: string | null;
+  opening_date?: string | null;
+}
+export interface CashMovement {
+  accountId: string;
+  date: string;
+  amount: string;
+  sign: 1 | -1;
+}
+
+// 28. Saldo por conta em `asOf`. A partir da data de abertura vale o saldo de
+// abertura e só o que foi liquidado desde então; antes dela, o saldo inicial
+// histórico. Nada anterior à abertura é somado duas vezes.
+export function accountBalances(accounts: AccountBase[], movements: CashMovement[], asOf: string): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const account of accounts) {
+    const useOpening = !!account.opening_date && asOf >= account.opening_date;
+    let cents = toCents(useOpening ? account.opening_balance : account.initial_balance);
+    for (const m of movements) {
+      if (m.accountId !== account.id || m.date > asOf || (useOpening && m.date < account.opening_date!)) continue;
+      cents += m.sign * toCents(m.amount);
+    }
+    result.set(account.id, cents / 100);
+  }
+  return result;
+}
+
+export interface FlowTitle {
+  direction: "IN" | "OUT";
+  date: string; // agendamento ou vencimento
+  open: number;
+}
+export interface FlowPayment {
+  direction: "IN" | "OUT";
+  date: string;
+  amount: string;
+}
+export interface FlowMonth {
+  month: string;
+  realizedIn: number;
+  realizedOut: number;
+  projectedIn: number;
+  projectedOut: number;
+}
+
+// Fluxo de caixa: realizado = liquidações; projetado = saldo em aberto com data
+// a partir de hoje. Em aberto com data passada é devolvido à parte (atrasado).
+export function cashFlow(months: string[], payments: FlowPayment[], titles: FlowTitle[], today: string) {
+  const rows = new Map(months.map((month) => [month, { month, realizedIn: 0, realizedOut: 0, projectedIn: 0, projectedOut: 0 }]));
+  const late = { in: 0, out: 0 };
+  for (const p of payments) {
+    const row = rows.get(p.date.slice(0, 7));
+    if (row) row[p.direction === "IN" ? "realizedIn" : "realizedOut"] += toCents(p.amount);
+  }
+  for (const t of titles) {
+    if (t.date < today) {
+      late[t.direction === "IN" ? "in" : "out"] += toCents(t.open);
+      continue;
+    }
+    const row = rows.get(t.date.slice(0, 7));
+    if (row) row[t.direction === "IN" ? "projectedIn" : "projectedOut"] += toCents(t.open);
+  }
+  return {
+    months: [...rows.values()].map((r): FlowMonth => ({
+      month: r.month,
+      realizedIn: r.realizedIn / 100,
+      realizedOut: r.realizedOut / 100,
+      projectedIn: r.projectedIn / 100,
+      projectedOut: r.projectedOut / 100,
+    })),
+    late: { in: late.in / 100, out: late.out / 100 },
+  };
+}

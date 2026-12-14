@@ -9,6 +9,8 @@ import {
   createRecurringExpenseTemplateAction,
   setRecurringExpenseTemplateActiveAction,
 } from "@/lib/finance/actions";
+import { InterruptSeries } from "./interrupt-series";
+import { EditRecurrence } from "./edit-recurrence";
 import type { RecurringExpenseTemplate, FinancialCategory, CostCenter } from "@/lib/finance/queries";
 
 function formatMoney(value: string | number): string {
@@ -81,7 +83,7 @@ export function RecurringExpensesPanel({
             <Input inputMode="decimal" placeholder="Valor mensal" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">Sem categoria</option>
-              {categories.map((c) => (
+              {categories.filter((c) => c.kind === "EXPENSE").map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </Select>
@@ -103,11 +105,14 @@ export function RecurringExpensesPanel({
 
       <ul className="space-y-2">
         {templates.map((t) => (
-          <li key={t.id} className="flex items-center justify-between rounded-md border border-neutral-200 p-3 text-sm">
+          <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
             <span>
-              {t.supplier_name} — {formatMoney(t.amount)}/mês · vencimento dia {t.due_day}
+              {t.kind === "REVENUE" ? "Receita" : "Despesa"} · {t.description ?? t.supplier_name} — {formatMoney(t.amount)}/mês · vencimento dia {t.due_day} · {t.starts_at.slice(0, 7).split("-").reverse().join("/")}
+              {t.ends_at ? ` a ${t.ends_at.slice(0, 7).split("-").reverse().join("/")}` : " em diante"}
               {!t.active && <span className="ml-2 text-xs text-foreground-muted">(interrompida)</span>}
             </span>
+            {t.active && <EditRecurrence template={t} categories={categories} />}
+            {t.active && <InterruptSeries templateId={t.id} />}
             <Button
               type="button"
               variant="secondary"

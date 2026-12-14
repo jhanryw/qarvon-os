@@ -311,3 +311,62 @@ select id, organization_id from public.profiles where email = '<email do sócio>
 ```
 
 **Rollback** (primeiro voltar o código, depois em ordem inversa): `rollback_20261214100400.sql`, `rollback_20261214100300.sql`, `rollback_20261214_b13_b22.sql` (3 e 2). O valor de enum `PRODUCTION` permanece; troque antes o papel de quem o usa. O rollback apaga concessões executivas, classificação de contas e histórico de execuções.
+
+## Financeiro A e B (2026-12-14)
+
+Depois de `20261214100100` e das demais anteriores, **antes do deploy**, uma por vez:
+
+1. `supabase/migrations/20261216100000_add_non_operating_dre_group.sql` (sozinha)
+2. `supabase/migrations/20261216100100_financial_entries.sql`
+
+Faça backup antes. Não altera valores existentes; insere categorias iniciais. O código novo não funciona sem elas (financeiro, dashboard e cockpit). Rollback: `supabase/maintenance/rollback_20261216100100.sql`.
+
+## Financeiro C (2026-12-14)
+
+3. `supabase/migrations/20261217100000_client_ltv_and_recurrence_edit.sql` — depois de `20261216100100`, antes do deploy.
+
+Não altera valores existentes. O código novo não funciona sem ela no perfil do cliente. Se a criação de `receivables_single_origin` falhar, há título com contrato e recorrência: não force, investigue. Rollback: `supabase/maintenance/rollback_20261217100000.sql` (apaga LTVs informados).
+
+## Conclusão do financeiro (2026-12-14)
+
+4. `supabase/migrations/20261218100000_recurrence_series_imports_checklist.sql` — depois de `20261217100000`, antes do deploy.
+
+### Ordem de implantação
+1. Backup do banco (e confirmar que restaura).
+2. Aplicar, uma por vez: `20261216100000` (sozinha, adiciona valor de enum), `20261216100100`, `20261217100000`, `20261218100000`.
+3. Deploy do código. O código novo não funciona sem as quatro (financeiro, dashboard, Cockpit, perfil do cliente).
+4. Smoke tests.
+
+### Antes de aplicar
+- Backup completo do banco, com restauração conferida.
+- Pré-requisito: as migrations anteriores (Masterplan, Fase 02 e `20261215100000`) já aplicadas. As novas param sozinhas se faltar base.
+- Anotar, para comparar depois: saldo de caixa, MRR, DRE do último mês fechado, número de contratos ativos, de recebíveis e de pagáveis.
+- Verificado localmente: o código anterior (commit 15b3384) funciona com o banco recém-migrado, inclusive o job financeiro. Pode haver intervalo entre migrations e deploy.
+
+### Smoke tests na VPS
+Use registros com "TESTE" na descrição e estorne/cancele ao final.
+1. **Acesso:** ADMIN abre `/financeiro`, `/financeiro/fluxo`, `/financeiro/importar`, `/financeiro/implantacao`, `/dashboard` e um perfil de cliente; o Cockpit abre para quem tem acesso executivo.
+2. **Permissões:** SALES e PRODUCTION são redirecionados de `/financeiro`, `/dashboard` e `/cockpit`, e não veem o financeiro no perfil do cliente.
+3. **Contratos existentes:** mesma quantidade, valores e status; MRR, caixa e DRE iguais aos anotados.
+4. **Lançamento sem cliente:** criar uma receita de TESTE; aparece em Lançamentos e não entra no MRR.
+5. **Saldo de abertura:** informar em uma conta e conferir o saldo.
+6. **Parcial e estorno:** pagar metade da receita, conferir "parcial", estornar e conferir o saldo.
+7. **Transferência:** entre duas contas; saldo total e DRE não mudam.
+8. **Recorrência:** criar de TESTE, editar "somente este mês" e "este e próximos", gerar contas do mês duas vezes (sem duplicar), encerrar a série.
+9. **Projeção:** 30 a 365 dias; o lançamento de TESTE aparece; vencidos ficam fora da base.
+10. **LTV histórico:** salvar em um cliente; caixa, DRE e lançamentos não mudam. Registro é só de inclusão: use um valor verdadeiro, ou reverta importando-o por CSV.
+11. **Importação:** baixar modelo, importar 1 despesa de TESTE, reimportar o mesmo arquivo (recusado), reverter o lote.
+12. **Jobs:** executar o cron financeiro (`POST /api/jobs/financial-generation`) e o de produção pelo EasyPanel; resposta `success: true`, todos os `error` nulos, e o checklist/Cockpit mostra a execução.
+
+### Em caso de falha
+Parar, não seguir para o próximo passo, guardar os logs do EasyPanel e o erro do SQL.
+- **Migration falhou:** no SQL Editor cada script roda como uma transação (com `psql`, use `-1 -v ON_ERROR_STOP=1`); confirme que nada ficou parcial antes de repetir. Não aplique as seguintes. O código antigo continua no ar.
+- **Falha após o deploy:** voltar o código no EasyPanel para 15b3384 (ou `git revert` do commit, sem force push).
+
+### Rollback
+Primeiro o código. O banco novo pode ficar, **desde que ainda não existam lançamentos sem cliente/fornecedor nem receitas recorrentes**: com eles, o código antigo falha em `/financeiro/receber` e na geração de despesas recorrentes (verificado localmente). Nesse caso prefira corrigir adiante.
+Para desfazer o banco: `rollback_20261218100000.sql`, `rollback_20261217100000.sql`, `rollback_20261216100100.sql`, nessa ordem (o último para, sem alterar nada, se houver lançamentos sem cliente/fornecedor; apaga transferências). Apagam lotes, CAC, LTVs informados e confirmações. O valor de enum `NON_OPERATING` permanece.
+
+### Riscos
+- Nada validado na VPS; sem teste com o volume real (consultas param com aviso se o PostgREST truncar linhas).
+- Recorrências divididas antes de `20261218100000` ficam como séries separadas.

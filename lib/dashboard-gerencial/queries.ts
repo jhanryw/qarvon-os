@@ -7,6 +7,8 @@ import {
   getCashBalance,
   getDre,
   getMrr,
+  getNonContractMrr,
+  getReceivedRecurringRevenue,
   getClientProfitability,
   summarizeRevenueByCategory,
   type PeriodRange,
@@ -14,6 +16,11 @@ import {
   type ClientProfitability,
   type RevenueByCategory,
 } from "@/lib/finance/metrics";
+import { getPortfolio } from "@/lib/finance/portfolio-queries";
+import type { Portfolio } from "@/lib/finance/portfolio";
+import { getCashForecast } from "@/lib/finance/projection-queries";
+import { projectHorizons, type HorizonResult } from "@/lib/finance/projection";
+import { sumMoney } from "@/lib/finance/calculations";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
@@ -31,6 +38,11 @@ import { listClientsOverdueForFollowUp, type OverdueFollowUpClient } from "@/lib
 export interface ManagerialFinancialIndicators {
   mrr: number;
   arr: number;
+  nonContractMrr: number;
+  recurringTotal: number;
+  recurringReceived: number;
+  forecast: HorizonResult[];
+  portfolio: Portfolio;
   competenceRevenue: number;
   receivedRevenue: number;
   // "Receita contratada futura" não tem definição em docs/METRICS.md —
@@ -90,6 +102,10 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     cashBalance,
     dre,
     mrr,
+    nonContractMrr,
+    recurringReceived,
+    cashForecast,
+    portfolio,
     clientProfitability,
     crm,
     overview,
@@ -105,6 +121,10 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     getCashBalance(today),
     getDre(period),
     getMrr(),
+    getNonContractMrr(),
+    getReceivedRecurringRevenue(period),
+    getCashForecast(),
+    getPortfolio(),
     getClientProfitability(period),
     getCrmDashboardData(period),
     getDashboardOverview(),
@@ -131,6 +151,11 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
       // calculado aqui em vez de chamar getArr(), que faria getMrr() de
       // novo — auditoria de performance fase 2.
       arr: mrr * 12,
+      nonContractMrr,
+      recurringTotal: sumMoney([mrr, nonContractMrr]),
+      recurringReceived,
+      portfolio,
+      forecast: projectHorizons(cashForecast.events, cashForecast.balance, cashForecast.today).horizons,
       competenceRevenue,
       receivedRevenue,
       futureContractedRevenueAvailable: false,

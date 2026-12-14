@@ -667,7 +667,10 @@ async function writeReceivableCategorySplits(
 
 interface RecurringExpenseForBilling {
   id: string;
-  supplier_name: string;
+  kind?: "EXPENSE" | "REVENUE";
+  description?: string | null;
+  client_id?: string | null;
+  supplier_name: string | null;
   category_id: string | null;
   cost_center_id: string | null;
   amount: string;
@@ -677,7 +680,7 @@ interface RecurringExpenseForBilling {
 }
 
 // Core separado da sessão pelo mesmo motivo de generateReceivablesForOrganization.
-export async function generatePayablesFromRecurringExpenses(): Promise<{ created: number }> {
+export async function generatePayablesFromRecurringExpenses(): Promise<{ created: number; revenueCreated: number }> {
   const { organizationId, organization } = await getTenantContext();
   const supabase = await mutationClient();
   return generatePayablesForOrganization(organizationId, supabase, organization.timezone);
@@ -687,7 +690,7 @@ export async function generatePayablesForOrganization(
   organizationId: string,
   supabase: FinanceMutationClient,
   timezone: string = DEFAULT_TIMEZONE,
-): Promise<{ created: number }> {
+): Promise<{ created: number; revenueCreated: number }> {
   const supabaseRead = supabase as unknown as {
     from(table: "recurring_expense_templates"): {
       select(columns: string): {
@@ -701,7 +704,7 @@ export async function generatePayablesForOrganization(
 
   const { data: templates, error } = await supabaseRead
     .from("recurring_expense_templates")
-    .select("id, supplier_name, category_id, cost_center_id, amount, due_day, starts_at, ends_at")
+    .select("id, kind, description, client_id, supplier_name, category_id, cost_center_id, amount, due_day, starts_at, ends_at")
     .eq("organization_id", organizationId)
     .eq("active", true);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar despesas recorrentes.", error);
@@ -719,30 +722,50 @@ export async function generatePayablesForOrganization(
   // superior do starts_at, o que excluía incorretamente templates
   // começando nos dias 29–31 do mês vigente (meses com 29-31 dias).
   const competenceMonth = competenceDate.slice(0, 7);
-  const rows = (templates ?? [])
-    .filter((t) => t.starts_at.slice(0, 7) <= competenceMonth && (!t.ends_at || t.ends_at.slice(0, 7) >= competenceMonth))
+  const current = (templates ?? []).filter(
+    (t) => t.starts_at.slice(0, 7) <= competenceMonth && (!t.ends_at || t.ends_at.slice(0, 7) >= competenceMonth),
+  );
+  const common = (t: RecurringExpenseForBilling) => ({
+    organization_id: organizationId,
+    category_id: t.category_id,
+    competence_date: competenceDate,
+    due_date: clampDay(year, month, t.due_day),
+    amount: t.amount,
+  });
+  const expenses = current
+    .filter((t) => t.kind !== "REVENUE")
     .map((t) => ({
-      organization_id: organizationId,
+      ...common(t),
       supplier_name: t.supplier_name,
-      category_id: t.category_id,
       cost_center_id: t.cost_center_id,
       recurring_expense_template_id: t.id,
-      description: "Despesa recorrente",
-      competence_date: competenceDate,
-      due_date: clampDay(year, month, t.due_day),
-      amount: t.amount,
+      description: t.description ?? "Despesa recorrente",
+    }));
+  const revenues = current
+    .filter((t) => t.kind === "REVENUE")
+    .map((t) => ({
+      ...common(t),
+      client_id: t.client_id ?? null,
+      counterparty: t.supplier_name,
+      recurring_template_id: t.id,
+      description: t.description ?? "Receita recorrente",
     }));
 
-  if (rows.length === 0) return { created: 0 };
-
-  const { data: inserted, error: upsertError } = await supabase
-    .from("payables")
-    .upsert(rows, { onConflict: "recurring_expense_template_id,competence_date", ignoreDuplicates: true })
-    .select("id");
-  if (upsertError) {
-    throw new AppError("DATABASE_ERROR", "Falha ao gerar contas a pagar recorrentes.", upsertError);
+  async function insert(table: "payables" | "receivables", rows: Array<Record<string, unknown>>, onConflict: string) {
+    if (rows.length === 0) return 0;
+    const { data, error: upsertError } = await supabase
+      .from(table)
+      .upsert(rows, { onConflict, ignoreDuplicates: true })
+      .select("id");
+    if (upsertError) {
+      throw new AppError("DATABASE_ERROR", "Falha ao gerar lançamentos recorrentes.", upsertError);
+    }
+    return Array.isArray(data) ? data.length : 0;
   }
-  return { created: Array.isArray(inserted) ? inserted.length : 0 };
+
+  const created = await insert("payables", expenses, "recurring_expense_template_id,competence_date");
+  const revenueCreated = await insert("receivables", revenues, "recurring_template_id,competence_date");
+  return { created, revenueCreated };
 }
 
 export interface FinancialGenerationOrgResult {
@@ -773,7 +796,7 @@ export async function generateFinancialRecordsForAllOrganizations(): Promise<Fin
       const payables = await generatePayablesForOrganization(org.id, supabase, org.timezone ?? DEFAULT_TIMEZONE);
       results.push({
         organizationId: org.id,
-        receivablesCreated: receivables.created,
+        receivablesCreated: receivables.created + payables.revenueCreated,
         payablesCreated: payables.created,
         error: null,
       });

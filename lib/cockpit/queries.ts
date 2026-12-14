@@ -9,6 +9,8 @@ import {
   getCompetenceRevenue,
   getDre,
   getMrr,
+  getNonContractMrr,
+  getReceivedRecurringRevenue,
   getOpenPayables,
   getOpenReceivables,
   getOverduePayables,
@@ -16,6 +18,10 @@ import {
   getPaidExpenses,
   getReceivedRevenue,
 } from "@/lib/finance/metrics";
+import { getPortfolio } from "@/lib/finance/portfolio-queries";
+import { getCashForecast } from "@/lib/finance/projection-queries";
+import { projectHorizons } from "@/lib/finance/projection";
+import { sumMoney } from "@/lib/finance/calculations";
 import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
 import { listProductionTasks } from "@/lib/production/queries";
@@ -163,7 +169,7 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
   // ---------------- financeiro
   const [
     accounts, cash, received, receivedPrev, paid, paidPrev, competence, competencePrev,
-    dre, drePrev, mrr, mrrPrev, openReceivables, openPayables, overdueReceivables, overduePayables, uncategorized,
+    dre, drePrev, mrr, mrrPrev, otherMrr, recurringReceived, forecast, openReceivables, openPayables, overdueReceivables, overduePayables, uncategorized,
   ] = await Promise.all([
     finance("contas", () => rows<{ id: string }>(eq("financial_accounts", "id"))),
     finance("caixa", () => getCashBalance(today)),
@@ -177,6 +183,9 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     finance("dre anterior", () => getDre(period.previous)),
     finance("mrr", () => getMrr(today)),
     finance("mrr anterior", () => getMrr(period.previous.to)),
+    finance("recorrente não contratual", () => getNonContractMrr(today)),
+    finance("recorrente recebida", () => getReceivedRecurringRevenue(range)),
+    finance("projeção", () => getCashForecast()),
     finance("a receber", () => getOpenReceivables()),
     finance("a pagar", () => getOpenPayables()),
     finance("vencidos a receber", () => getOverdueReceivables(today)),
@@ -206,6 +215,15 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     indicator(money("received", "Receita recebida", "Recebimentos no período (caixa).", "Contas a receber", "/financeiro/receber", periodText), received, nowIso, { previous: receivedPrev }),
     indicator(money("competence", "Receita reconhecida", "Recebíveis por competência, não cancelados.", "Contas a receber", "/financeiro/receber", periodText), competence, nowIso, { previous: competencePrev }),
     indicator(money("mrr", "MRR", "Contratos recorrentes vigentes; renovação não soma em dobro; contas internas fora.", "Contratos", "/contratos", asOf), mrr, nowIso, { previous: mrrPrev }),
+    indicator(money("otherMrr", "Recorrente não contratual", "Recorrências de receita vigentes, fora de contratos.", "Recorrências", "/financeiro/recorrencias", asOf), otherMrr, nowIso),
+    indicator(money("recurringTotal", "Receita recorrente total", "MRR contratual + recorrente não contratual.", "Contratos e recorrências", "/financeiro", asOf),
+      mrr.ok && otherMrr.ok ? { ok: true, value: sumMoney([mrr.value, otherMrr.value]) } : mrr.ok ? otherMrr : mrr, nowIso),
+    indicator(money("recurringReceived", "Recorrente recebida", "Recebimentos no período de contratos recorrentes e recorrências.", "Contas a receber", "/financeiro/receber", periodText), recurringReceived, nowIso),
+    ...[30, 90].map((days) =>
+      indicator(money(`forecast${days}`, `Caixa projetado em ${days} dias`, "Saldo + previsto a receber − a pagar, sem vencidos a receber.", "Fluxo de caixa", "/financeiro/fluxo", asOf),
+        map(forecast, (f) => projectHorizons(f.events, f.balance, f.today).horizons.find((h) => h.days === days)!.balance), nowIso,
+        noAccounts ? { status: "UNAVAILABLE", reason: "Nenhuma conta financeira cadastrada." } : {}),
+    ),
     indicator(money("operating", "Resultado operacional", "DRE gerencial por competência.", "DRE", "/financeiro", periodText), map(dre, (d) => d.operatingResult), nowIso,
       { ...dreState, previous: map(drePrev, (d) => d.operatingResult) }),
     {
@@ -229,6 +247,8 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
         }),
       )
     : [];
+
+  const portfolio = await finance("carteira", () => getPortfolio());
 
   // ---------------- comercial
   const bounds = utcBounds(range.from, range.to, timezone);
@@ -464,6 +484,7 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     period: { from: period.from, to: period.to, label: period.label },
     sections,
     history,
+    portfolio: portfolio.ok ? portfolio.value : null,
     lossReasons: [...lossCounts].map(([reason, n]) => ({ reason, count: n })).sort((a, b) => b.count - a.count),
     attention: sortAttention(attention),
     goals,

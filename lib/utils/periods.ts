@@ -6,7 +6,14 @@ import { zonedTimeToUtc } from "@/lib/scheduling/timezone";
 // precisa ser convertido para instante UTC.
 export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
 
-export type DashboardPreset = "today" | "7" | "30" | "60" | "90" | "custom";
+export type DashboardPreset = "today" | "7" | "30" | "60" | "90" | "custom" | "2027";
+
+// Virada gerencial: a partir desta data o período padrão começa nela.
+export const MANAGEMENT_START = "2027-01-01";
+
+export function defaultPreset(today: string): DashboardPreset {
+  return today >= MANAGEMENT_START ? "2027" : "30";
+}
 
 export function periodFromPreset(
   preset: DashboardPreset,
@@ -15,6 +22,7 @@ export function periodFromPreset(
   customTo = "",
 ): { from: string; to: string } {
   if (preset === "custom") return { from: customFrom || today, to: customTo || today };
+  if (preset === "2027") return { from: MANAGEMENT_START, to: today };
   if (preset === "today") return { from: today, to: today };
   return { from: addDays(today, -Number(preset)), to: today };
 }

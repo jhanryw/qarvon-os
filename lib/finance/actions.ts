@@ -354,6 +354,7 @@ export async function setRecurringExpenseTemplateActiveAction(
 }
 
 export interface GenerateResult extends FinanceActionResult {
+  revenueCreated?: number;
   created?: number;
 }
 export async function generateReceivablesFromActiveContractsAction(): Promise<GenerateResult> {
@@ -369,7 +370,7 @@ export async function generatePayablesFromRecurringExpensesAction(): Promise<Gen
   try {
     await requirePermission("finance");
     const result = await generatePayablesFromRecurringExpenses();
-    return { status: "success", created: result.created };
+    return { status: "success", created: result.created, revenueCreated: result.revenueCreated };
   } catch (error) {
     return wrapError(error, "Não foi possível gerar as contas a pagar recorrentes.", "generatePayablesFromRecurringExpensesAction");
   }

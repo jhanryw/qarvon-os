@@ -3560,3 +3560,16 @@ ordem, no Supabase self-hosted.
 - Pendente: migrations e validação do proprietário na aplicação hospedada.
 
 - 2026-12-13: validação de publicação do Cockpit em `docs/cockpit/IMPLANTACAO.md` (veredito NOT READY até diagnóstico de produção, backup, e-mails dos sócios e SHA publicado).
+
+## 2026-12-14 — Financeiro, incrementos A e B (local; não validado na VPS)
+- Lançamentos unificados, fluxo de caixa, saldo de abertura, transferências, recorrência de receita, categorias editáveis.
+- `/financeiro/receber` e `/pagar` redirecionam para Lançamentos.
+- Aplicar `20261216100000` e depois `20261216100100` **antes** do deploy (ver `MIGRATIONS_PENDENTES.md`). C e D no backlog.
+
+## 2026-12-14 — Financeiro, incremento C (local; não validado na VPS)
+- Projeção 30–365 dias com simulação, receita recorrente, edição de recorrências, LTV e rentabilidade no perfil do cliente, indicadores no Dashboard e Cockpit.
+- Aplicar `20261217100000` depois de `20261216100100`, antes do deploy. Importador CSV não implementado.
+
+## 2026-12-14 — Conclusão da primeira etapa financeira (local; não validado na VPS)
+- LTV da carteira (Dashboard e Cockpit), encerramento de série, central de importação CSV, checklist da virada 2027.
+- Pendente: aplicar as quatro migrations do financeiro, deploy e smoke tests (`docs/MIGRATIONS_PENDENTES.md`).

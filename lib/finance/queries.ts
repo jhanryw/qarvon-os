@@ -7,7 +7,7 @@ import { AppError } from "@/lib/errors";
 // ainda não existem em types/database.ts (regen pendente).
 export type FinancialAccountType = "BANK" | "CASH" | "DIGITAL_WALLET";
 export type FinancialCategoryKind = "REVENUE" | "EXPENSE";
-export type FinancialCategoryDreGroup = "GROSS_REVENUE" | "DEDUCTION" | "DIRECT_COST" | "OPERATING_EXPENSE";
+export type FinancialCategoryDreGroup = "GROSS_REVENUE" | "DEDUCTION" | "DIRECT_COST" | "OPERATING_EXPENSE" | "NON_OPERATING";
 export type ReceivableStatus = "PENDING" | "PARTIALLY_PAID" | "PAID" | "CANCELLED";
 export type PayableStatus = "PENDING" | "PARTIALLY_PAID" | "PAID" | "CANCELLED";
 
@@ -17,6 +17,8 @@ export interface FinancialAccount {
   name: string;
   type: FinancialAccountType;
   initial_balance: string;
+  opening_balance?: string | null;
+  opening_date?: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -45,7 +47,7 @@ export interface CostCenter {
 export interface Receivable {
   id: string;
   organization_id: string;
-  client_id: string;
+  client_id: string | null;
   contract_id: string | null;
   category_id: string | null;
   description: string;
@@ -71,7 +73,7 @@ export interface ReceivablePayment {
 export interface Payable {
   id: string;
   organization_id: string;
-  supplier_name: string;
+  supplier_name: string | null;
   client_id: string | null;
   category_id: string | null;
   cost_center_id: string | null;
@@ -99,7 +101,10 @@ export interface PayablePayment {
 export interface RecurringExpenseTemplate {
   id: string;
   organization_id: string;
-  supplier_name: string;
+  supplier_name: string | null;
+  kind?: "EXPENSE" | "REVENUE";
+  description?: string | null;
+  client_id?: string | null;
   category_id: string | null;
   cost_center_id: string | null;
   amount: string;
@@ -227,7 +232,7 @@ export async function listReceivables(
   const rows = (receivables ?? []) as unknown as Receivable[];
   if (rows.length === 0) return [];
 
-  const clientIds = [...new Set(rows.map((r) => r.client_id))];
+  const clientIds = [...new Set(rows.map((r) => r.client_id).filter((id): id is string => !!id))];
   const { data: clients, error: clientsError } = await supabase
     .from("clients")
     .select("id, trade_name")

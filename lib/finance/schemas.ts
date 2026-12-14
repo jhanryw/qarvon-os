@@ -10,7 +10,7 @@ export type CreateFinancialAccountInput = z.infer<typeof createFinancialAccountS
 export const createFinancialCategorySchema = z.object({
   name: z.string().trim().min(1).max(200),
   kind: z.enum(["REVENUE", "EXPENSE"]),
-  dreGroup: z.enum(["GROSS_REVENUE", "DEDUCTION", "DIRECT_COST", "OPERATING_EXPENSE"]),
+  dreGroup: z.enum(["GROSS_REVENUE", "DEDUCTION", "DIRECT_COST", "OPERATING_EXPENSE", "NON_OPERATING"]),
 });
 export type CreateFinancialCategoryInput = z.infer<typeof createFinancialCategorySchema>;
 

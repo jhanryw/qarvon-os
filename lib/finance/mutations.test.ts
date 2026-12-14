@@ -194,7 +194,7 @@ describe("generatePayablesForOrganization — vigência da despesa recorrente (s
 
     const result = await generatePayablesForOrganization("org-1", supabase as never);
 
-    expect(result).toEqual({ created: 1 });
+    expect(result).toEqual({ created: 1, revenueCreated: 0 });
   });
 
   it("não gera a conta para despesa recorrente cujo ends_at já passou (mês anterior)", async () => {
@@ -213,7 +213,7 @@ describe("generatePayablesForOrganization — vigência da despesa recorrente (s
 
     const result = await generatePayablesForOrganization("org-1", supabase as never);
 
-    expect(result).toEqual({ created: 0 });
+    expect(result).toEqual({ created: 0, revenueCreated: 0 });
   });
 
   it("não gera a conta antecipadamente para despesa recorrente cujo starts_at é no mês seguinte", async () => {
@@ -232,7 +232,7 @@ describe("generatePayablesForOrganization — vigência da despesa recorrente (s
 
     const result = await generatePayablesForOrganization("org-1", supabase as never);
 
-    expect(result).toEqual({ created: 0 });
+    expect(result).toEqual({ created: 0, revenueCreated: 0 });
   });
 });
 

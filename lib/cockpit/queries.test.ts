@@ -5,10 +5,13 @@ const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown>, failing: n
 const finance = vi.hoisted(() => ({
   getCashBalance: vi.fn(), getCompetenceRevenue: vi.fn(), getDre: vi.fn(), getMrr: vi.fn(), getOpenPayables: vi.fn(),
   getOpenReceivables: vi.fn(), getOverduePayables: vi.fn(), getOverdueReceivables: vi.fn(), getPaidExpenses: vi.fn(), getReceivedRevenue: vi.fn(),
+  getNonContractMrr: vi.fn(), getReceivedRecurringRevenue: vi.fn(),
 }));
 
 vi.mock("@/lib/cockpit/access", () => access);
 vi.mock("@/lib/finance/metrics", () => finance);
+vi.mock("@/lib/finance/projection-queries", () => ({ getCashForecast: vi.fn(async () => ({ today: "2026-12-13", balance: 50, events: [] })) }));
+vi.mock("@/lib/finance/portfolio-queries", () => ({ getPortfolio: vi.fn(async () => null) }));
 vi.mock("@/lib/cockpit/goals", () => ({ listGoals: vi.fn(async () => []) }));
 vi.mock("@/lib/crm-dashboard/queries", () => ({
   getCrmDashboardData: vi.fn(async () => ({ leadsReceived: 3, proposalsCount: 1, dealsCount: 1, newMrr: 500, cohortConversionRate: null })),

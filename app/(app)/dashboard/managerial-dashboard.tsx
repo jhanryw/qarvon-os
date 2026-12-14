@@ -1,14 +1,15 @@
 "use client";
 
-import { periodFromPreset } from "@/lib/utils/periods";
+import { defaultPreset, MANAGEMENT_START, periodFromPreset, type DashboardPreset } from "@/lib/utils/periods";
 import { useOrgToday } from "@/components/layout/org-timezone";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { PortfolioPanel } from "@/components/finance/portfolio-panel";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { getManagerialDashboardAction, type ManagerialDashboardResult } from "@/lib/dashboard-gerencial/actions";
 
-type PeriodPreset = "today" | "7" | "30" | "60" | "90" | "custom";
+type PeriodPreset = DashboardPreset;
 
 function formatMoney(value: number): string {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -31,7 +32,7 @@ function formatPercent(value: number | null): string {
 // explícito, nunca como zero.
 export function ManagerialDashboard() {
   const today = useOrgToday();
-  const [preset, setPreset] = useState<PeriodPreset>("30");
+  const [preset, setPreset] = useState<PeriodPreset>(() => defaultPreset(today));
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [data, setData] = useState<ManagerialDashboardResult["data"] | null>(null);
@@ -52,9 +53,9 @@ export function ManagerialDashboard() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {(["today", "7", "30", "60", "90"] as PeriodPreset[]).map((p) => (
+        {(["today", "7", "30", "60", "90", ...(today >= MANAGEMENT_START ? ["2027"] : [])] as PeriodPreset[]).map((p) => (
           <Button key={p} type="button" variant={preset === p ? "primary" : "secondary"} onClick={() => setPreset(p)}>
-            {p === "today" ? "Hoje" : `${p} dias`}
+            {p === "today" ? "Hoje" : p === "2027" ? "Desde 2027" : `${p} dias`}
           </Button>
         ))}
         <Button type="button" variant={preset === "custom" ? "primary" : "secondary"} onClick={() => setPreset("custom")}>
@@ -88,7 +89,10 @@ export function ManagerialDashboard() {
           <section>
             <h2 className="mb-3 text-sm font-semibold text-foreground">Financeiro</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi label="MRR" value={formatMoney(data.financial.mrr)} href="/financeiro" />
+              <Kpi label="MRR contratual" value={formatMoney(data.financial.mrr)} href="/financeiro" />
+              <Kpi label="Recorrente não contratual" value={formatMoney(data.financial.nonContractMrr)} href="/financeiro/recorrencias" />
+              <Kpi label="Recorrente total" value={formatMoney(data.financial.recurringTotal)} href="/financeiro" />
+              <Kpi label="Recorrente recebida no período" value={formatMoney(data.financial.recurringReceived)} href="/financeiro" />
               <Kpi label="ARR" value={formatMoney(data.financial.arr)} href="/financeiro" />
               <Kpi label="Receita por competência" value={formatMoney(data.financial.competenceRevenue)} href="/financeiro" />
               <Kpi label="Receita recebida" value={formatMoney(data.financial.receivedRevenue)} href="/financeiro" />
@@ -102,12 +106,20 @@ export function ManagerialDashboard() {
               />
               <Kpi label="Saldo das contas" value={formatMoney(data.financial.cashBalance)} href="/financeiro/contas" />
             </div>
-            <Card className="mt-3">
-              <p className="text-xs text-foreground-muted">
-                Receita contratada futura ainda não tem metodologia definida (docs/METRICS.md) — não exibida como
-                número para evitar aproximação incorreta (ver docs/DECISIONS.md).
-              </p>
-            </Card>
+            <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
+              {data.financial.forecast.map((h) => (
+                <Kpi
+                  key={h.days}
+                  label={`Caixa projetado em ${h.days} dias`}
+                  value={formatMoney(h.balance)}
+                  href="/financeiro/fluxo"
+                  tone={h.balance < 0 ? "warn" : "default"}
+                />
+              ))}
+            </div>
+            <div className="mt-4">
+              <PortfolioPanel data={data.financial.portfolio} />
+            </div>
             {data.financial.dre.pendingClassificationRevenue > 0 && (
               <p role="alert" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
                 {formatMoney(data.financial.dre.pendingClassificationRevenue)} em receita do período está pendente de

@@ -472,3 +472,29 @@ Evitar métricas de vaidade calculadas com histórico insuficiente.
 - Vencidos: saldo em aberto (sem pagamentos estornados) com vencimento anterior a hoje no fuso da organização.
 - Caixa: saldo inicial + recebimentos − pagamentos não estornados, incluindo contas inativas.
 - Contas internas não entram em métricas comerciais nem em contagem de clientes.
+
+## Ajustes do financeiro (2026-12-14)
+- **Caixa (saldo):** por conta, abertura (ou saldo inicial) + recebimentos − pagamentos ± transferências não estornados; a partir da data de abertura, só movimentos dessa data em diante.
+- **Receita/despesa (caixa e competência), DRE e receita prevista:** excluem categorias `NON_OPERATING`. Em aberto/vencidos incluem todos os títulos.
+- **Fluxo projetado:** saldo em aberto pela maior data entre vencimento e agendamento, de hoje em diante; vencidos aparecem à parte.
+- Despesa sem categoria é informada como pendente de classificação e não entra na DRE.
+
+## Receita recorrente, projeção e LTV (2026-12-14)
+- **MRR:** inalterado (contratual).
+- **Recorrente não contratual:** recorrências de receita ativas e vigentes no mês de referência, categorias operacionais.
+- **Recorrente total:** MRR + não contratual. Um título não pode ter contrato e recorrência ao mesmo tempo.
+- **Recorrente recebida:** recebimentos não estornados no período de títulos de contrato recorrente ou de recorrência.
+- **Projeção (30/60/90/180/365):** saldo de hoje + em aberto por data esperada + ocorrências de contratos e recorrências ainda não geradas (mês corrente em diante). Vencidos a receber fora; vencidos a pagar contam. Ocorrência do mês corrente não gerada e já passada entra como esperada hoje.
+- **Cenários (simulação, não persistida):** "sem inadimplência" = vencidos recebidos hoje; ajuste manual de valor/data por recebimento.
+- **LTV histórico:** informado; recebido antes da data de corte (padrão 2027-01-01).
+- **LTV realizado no sistema:** recebimentos operacionais não estornados com data >= corte. **Total:** soma dos dois.
+- **Receita contratada futura (cliente):** contratos vigentes, em aberto não vencido + não gerado, até o maior término (sem término: 365 dias, sinalizado).
+- **LTV projetado:** total + contratada futura; só quando todo contrato recorrente vigente tem término. Sem renovação nem cancelamento.
+- **Margem de contribuição (cliente):** receita por competência − despesas vinculadas; sempre parcial, sem rateio.
+
+## LTV da carteira (2026-12-14)
+- **Acumulado ativo / médio ativo / médio encerrado / por nicho:** LTV total (histórico + realizado) dos clientes com histórico completo; sempre com amostra/população.
+- **Permanência média:** meses desde o início; encerrados, até o maior término de contrato (sem término: fora da amostra).
+- **Receita futura contratada:** contratos, não vencida, 365 dias.
+- **Concentração:** 5 maiores clientes sobre a receita por competência dos últimos 12 meses (inclui o mês atual até hoje).
+- **LTV/CAC:** soma(LTV)/soma(CAC) dos clientes com histórico completo e CAC > 0.

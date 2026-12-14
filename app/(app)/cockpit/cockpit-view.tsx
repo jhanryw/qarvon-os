@@ -1,4 +1,5 @@
 // Apresentação do Cockpit: só recebe o snapshot pronto (sem I/O nem estado).
+import { PortfolioPanel } from "@/components/finance/portfolio-panel";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlertOctagon, AlertTriangle, Info } from "lucide-react";
@@ -305,6 +306,10 @@ export function CockpitView({ snapshot, period, timezone, goalActions, goalForm 
               <IndicatorCell key={indicator.key} indicator={indicator} timezone={timezone} />
             ))}
           </div>
+          {section.key === "finance" && snapshot.portfolio && <PortfolioPanel data={snapshot.portfolio} />}
+          {section.key === "finance" && !snapshot.portfolio && (
+            <p className="text-xs text-foreground-secondary">LTV da carteira indisponível.</p>
+          )}
           {section.notes?.map((note) => <p key={note} className="text-xs text-foreground-secondary">{note}</p>)}
           {section.key === "finance" && snapshot.history.length > 0 && <CashHistory history={snapshot.history} />}
           {section.key === "commercial" && snapshot.lossReasons.length > 0 && (

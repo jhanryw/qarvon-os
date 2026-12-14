@@ -450,3 +450,19 @@ produção, agenda, contratos têm requisitos registrados em
 ## Acréscimos 2026-12-13 (migrations `20261214*`)
 
 `executive_access`, `clients.is_internal`, `client_classification_history`, `job_runs`; policies restritivas `role_admin_only` e `role_commercial_only`; funções `current_profile_role`, `has_executive_access`, `list_contract_summaries`, `record_meta_marketing_alerts_system`.
+
+## Financeiro — 20261216100000/100100
+- `receivables.client_id` e `payables.supplier_name` opcionais; novas colunas `payment_method`, `notes`, `scheduled_for`, `request_id` (idempotência), `receivables.counterparty`/`recurring_template_id`.
+- `recurring_expense_templates`: `kind`, `description`, `client_id`.
+- `financial_accounts`: `opening_balance`, `opening_date`.
+- Nova `financial_transfers` (RLS só ADMIN, FKs compostas, estorno por `reversed_at`, sem DELETE).
+- RPC `create_financial_entry` (SECURITY INVOKER); gatilhos de integridade de título, data de pagamento e tipo de recorrência.
+
+## Financeiro — 20261217100000
+- `client_ltv_records` (RLS só ADMIN; SELECT/INSERT).
+- RPC `edit_recurrence` e auxiliar `month_day`; `receivables_single_origin`; gatilho de recorrência passa a barrar competência fora da vigência; recorrência de receita de conta interna é recusada.
+
+## Financeiro — 20261218100000
+- `recurring_expense_templates.series_id`; RPC `interrupt_recurrence_series`.
+- `import_batches`, `import_batch_items`, `finance_checklist_confirmations` (RLS só ADMIN); RPCs `import_financial_batch` e `revert_import_batch`.
+- `client_ltv_records.acquisition_cost` e `reverted_at`.
