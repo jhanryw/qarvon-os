@@ -23,6 +23,21 @@ import type {
   ContractTemplateSection,
 } from "@/lib/contracts/queries";
 
+interface RenewalLookupClient {
+  from(table: "contracts"): {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        eq(column: string, value: string): {
+          neq(column: string, value: string): Promise<{
+            data: Array<{ id: string }> | null;
+            error: { message: string } | null;
+          }>;
+        };
+      };
+    };
+  };
+}
+
 interface ContractsMutationClient {
   from(table: "clients"): {
     select(columns: string): {
@@ -646,6 +661,20 @@ export async function renewContract(input: unknown): Promise<Contract> {
   }
   if (existing.status !== "ACTIVE") {
     throw new AppError("VALIDATION_ERROR", "Só é possível renovar um contrato em vigor.");
+  }
+
+  // B22: uma renovação viva por contrato.
+  const { data: previousRenewals, error: previousError } = await (supabase as unknown as RenewalLookupClient)
+    .from("contracts")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("renewed_from_contract_id", existing.id)
+    .neq("status", "TERMINATED");
+  if (previousError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar renovações do contrato.", previousError);
+  }
+  if (previousRenewals?.length) {
+    throw new AppError("VALIDATION_ERROR", "Este contrato já possui uma renovação.");
   }
 
   const { data: renewal, error: insertError } = await supabase

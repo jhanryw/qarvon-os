@@ -1,6 +1,9 @@
 "use client";
 
+import { periodFromPreset } from "@/lib/utils/periods";
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useEffect, useState } from "react";
+import { summarizeRevenueByCategory } from "@/lib/finance/calculations";
 import { Button } from "@/components/ui/button";
 import {
   getFinanceDashboardAction,
@@ -15,18 +18,8 @@ function formatMoney(value: number): string {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-function rangeForPreset(preset: PeriodPreset, customFrom: string, customTo: string): { from: string; to: string } {
-  const today = new Date();
-  const to = today.toISOString().slice(0, 10);
-  if (preset === "custom") return { from: customFrom || to, to: customTo || to };
-  if (preset === "today") return { from: to, to };
-  const days = Number(preset);
-  const from = new Date(today);
-  from.setDate(from.getDate() - days);
-  return { from: from.toISOString().slice(0, 10), to };
-}
-
 export function FinanceDashboard() {
+  const today = useOrgToday();
   const [preset, setPreset] = useState<PeriodPreset>("30");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -35,7 +28,7 @@ export function FinanceDashboard() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    const { from, to } = rangeForPreset(preset, customFrom, customTo);
+    const { from, to } = periodFromPreset(preset, today, customFrom, customTo);
     void getFinanceDashboardAction({ from, to }).then((result) => {
       if (result.status === "success") {
         setData(result.data ?? null);
@@ -44,7 +37,7 @@ export function FinanceDashboard() {
         setError(result.message ?? "Falha ao carregar dashboard.");
       }
     });
-  }, [preset, customFrom, customTo]);
+  }, [preset, today, customFrom, customTo]);
 
   async function handleGenerate() {
     setMessage(null);
@@ -56,7 +49,7 @@ export function FinanceDashboard() {
       setMessage(
         `Geradas ${receivables.created ?? 0} conta(s) a receber e ${payables.created ?? 0} conta(s) a pagar do mês (chamadas repetidas não duplicam).`,
       );
-      const { from, to } = rangeForPreset(preset, customFrom, customTo);
+      const { from, to } = periodFromPreset(preset, today, customFrom, customTo);
       const result = await getFinanceDashboardAction({ from, to });
       if (result.status === "success") setData(result.data ?? null);
     } else {
@@ -64,20 +57,7 @@ export function FinanceDashboard() {
     }
   }
 
-  const revenueByCategory: Array<{ categoryId: string; categoryName: string; amount: number }> = [];
-  if (data) {
-    const byCategory = new Map<string, { categoryId: string; categoryName: string; amount: number }>();
-    for (const line of data.dre.lines) {
-      if (line.group !== "GROSS_REVENUE") continue;
-      const existing = byCategory.get(line.categoryId);
-      if (existing) {
-        existing.amount += line.amount;
-      } else {
-        byCategory.set(line.categoryId, { categoryId: line.categoryId, categoryName: line.categoryName, amount: line.amount });
-      }
-    }
-    revenueByCategory.push(...Array.from(byCategory.values()).sort((a, b) => b.amount - a.amount));
-  }
+  const revenueByCategory = data ? summarizeRevenueByCategory(data.dre) : [];
 
   return (
     <div>

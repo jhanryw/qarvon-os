@@ -1,3 +1,4 @@
+import { utcBounds } from "@/lib/utils/periods";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError, logSupabaseError } from "@/lib/errors";
@@ -36,16 +37,6 @@ export interface CrmDashboardData {
   // momento — não confundir com "fechamentos no período" acima (métrica
   // por evento, outra coisa).
   cohortConversionRate: number | null;
-  // Receita recorrente contratada HOJE (não filtrada por período — é uma
-  // foto do estado atual de client_services, não um fluxo do período).
-  contractedMrr: number;
-}
-
-function toRangeBounds(filters: CrmDashboardFilters): { fromIso: string; toIso: string } {
-  return {
-    fromIso: `${filters.from}T00:00:00.000Z`,
-    toIso: `${filters.to}T23:59:59.999Z`,
-  };
 }
 
 interface ProposalsCountClient {
@@ -61,10 +52,10 @@ interface ProposalsCountClient {
 }
 
 export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise<CrmDashboardData> {
-  const { organizationId } = await getTenantContext();
+  const { organizationId, organization } = await getTenantContext();
   const supabase = await createSupabaseClient();
   const proposalsClient = supabase as unknown as ProposalsCountClient;
-  const { fromIso, toIso } = toRangeBounds(filters);
+  const { fromIso, toIso } = utcBounds(filters.from, filters.to, organization.timezone);
 
   const [
     leadsResult,
@@ -73,7 +64,6 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
     lostHistoryResult,
     lostStagesResult,
     cohortDealsResult,
-    contractedMrrResult,
   ] = await Promise.all([
     // leadsReceived (contagem), leadsBySource e cohortLeadIds vinham de 3
     // SELECTs independentes em "leads" com o EXATO mesmo filtro (org +
@@ -116,12 +106,6 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
       .from("deals")
       .select("lead_id")
       .eq("organization_id", organizationId),
-    supabase
-      .from("client_services")
-      .select("amount")
-      .eq("organization_id", organizationId)
-      .eq("active", true)
-      .eq("billing_type", "RECURRING"),
   ]);
 
   for (const [label, result] of [
@@ -131,7 +115,6 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
     ["lead_stage_history", lostHistoryResult],
     ["pipeline_stages", lostStagesResult],
     ["cohort_deals", cohortDealsResult],
-    ["contracted_mrr", contractedMrrResult],
   ] as const) {
     if (result.error) {
       logSupabaseError(`crmDashboard.getCrmDashboardData:${label}`, result.error);
@@ -175,8 +158,6 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
   const cohortDealsCount = (cohortDealsResult.data ?? []).filter((d) => cohortLeadIds.has(d.lead_id)).length;
   const cohortConversionRate = cohortLeadIds.size === 0 ? null : cohortDealsCount / cohortLeadIds.size;
 
-  const contractedMrr = (contractedMrrResult.data ?? []).reduce((sum, row) => sum + row.amount, 0);
-
   return {
     leadsReceived: leadsInPeriod.length,
     leadsBySource: Array.from(bySourceMap.values()).sort((a, b) => b.count - a.count),
@@ -186,6 +167,5 @@ export async function getCrmDashboardData(filters: CrmDashboardFilters): Promise
     newMrr,
     averageTicket,
     cohortConversionRate,
-    contractedMrr,
   };
 }

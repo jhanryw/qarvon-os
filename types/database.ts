@@ -698,6 +698,7 @@ export type Database = {
           follow_up_frequency_days: number | null
           id: string
           instagram: string | null
+          is_internal: boolean
           legal_name: string | null
           notes: string | null
           organization_id: string
@@ -719,6 +720,7 @@ export type Database = {
           follow_up_frequency_days?: number | null
           id?: string
           instagram?: string | null
+          is_internal?: boolean
           legal_name?: string | null
           notes?: string | null
           organization_id: string
@@ -740,6 +742,7 @@ export type Database = {
           follow_up_frequency_days?: number | null
           id?: string
           instagram?: string | null
+          is_internal?: boolean
           legal_name?: string | null
           notes?: string | null
           organization_id?: string
@@ -1893,7 +1896,7 @@ export type Database = {
     }
     Enums: {
       lead_temperature: "COLD" | "WARM" | "HOT"
-      user_role: "ADMIN" | "SALES"
+      user_role: "ADMIN" | "SALES" | "PRODUCTION"
       pipeline_stage_type: "OPEN" | "WON" | "LOST"
       meta_conversion_value_mode: "MRR" | "TCV"
       conversion_event_status: "PENDING" | "SENT" | "FAILED"
@@ -2029,7 +2032,7 @@ export const Constants = {
   public: {
     Enums: {
       lead_temperature: ["COLD", "WARM", "HOT"],
-      user_role: ["ADMIN", "SALES"],
+      user_role: ["ADMIN", "SALES", "PRODUCTION"],
       pipeline_stage_type: ["OPEN", "WON", "LOST"],
       meta_conversion_value_mode: ["MRR", "TCV"],
       conversion_event_status: ["PENDING", "SENT", "FAILED"],

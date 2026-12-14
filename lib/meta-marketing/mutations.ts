@@ -18,7 +18,6 @@ import {
 import type { AdAccount, BudgetPeriod } from "@/lib/meta-marketing/types";
 import type { OptimizationLog, ReportTemplate } from "@/lib/meta-marketing/queries";
 import type { Json } from "@/types/database";
-import type { Alert } from "@/lib/meta-marketing/alerts";
 import { createCorrelationId, logMetaMarketingFailure } from "@/lib/meta-marketing/observability";
 
 // Mesmo helper de lib/meta-marketing/sync.ts (duplicado deliberadamente —
@@ -376,30 +375,6 @@ export async function updateOptimizationLogNotes(input: unknown): Promise<Optimi
     throw new AppError("NOT_FOUND", "Registro de otimização não encontrado.");
   }
   return data;
-}
-
-// Persistência/dedup de alertas entre execuções (docs/specs/03-meta-marketing.md
-// §8 — "evitar duplicidade/excesso de notificação"). A RPC decide
-// atomicamente o que é uma ocorrência nova e o que já estava ativa, e
-// resolve (resolved_at) qualquer alerta anteriormente ativo que não está
-// mais nesta lista — nunca um upsert feito do client, que não conseguiria
-// expressar "resolve todo o resto" sem uma corrida entre duas chamadas.
-export async function recordMetaMarketingAlerts(clientId: string, alerts: Alert[]): Promise<void> {
-  const supabase = await createSupabaseClient();
-
-  const { error } = await supabase.rpc("record_meta_marketing_alerts", {
-    p_client_id: clientId,
-    p_alerts: alerts.map((alert) => ({
-      type: alert.type,
-      context_key: alert.contextKey,
-      severity: alert.severity,
-      message: alert.message,
-    })),
-  });
-
-  if (error) {
-    throw mapQarvonError(error, "Falha ao persistir alertas.");
-  }
 }
 
 // Cria ou atualiza (quando `id` é informado) um modelo de relatório

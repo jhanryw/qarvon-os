@@ -3512,3 +3512,51 @@ ordem, no Supabase self-hosted.
 - Elegibilidade e consolidação passaram para o nível do **conjunto** (`lib/meta-marketing/results.ts`): meta de desempenho mapeada → resultado; destino de conversão sozinho não classifica. Nova migration `20261211120000` (`promoted_custom_event_type`).
 - "Custo por resultado" por meta (conversas/leads/compras); CPA mantido só para compras; comparação com período anterior, "dados parciais" e dashboard consolidado por moeda.
 - Migrations pendentes e diagnóstico: `docs/MIGRATIONS_PENDENTES.md`, `supabase/maintenance/04_diagnostico_migrations_pendentes.sql`.
+
+## Masterplan 2027 — Fase 01: auditoria (2026-12-13)
+
+- Só documentação: `docs/2027-*.md`. Nenhum código ou schema alterado.
+- typecheck e lint limpos; 659 testes passando, 1 ignorado.
+- Pendente: aprovação das decisões D1–D7 e verificação da segurança do banco do ERP (B01).
+
+## Masterplan 2027 — correções imediatas (2026-12-13)
+
+- B02 (usuário inativo), B04 (receita por categoria), B05 (vencidos), B06 (caixa), B07 (MRR) e B03 (dependências) implementados. Estornos deixam de contar nos indicadores de caixa.
+- Migration `20261213100000` **pendente de aplicação** (rollback em `supabase/maintenance/`).
+- typecheck, lint e build ok; 689 testes passando, 1 ignorado; `npm audit --omit=dev` = 0.
+- Não validado na aplicação hospedada. Nada commitado nem publicado.
+
+## Fase 02 — incremento 1: B13 e B22 (2026-12-13)
+
+- B13: papel `PRODUCTION`, matriz em `lib/auth/permissions.ts`, RLS restritiva e triggers de escrita, resumo de contratos para `SALES`, `executive_access` concedido só por SQL.
+- B22: o contrato novo cobra o mês da virada (sem pro rata); trigger impede segunda mensalidade na cadeia; uma renovação viva por contrato; MRR e receita futura sem sobreposição.
+- Validação: 13 + 24 cenários em Postgres descartável (rollback e reaplicação ok); 698 testes, typecheck e lint ok.
+
+## Fase 02 — B08 (2026-12-13)
+
+- Datas, períodos, competência da geração, acompanhamento, produção, contratos e CRM usam `organizations.timezone` (`lib/utils/periods.ts`, `components/layout/org-timezone.tsx`).
+- Sem alteração de schema. Testes com `America/Fortaleza` para virada de dia, mês e ano.
+- Fora do escopo: eventos do Google Calendar seguem com `America/Sao_Paulo` fixo (mesmo deslocamento; instantes corretos).
+
+## Fase 02 — B21 (2026-12-13)
+
+- `clients.is_internal` com auditoria; só `ADMIN` classifica; conta interna não aceita contrato, recebível, serviço contratado ou negócio. Fora da contagem de clientes ativos e do ranking de margem. Nenhum cliente classificado automaticamente.
+- 9 cenários em Postgres descartável, rollback e reaplicação ok.
+
+## Fase 02 — incremento 3: B10 e B12 (2026-12-13)
+
+- B10: `job_runs` + `lib/jobs/run.ts` nos três jobs existentes (lock global, tentativa por `x-correlation-id`, código de erro sanitizado). Nenhum agendador novo.
+- B12: alertas avaliados pelo job `meta-marketing-sync` (`lib/meta-marketing/alert-evaluation.ts`); a página só consulta. Alerta de verba só é criado/resolvido com coleta bem-sucedida e de até 24 h.
+
+## Fase 02 — B11 e fechamento (2026-12-13)
+
+- `.github/workflows/ci.yml` (instalação, typecheck, lint, testes, build, auditoria de produção), sem credenciais. Reproduzida em cópia limpa local; **ainda não executada no GitHub**.
+- Resultado final: 713 testes passando e 1 ignorado; typecheck, lint e build ok; `npm audit --omit=dev` = 0; 54 cenários de banco em Postgres descartável.
+- Pendente: migrations e validação na VPS (`docs/MIGRATIONS_PENDENTES.md`, `docs/JOBS.md`).
+
+## 2026-12-13 — Executive Cockpit v1 (implementado, não validado na VPS)
+- Correção do erro `current_profile_role()`: pré-requisitos explícitos e diagnóstico `06_diagnostico_fase02.sql`.
+- `/cockpit` com indicadores, atenção, metas, briefing e rotinas. Detalhes em `docs/cockpit/ENTREGA.md`.
+- Pendente: migrations e validação do proprietário na aplicação hospedada.
+
+- 2026-12-13: validação de publicação do Cockpit em `docs/cockpit/IMPLANTACAO.md` (veredito NOT READY até diagnóstico de produção, backup, e-mails dos sócios e SHA publicado).

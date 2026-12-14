@@ -1,5 +1,6 @@
 "use client";
 
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ export function RecurringExpensesPanel({
   categories: FinancialCategory[];
   costCenters: CostCenter[];
 }) {
+  const today = useOrgToday();
   const [templates, setTemplates] = useState(initialTemplates);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -32,7 +34,7 @@ export function RecurringExpensesPanel({
   const [costCenterId, setCostCenterId] = useState("");
   const [amount, setAmount] = useState("");
   const [dueDay, setDueDay] = useState("5");
-  const [startsAt, setStartsAt] = useState(new Date().toISOString().slice(0, 10));
+  const [startsAt, setStartsAt] = useState(today);
 
   async function handleToggleActive(templateId: string, active: boolean) {
     setError(null);

@@ -1,3 +1,5 @@
+import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 // Função pura (sem import de "server-only"), separada de queries.ts só
 // para poder ser testada diretamente com Vitest.
 
@@ -12,8 +14,8 @@ export interface ProductionTaskIndicators {
 // está na etapa de maior posição (etapa "final" do board, ex.: Publicado).
 export function computeProductionTaskIndicators(
   tasks: { productionDeadline: string | null; isFinalStage: boolean }[],
+  today: string = dateInTimezone(DEFAULT_TIMEZONE),
 ): ProductionTaskIndicators {
-  const today = new Date().toISOString().slice(0, 10);
   let pending = 0;
   let overdue = 0;
   let completed = 0;

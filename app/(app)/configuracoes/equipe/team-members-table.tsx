@@ -23,7 +23,7 @@ export function TeamMembersTable({ members, canEdit, currentProfileId }: TeamMem
   const [rows, setRows] = useState(members);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
-  const [draftRole, setDraftRole] = useState<"ADMIN" | "SALES">("SALES");
+  const [draftRole, setDraftRole] = useState<"ADMIN" | "SALES" | "PRODUCTION">("SALES");
   const [draftActive, setDraftActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -98,9 +98,10 @@ export function TeamMembersTable({ members, canEdit, currentProfileId }: TeamMem
                   <td className="px-3 py-2 text-foreground-secondary">{member.email}</td>
                   <td className="px-3 py-2">
                     {isEditing ? (
-                      <Select value={draftRole} onChange={(e) => setDraftRole(e.target.value as "ADMIN" | "SALES")}>
+                      <Select value={draftRole} onChange={(e) => setDraftRole(e.target.value as "ADMIN" | "SALES" | "PRODUCTION")}>
                         <option value="ADMIN">Administrador</option>
                         <option value="SALES">Operacional</option>
+                        <option value="PRODUCTION">Produção de conteúdo</option>
                       </Select>
                     ) : member.role === "ADMIN" ? (
                       "Administrador"

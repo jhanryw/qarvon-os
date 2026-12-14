@@ -1,5 +1,7 @@
 "use server";
 
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { requirePermission } from "@/lib/auth/require-permission";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
@@ -10,6 +12,7 @@ import {
   deleteClient,
   getClientDeletionBlockers,
   type ClientDeletionBlocker,
+  setClientInternal,
 } from "@/lib/clients/mutations";
 import {
   parseCreateClientFormData,
@@ -85,6 +88,7 @@ export async function createClientAction(
   formData: FormData,
 ): Promise<ClientFormActionState> {
   try {
+    await requirePermission("clients.write");
     const input = parseCreateClientFormData(formData);
     await createClientRecord(input);
     return { status: "success" };
@@ -99,6 +103,7 @@ export async function updateClientAction(
   formData: FormData,
 ): Promise<ClientFormActionState> {
   try {
+    await requirePermission("clients.write");
     const input = parseCreateClientFormData(formData);
     await updateClient(clientId, input);
     return { status: "success" };
@@ -113,6 +118,7 @@ export async function createClientServiceAction(
   formData: FormData,
 ): Promise<ClientFormActionState> {
   try {
+    await requirePermission("clients.write");
     const input = parseCreateClientServiceFormData(formData);
     await createClientService(clientId, input);
     return { status: "success" };
@@ -132,6 +138,7 @@ export async function setServiceTypeDefaultCategoryAction(
   categoryId: string | null,
 ): Promise<SetServiceTypeDefaultCategoryResult> {
   try {
+    await requirePermission("finance");
     const serviceType = await setServiceTypeDefaultCategory(serviceTypeId, categoryId);
     return { status: "success", serviceType };
   } catch (error) {
@@ -157,7 +164,11 @@ export async function listClientAlignmentMeetingsAction(
 ): Promise<ListClientAlignmentMeetingsResult> {
   try {
     const meetings = await listClientAlignmentMeetings(clientId);
-    const followUp = computeFollowUpStatus(followUpFrequencyDays, meetings[0]?.occurredAt ?? null);
+    const followUp = computeFollowUpStatus(
+      followUpFrequencyDays,
+      meetings[0]?.occurredAt ?? null,
+      (await getTenantContext()).organization.timezone,
+    );
     return { status: "success", meetings, followUp, followUpFrequencyDays };
   } catch (error) {
     if (error instanceof AppError) {
@@ -175,6 +186,7 @@ export interface ClientActionResult {
 
 export async function createClientAlignmentMeetingAction(input: unknown): Promise<ClientActionResult> {
   try {
+    await requirePermission("clients.write");
     await createClientAlignmentMeeting(input);
     return { status: "success" };
   } catch (error) {
@@ -191,6 +203,7 @@ export async function createClientAlignmentMeetingAction(input: unknown): Promis
 
 export async function setClientFollowUpFrequencyAction(input: unknown): Promise<ClientActionResult> {
   try {
+    await requirePermission("clients.write");
     await setClientFollowUpFrequency(input);
     return { status: "success" };
   } catch (error) {
@@ -228,6 +241,7 @@ export async function getClientDeletionBlockersAction(
 
 export async function deleteClientAction(clientId: string): Promise<ClientDeletionActionResult> {
   try {
+    await requirePermission("clients.write");
     await deleteClient(clientId);
     return { status: "success" };
   } catch (error) {
@@ -238,5 +252,24 @@ export async function deleteClientAction(clientId: string): Promise<ClientDeleti
     }
     console.error("deleteClientAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível excluir o cliente." };
+  }
+}
+
+export async function setClientInternalAction(input: unknown): Promise<ClientActionResult> {
+  try {
+    await requirePermission("clients.classify");
+    await setClientInternal(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return {
+        status: "error",
+        message:
+          error.code === "CLIENT_HAS_COMMERCIAL_HISTORY"
+            ? "Este cliente já tem contratos, cobranças, serviços ou negócios. Contas internas precisam ser um cadastro sem histórico comercial."
+            : "Não foi possível alterar a classificação da conta.",
+      };
+    }
+    return { status: "error", message: "Não foi possível alterar a classificação da conta." };
   }
 }

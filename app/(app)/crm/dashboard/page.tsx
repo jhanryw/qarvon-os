@@ -1,18 +1,14 @@
+import { can } from "@/lib/auth/permissions";
+import { getMrr } from "@/lib/finance/metrics";
+import { firstDayOfMonth } from "@/lib/utils/periods";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { getTenantContext } from "@/lib/auth/tenant-context";
 import { Card } from "@/components/ui/card";
 import { CrmSubnav } from "@/app/(app)/crm/crm-subnav";
 import { PeriodFilterForm } from "@/app/(app)/crm/dashboard/period-filter-form";
 import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
 import { AppError } from "@/lib/errors";
 import { formatBRCurrency, formatBRNumber } from "@/lib/meta-marketing/reports";
-
-function firstDayOfMonth(): string {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function formatPercent(value: number | null): string {
   if (value === null) return "—";
@@ -25,8 +21,12 @@ export default async function CrmDashboardPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const params = await searchParams;
-  const from = params.from || firstDayOfMonth();
-  const to = params.to || today();
+  const { organization, profile } = await getTenantContext();
+  const today = dateInTimezone(organization.timezone);
+  const from = params.from || firstDayOfMonth(today);
+  const to = params.to || today;
+  // MRR tem uma única definição (contratos); visível só a quem vê o financeiro.
+  const mrr = can(profile.role, "finance") ? await getMrr() : null;
 
   let data: Awaited<ReturnType<typeof getCrmDashboardData>> | null = null;
   let errorMessage: string | null = null;
@@ -77,11 +77,13 @@ export default async function CrmDashboardPage({
               value={formatPercent(data.cohortConversionRate)}
               caption="Dos leads criados no período, quantos já fecharam (a qualquer momento)"
             />
-            <StatCard
-              label="MRR contratado (atual)"
-              value={formatBRCurrency(data.contractedMrr, "BRL")}
-              caption="Soma dos serviços recorrentes ativos hoje — não filtrado por período"
-            />
+            {mrr !== null && (
+              <StatCard
+                label="MRR (contratos vigentes)"
+                value={formatBRCurrency(mrr, "BRL")}
+                caption="Mesma definição do Financeiro — não filtrado por período"
+              />
+            )}
           </div>
 
           <Card>

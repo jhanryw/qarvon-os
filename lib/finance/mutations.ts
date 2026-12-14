@@ -1,4 +1,7 @@
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
+import { supersededContracts } from "@/lib/finance/calculations";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError, mapQarvonError } from "@/lib/errors";
@@ -416,6 +419,8 @@ function clampDay(year: number, month: number, day: number): string {
 
 interface ActiveContractForBilling {
   id: string;
+  renewed_from_contract_id: string | null;
+  status: string;
   billing_type: "ONE_TIME" | "RECURRING";
   monthly_value: string | null;
   total_value: string | null;
@@ -437,14 +442,15 @@ interface ActiveContractForBilling {
 // usuário, RLS) quanto pelo job periódico entre organizações (client
 // admin, sem sessão — lib/jobs/financial-generation.ts).
 export async function generateReceivablesFromActiveContracts(): Promise<{ created: number }> {
-  const { organizationId } = await getTenantContext();
+  const { organizationId, organization } = await getTenantContext();
   const supabase = await mutationClient();
-  return generateReceivablesForOrganization(organizationId, supabase);
+  return generateReceivablesForOrganization(organizationId, supabase, organization.timezone);
 }
 
 export async function generateReceivablesForOrganization(
   organizationId: string,
   supabase: FinanceMutationClient,
+  timezone: string = DEFAULT_TIMEZONE,
 ): Promise<{ created: number }> {
   const supabaseRead = supabase as unknown as {
     from(table: "contracts"): {
@@ -459,17 +465,18 @@ export async function generateReceivablesForOrganization(
 
   const { data: contracts, error } = await supabaseRead
     .from("contracts")
-    .select("id, billing_type, monthly_value, total_value, billing_day, starts_at, ends_at, client_id")
+    .select("id, renewed_from_contract_id, status, billing_type, monthly_value, total_value, billing_day, starts_at, ends_at, client_id")
     .eq("organization_id", organizationId)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar contratos ativos.", error);
 
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = today.getMonth();
+  // Competência = mês corrente no timezone da organização (B08).
+  const [year, monthNumber] = dateInTimezone(timezone).split("-").map(Number);
+  const month = monthNumber - 1;
   const competenceDate = clampDay(year, month, 1);
   const rows: Array<Record<string, unknown>> = [];
 
+  const superseded = supersededContracts(contracts ?? []);
   for (const contract of contracts ?? []) {
     // Nunca gerar mensalidade fora da vigência contratual, mesmo que o
     // status ainda esteja "ACTIVE" no banco (rescisão/expiração não
@@ -487,6 +494,8 @@ export async function generateReceivablesForOrganization(
       const startsBeforeOrInCompetence = !contract.starts_at || contract.starts_at.slice(0, 7) <= competenceMonth;
       const endsAfterOrInCompetence = !contract.ends_at || contract.ends_at.slice(0, 7) >= competenceMonth;
       if (!startsBeforeOrInCompetence || !endsAfterOrInCompetence) continue;
+      const renewedSince = superseded.get(contract.id);
+      if (renewedSince !== undefined && renewedSince.slice(0, 7) <= competenceMonth) continue;
 
       rows.push({
         organization_id: organizationId,
@@ -669,14 +678,15 @@ interface RecurringExpenseForBilling {
 
 // Core separado da sessão pelo mesmo motivo de generateReceivablesForOrganization.
 export async function generatePayablesFromRecurringExpenses(): Promise<{ created: number }> {
-  const { organizationId } = await getTenantContext();
+  const { organizationId, organization } = await getTenantContext();
   const supabase = await mutationClient();
-  return generatePayablesForOrganization(organizationId, supabase);
+  return generatePayablesForOrganization(organizationId, supabase, organization.timezone);
 }
 
 export async function generatePayablesForOrganization(
   organizationId: string,
   supabase: FinanceMutationClient,
+  timezone: string = DEFAULT_TIMEZONE,
 ): Promise<{ created: number }> {
   const supabaseRead = supabase as unknown as {
     from(table: "recurring_expense_templates"): {
@@ -696,9 +706,9 @@ export async function generatePayablesForOrganization(
     .eq("active", true);
   if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar despesas recorrentes.", error);
 
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = today.getMonth();
+  // Competência = mês corrente no timezone da organização (B08).
+  const [year, monthNumber] = dateInTimezone(timezone).split("-").map(Number);
+  const month = monthNumber - 1;
   const competenceDate = clampDay(year, month, 1);
 
   // Comparação por mês-calendário (slice 0,7 = "YYYY-MM"), não por dia
@@ -750,7 +760,7 @@ export interface FinancialGenerationOrgResult {
 // try/catch — a falha de uma nunca impede a geração das demais.
 export async function generateFinancialRecordsForAllOrganizations(): Promise<FinancialGenerationOrgResult[]> {
   const admin = createAdminClient();
-  const { data: organizations, error } = await admin.from("organizations").select("id");
+  const { data: organizations, error } = await admin.from("organizations").select("id, timezone");
   if (error) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar organizações para geração financeira.", error);
   }
@@ -759,8 +769,8 @@ export async function generateFinancialRecordsForAllOrganizations(): Promise<Fin
   const results: FinancialGenerationOrgResult[] = [];
   for (const org of organizations ?? []) {
     try {
-      const receivables = await generateReceivablesForOrganization(org.id, supabase);
-      const payables = await generatePayablesForOrganization(org.id, supabase);
+      const receivables = await generateReceivablesForOrganization(org.id, supabase, org.timezone ?? DEFAULT_TIMEZONE);
+      const payables = await generatePayablesForOrganization(org.id, supabase, org.timezone ?? DEFAULT_TIMEZONE);
       results.push({
         organizationId: org.id,
         receivablesCreated: receivables.created,

@@ -238,3 +238,76 @@ comment on column public.ad_sets.promoted_custom_event_type is
 commit;
 ```
 
+
+## Masterplan 2027 — `supabase/migrations/20261213100000_block_inactive_users_and_fix_payment_registration.sql`
+
+Só altera funções e uma policy; não modifica dados. Pode ser aplicada antes ou depois do deploy.
+
+**Pré-requisito** (deve retornar `true`):
+
+```sql
+select exists (select 1 from information_schema.columns
+  where table_schema = 'public' and table_name = 'receivable_payments' and column_name = 'reversed_at');
+```
+
+**Já aplicada?** (`true` = não reaplicar; o `create policy` falharia):
+
+```sql
+select exists (select 1 from pg_policies
+  where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles_select_self');
+```
+
+**Aplicar:** faça backup, copie o arquivo inteiro para o SQL Editor, precedido de `begin;` e seguido de `commit;`.
+
+**Conferir:** com um usuário de teste, desative em Configurações → Equipe: a sessão aberta deve ir para "sem acesso"; reative e confirme o retorno. Em Financeiro, registre, estorne e registre novamente um recebimento de teste.
+
+**Rollback:** executar `supabase/maintenance/rollback_20261213100000.sql` (reabre o acesso de inativos e a falha do estorno). Banimentos no Auth não são desfeitos por SQL: reative o usuário pela tela de Equipe.
+
+## Cockpit — `20261215100000_executive_cockpit.sql`
+
+Aplicar por último, depois da `20261214100400` (confere os pré-requisitos). Cria `executive_goals` (RLS só para acesso executivo) e `cockpit_job_status()`. Aplicar antes do deploy. Rollback: `supabase/maintenance/rollback_20261215100000.sql`.
+
+## Fase 02 — correção do erro `current_profile_role() does not exist`
+
+A função é criada pela `20261214100100`; as `100300` e `100400` dependem dela. O erro indica que a `100100` não foi aplicada: não executada, ou revertida por falta de um pré-requisito (a causa mais provável é `report_templates`, da `20261211100000`, que não constava como pré-requisito desta fase). Não crie a função à mão.
+
+1. Rode `supabase/maintenance/06_diagnostico_fase02.sql` (somente leitura).
+2. Execute **apenas** as linhas `false`, na ordem da coluna `ordem`, um arquivo por execução, parando no primeiro erro.
+3. Se 8 for `true` e alguma de 9–12 `false`, pare: estado parcial, envie o resultado antes de continuar.
+
+As `20261214100100`, `100300` e `100400` agora conferem os pré-requisitos e falham com mensagem explícita.
+
+## Fase 02 — ordem obrigatória (depois das cinco `2026121[01]*` e da `20261213100000`)
+
+Aplicar **todas antes do deploy do código**, uma por vez, cada arquivo em sua própria transação (`begin;` … `commit;`):
+
+| Ordem | Arquivo | Conteúdo |
+|---|---|---|
+| 1 | `20261214100000_add_production_role.sql` | valor `PRODUCTION` (executar **sozinho, sem `begin`/`commit` junto do próximo**) |
+| 2 | `20261214100100_role_permissions.sql` | RLS por papel, resumo de contratos, acesso executivo |
+| 3 | `20261214100200_prevent_renewal_double_billing.sql` | trigger de renovação |
+| 4 | `20261214100300_internal_clients.sql` | contas internas |
+| 5 | `20261214100400_job_runs_and_system_alerts.sql` | execuções de jobs e alertas |
+
+**Já aplicada?** `true` = não reaplicar (1 é seguro repetir):
+
+```sql
+select
+  exists (select 1 from pg_policies where policyname = 'role_admin_only') as m2,
+  exists (select 1 from pg_trigger where tgname = 'skip_duplicate_renewal_charge') as m3,
+  exists (select 1 from information_schema.columns where table_name = 'clients' and column_name = 'is_internal') as m4,
+  to_regclass('public.job_runs') is not null as m5;
+```
+
+**Antes da 3:** rodar `supabase/maintenance/05_diagnostico_cobrancas_duplicadas.sql` (somente leitura). Nada existente é alterado; duplicidades encontradas são tratadas manualmente.
+
+**Entre a migration e o deploy:** usuários `SALES` veem vazias as telas de contratos e financeiro da versão antiga.
+
+**Conceder acesso executivo** (um comando por sócio):
+
+```sql
+insert into public.executive_access (profile_id, organization_id)
+select id, organization_id from public.profiles where email = '<email do sócio>' and active;
+```
+
+**Rollback** (primeiro voltar o código, depois em ordem inversa): `rollback_20261214100400.sql`, `rollback_20261214100300.sql`, `rollback_20261214_b13_b22.sql` (3 e 2). O valor de enum `PRODUCTION` permanece; troque antes o papel de quem o usa. O rollback apaga concessões executivas, classificação de contas e histórico de execuções.

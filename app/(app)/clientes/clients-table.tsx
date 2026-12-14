@@ -43,6 +43,7 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                   className="font-medium text-foreground hover:text-accent"
                 >
                   {client.trade_name}
+                  {client.is_internal && <span className="ml-2 text-xs text-foreground-muted">interna</span>}
                 </Link>
               </td>
               <td className="px-3 py-2 text-foreground-secondary">

@@ -11,7 +11,7 @@ const { getCrmDashboardData } = await import("@/lib/crm-dashboard/queries");
 
 beforeEach(() => {
   getTenantContext.mockReset();
-  getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+  getTenantContext.mockResolvedValue({ organizationId: "org-1", organization: { timezone: "America/Fortaleza" } });
   createClient.mockReset();
 });
 

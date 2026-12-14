@@ -6,6 +6,8 @@ const { createLead, updateLead } = vi.hoisted(() => ({
   createLead: vi.fn(),
   updateLead: vi.fn(),
 }));
+// Autorização por papel é coberta em lib/auth/permissions.test.ts.
+vi.mock("@/lib/auth/require-permission", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/leads/mutations", () => ({ createLead, updateLead }));
 
 const { getLeadById, listLeadSources } = vi.hoisted(() => ({

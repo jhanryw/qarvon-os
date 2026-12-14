@@ -14,6 +14,7 @@ import {
   type ClientProfitability,
   type RevenueByCategory,
 } from "@/lib/finance/metrics";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
 import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
@@ -78,8 +79,8 @@ export interface ManagerialDashboardData {
 }
 
 export async function getManagerialDashboard(period: PeriodRange): Promise<ManagerialDashboardData> {
-  await getTenantContext();
-  const today = new Date().toISOString().slice(0, 10);
+  const { organization } = await getTenantContext();
+  const today = dateInTimezone(organization.timezone);
 
   const [
     receivedRevenue,
@@ -115,6 +116,7 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
 
   const taskIndicators = computeProductionTaskIndicators(
     productionTasks.map((t) => ({ productionDeadline: t.productionDeadline, isFinalStage: t.isFinalStage })),
+    today,
   );
 
   const upcomingRecordingsCount = agenda.productionOverlay.filter((item) => item.kind === "CAPTURE").length;

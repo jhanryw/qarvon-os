@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import { AppError, type AppErrorCode } from "@/lib/errors";
 import {
@@ -54,6 +55,7 @@ function mapError<T>(error: unknown, logLabel: string): ActionResult<T> {
 
 export async function createBudgetPeriodAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
   try {
+    await requirePermission("traffic.write");
     const data = await createBudgetPeriod(input);
     return { success: true, data };
   } catch (error) {
@@ -63,6 +65,7 @@ export async function createBudgetPeriodAction(input: unknown): Promise<ActionRe
 
 export async function addBudgetPeriodAdjustmentAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
   try {
+    await requirePermission("traffic.write");
     const data = await addBudgetPeriodAdjustment(input);
     return { success: true, data };
   } catch (error) {
@@ -72,6 +75,7 @@ export async function addBudgetPeriodAdjustmentAction(input: unknown): Promise<A
 
 export async function closeBudgetPeriodAction(input: unknown): Promise<ActionResult<BudgetPeriod>> {
   try {
+    await requirePermission("traffic.write");
     const data = await closeBudgetPeriod(input);
     return { success: true, data };
   } catch (error) {
@@ -81,6 +85,7 @@ export async function closeBudgetPeriodAction(input: unknown): Promise<ActionRes
 
 export async function createOptimizationLogAction(input: unknown): Promise<ActionResult<OptimizationLog>> {
   try {
+    await requirePermission("traffic.write");
     const data = await createOptimizationLog(input);
     return { success: true, data };
   } catch (error) {
@@ -90,6 +95,7 @@ export async function createOptimizationLogAction(input: unknown): Promise<Actio
 
 export async function updateOptimizationLogNotesAction(input: unknown): Promise<ActionResult<OptimizationLog>> {
   try {
+    await requirePermission("traffic.write");
     const data = await updateOptimizationLogNotes(input);
     return { success: true, data };
   } catch (error) {
@@ -99,6 +105,7 @@ export async function updateOptimizationLogNotesAction(input: unknown): Promise<
 
 export async function saveReportTemplateAction(input: unknown): Promise<ActionResult<ReportTemplate>> {
   try {
+    await requirePermission("traffic.write");
     const data = await saveReportTemplate(input);
     return { success: true, data };
   } catch (error) {
@@ -108,6 +115,7 @@ export async function saveReportTemplateAction(input: unknown): Promise<ActionRe
 
 export async function deleteReportTemplateAction(input: unknown): Promise<ActionResult> {
   try {
+    await requirePermission("traffic.write");
     await deleteReportTemplate(input);
     return { success: true };
   } catch (error) {

@@ -16,8 +16,14 @@ function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("pt-BR");
 }
 
+// datetime-local espera hora local, não UTC.
+function localNow(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 const EMPTY_FORM = {
-  occurredAt: new Date().toISOString().slice(0, 16),
+  occurredAt: localNow(),
   summary: "",
   feedback: "",
   requests: "",
@@ -87,7 +93,7 @@ export function ClientRelationshipPanel({
     setIsSaving(false);
     if (result.status === "success") {
       setMessage("Reunião de alinhamento registrada.");
-      setForm(EMPTY_FORM);
+      setForm({ ...EMPTY_FORM, occurredAt: localNow() });
       setShowForm(false);
       await reload();
     } else {

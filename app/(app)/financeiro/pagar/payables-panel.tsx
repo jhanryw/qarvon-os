@@ -1,5 +1,6 @@
 "use client";
 
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,8 +27,8 @@ function formatMoney(value: string | number): string {
   return Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-function isOverdue(p: PayableWithPaidAmount): boolean {
-  return p.status !== "PAID" && p.status !== "CANCELLED" && p.due_date < new Date().toISOString().slice(0, 10);
+function isOverdue(p: PayableWithPaidAmount, today: string): boolean {
+  return p.status !== "PAID" && p.status !== "CANCELLED" && p.due_date < today;
 }
 
 export function PayablesPanel({
@@ -43,6 +44,7 @@ export function PayablesPanel({
   costCenters: CostCenter[];
   clients: Client[];
 }) {
+  const today = useOrgToday();
   const [payables, setPayables] = useState(initialPayables);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -63,7 +65,7 @@ export function PayablesPanel({
 
   const [paymentAccountId, setPaymentAccountId] = useState(accounts[0]?.id ?? "");
   const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(today);
 
   function reload(updated: PayableWithPaidAmount) {
     setPayables((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
@@ -203,8 +205,8 @@ export function PayablesPanel({
                   {Number(p.paidAmount) > 0 && ` · pago ${formatMoney(p.paidAmount)}`}
                 </p>
               </div>
-              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${isOverdue(p) ? "bg-red-100 text-red-700" : "bg-neutral-100 text-neutral-600"}`}>
-                {isOverdue(p) ? "Vencida" : STATUS_LABEL[p.status]}
+              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${isOverdue(p, today) ? "bg-red-100 text-red-700" : "bg-neutral-100 text-neutral-600"}`}>
+                {isOverdue(p, today) ? "Vencida" : STATUS_LABEL[p.status]}
               </span>
             </div>
             <div className="mt-2 flex gap-2">

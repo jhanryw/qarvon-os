@@ -12,6 +12,15 @@ const { generateFinancialRecordsForAllOrganizations } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/finance/mutations", () => ({ generateFinancialRecordsForAllOrganizations }));
 
+vi.mock("@/lib/jobs/run", () => ({
+  correlationIdFrom: () => "correlacao",
+  runJob: async (_name: string, correlationId: string, work: () => Promise<{ value: unknown }>) => ({
+    alreadyRunning: false,
+    correlationId,
+    value: (await work()).value,
+  }),
+}));
+
 const { POST } = await import("@/app/api/jobs/financial-generation/route");
 
 const SECRET = "test-financial-secret";

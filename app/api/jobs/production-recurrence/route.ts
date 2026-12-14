@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { correlationIdFrom, runJob } from "@/lib/jobs/run";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { generateRecurringProductionTasksForAllOrganizations } from "@/lib/production/recurrence";
 
@@ -32,13 +33,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  let results;
+  let run;
   try {
-    results = await generateRecurringProductionTasksForAllOrganizations();
+    run = await runJob("production-recurrence", correlationIdFrom(request), async () => {
+      const results = await generateRecurringProductionTasksForAllOrganizations();
+      return {
+        value: results,
+        outcomes: results.map((r) => ({
+          organizationId: r.organizationId,
+          processed: r.created,
+          errorCode: r.error ? "ORGANIZATION_FAILED" : null,
+        })),
+      };
+    });
   } catch (error) {
-    console.error("POST /api/jobs/production-recurrence: falha ao listar organizações", error);
+    console.error("POST /api/jobs/production-recurrence: falha na execução", error);
     return NextResponse.json({ success: false, error: "INTERNAL_ERROR" }, { status: 500 });
   }
+  if (run.alreadyRunning) {
+    return NextResponse.json({ success: false, error: "ALREADY_RUNNING" }, { status: 409 });
+  }
 
-  return NextResponse.json({ success: true, checked: results.length, results });
+  const results = run.value!;
+  return NextResponse.json({ success: true, correlationId: run.correlationId, checked: results.length, results });
 }

@@ -17,7 +17,7 @@ export function InviteTeamMemberForm() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"ADMIN" | "SALES">("SALES");
+  const [role, setRole] = useState<"ADMIN" | "SALES" | "PRODUCTION">("SALES");
   const [error, setError] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -72,9 +72,10 @@ export function InviteTeamMemberForm() {
           </div>
           <div>
             <Label htmlFor="invite-role">Função</Label>
-            <Select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as "ADMIN" | "SALES")}>
+            <Select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as "ADMIN" | "SALES" | "PRODUCTION")}>
               <option value="ADMIN">Administrador</option>
               <option value="SALES">Operacional</option>
+              <option value="PRODUCTION">Produção de conteúdo</option>
             </Select>
           </div>
         </div>

@@ -98,3 +98,37 @@ describe("updateTeamMember", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
+
+describe("updateTeamMember — bloqueio no Auth (B02)", () => {
+  const profileId = "11111111-1111-4111-8111-111111111111";
+  function setup(active: boolean, banError: unknown = null) {
+    createClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ data: { id: profileId, active }, error: null }) });
+    const updateUserById = vi.fn().mockResolvedValue({ error: banError });
+    createAdminClient.mockReturnValue({ auth: { admin: { updateUserById } } });
+    return updateUserById;
+  }
+  const input = (active: boolean) => ({ profileId, name: "X", role: "SALES" as const, active });
+
+  it("bane o usuário ao desativar", async () => {
+    const updateUserById = setup(false);
+    await updateTeamMember(input(false));
+    expect(updateUserById).toHaveBeenCalledWith(profileId, { ban_duration: "876000h" });
+  });
+
+  it("remove o banimento ao reativar", async () => {
+    const updateUserById = setup(true);
+    await updateTeamMember(input(true));
+    expect(updateUserById).toHaveBeenCalledWith(profileId, { ban_duration: "none" });
+  });
+
+  it("não altera o Auth quando a RPC recusa", async () => {
+    createClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "QARVON_NO_ACCESS" } }) });
+    await expect(updateTeamMember(input(false))).rejects.toMatchObject({ code: "NO_ACCESS" });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("informa a falha do bloqueio em vez de escondê-la", async () => {
+    setup(false, { message: "boom" });
+    await expect(updateTeamMember(input(false))).rejects.toMatchObject({ code: "DATABASE_ERROR" });
+  });
+});

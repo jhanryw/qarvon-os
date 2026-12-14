@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { correlationIdFrom, runJob } from "@/lib/jobs/run";
+import { evaluateAlertsForAllOrganizations } from "@/lib/meta-marketing/alert-evaluation";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -69,13 +71,30 @@ export async function POST(request: Request) {
 
   const intervalMinutes = resolveIntervalMinutes();
 
-  let due;
+  let run;
   try {
-    due = await listAllAdAccountsDueForSync(intervalMinutes);
+    run = await runJob("meta-marketing-sync", correlationIdFrom(request), () => syncAndEvaluate(intervalMinutes));
   } catch (error) {
-    console.error("POST /api/jobs/meta-marketing-sync: falha ao listar contas pendentes", error);
+    console.error("POST /api/jobs/meta-marketing-sync: falha na execução", error);
     return NextResponse.json({ success: false, error: "INTERNAL_ERROR" }, { status: 500 });
   }
+  if (run.alreadyRunning) {
+    return NextResponse.json({ success: false, error: "ALREADY_RUNNING" }, { status: 409 });
+  }
+
+  const { results, alertsEvaluated } = run.value!;
+  return NextResponse.json({
+    success: true,
+    correlationId: run.correlationId,
+    intervalMinutes,
+    checked: results.length,
+    results,
+    alertsEvaluated,
+  });
+}
+
+async function syncAndEvaluate(intervalMinutes: number) {
+  const due = await listAllAdAccountsDueForSync(intervalMinutes);
 
   // Concorrência (revisão de segurança — duas invocações deste endpoint
   // sobrepostas, ex.: o agendador externo disparou de novo antes da
@@ -116,10 +135,27 @@ export async function POST(request: Request) {
     },
   );
 
-  return NextResponse.json({
-    success: true,
-    intervalMinutes,
-    checked: due.length,
-    results,
+  // B12: depois da coleta, para todas as contas vinculadas (não só as
+  // pendentes). Falha aqui não desfaz a sincronização.
+  let alerts: Awaited<ReturnType<typeof evaluateAlertsForAllOrganizations>> = [];
+  let alertsEvaluated = true;
+  try {
+    alerts = await evaluateAlertsForAllOrganizations();
+  } catch (error) {
+    console.error("meta-marketing-sync: falha ao avaliar alertas", error);
+    alertsEvaluated = false;
+  }
+
+  const organizationIds = [...new Set([...results.map((r) => r.organizationId), ...alerts.map((a) => a.organizationId)])];
+  const outcomes = organizationIds.map((organizationId) => {
+    const own = results.filter((r) => r.organizationId === organizationId);
+    const alertFailed = !alertsEvaluated || alerts.some((a) => a.organizationId === organizationId && a.errorCode);
+    return {
+      organizationId,
+      processed: own.filter((r) => r.status === "SUCCESS").length,
+      errorCode: own.some((r) => r.status === "FAILED") ? "SYNC_FAILED" : alertFailed ? "ALERT_EVALUATION_FAILED" : null,
+    };
   });
+
+  return { value: { results, alertsEvaluated }, outcomes };
 }

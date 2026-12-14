@@ -1,3 +1,5 @@
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { getTenantContext } from "@/lib/auth/tenant-context";
 import { Card } from "@/components/ui/card";
 import { ProducaoSubnav } from "@/app/(app)/producao/producao-subnav";
 import { listProductionTasks } from "@/lib/production/queries";
@@ -16,7 +18,8 @@ export default async function CalendarioEditorialPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const params = await searchParams;
-  const { year, month } = parseYearMonth(params.mes);
+  const { organization } = await getTenantContext();
+  const { year, month } = parseYearMonth(params.mes, dateInTimezone(organization.timezone));
   const { from, to } = monthRangeForGrid(year, month);
 
   let errorMessage: string | null = null;

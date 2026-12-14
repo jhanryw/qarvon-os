@@ -11,6 +11,7 @@ import {
   Clapperboard,
   Handshake,
   Wallet,
+  Gauge,
   CalendarDays,
   FileText,
   Settings,
@@ -19,6 +20,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
+import { can, type Permission, type UserRole } from "@/lib/auth/permissions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 
@@ -29,6 +31,7 @@ interface NavItem {
   href: string;
   label: string;
   icon: typeof LayoutDashboard;
+  permission?: Permission;
 }
 
 interface NavGroup {
@@ -39,7 +42,7 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "Área pessoal",
-    items: [{ href: "/dashboard", label: "Visão geral", icon: LayoutDashboard }],
+    items: [{ href: "/dashboard", label: "Visão geral", icon: LayoutDashboard, permission: "dashboard" }],
   },
   {
     label: "Operação",
@@ -52,9 +55,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Gestão",
     items: [
-      { href: "/crm/pipeline", label: "Comercial", icon: Handshake },
-      { href: "/contratos", label: "Contratos", icon: FileText },
-      { href: "/financeiro", label: "Financeiro", icon: Wallet },
+      { href: "/crm/pipeline", label: "Comercial", icon: Handshake, permission: "crm" },
+      { href: "/contratos", label: "Contratos", icon: FileText, permission: "contracts.summary" },
+      { href: "/financeiro", label: "Financeiro", icon: Wallet, permission: "finance" },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },
     ],
   },
@@ -67,9 +70,19 @@ const NAV_GROUPS: NavGroup[] = [
 interface SidebarProps {
   userName: string;
   organizationName: string;
+  role: UserRole;
+  executive?: boolean;
 }
 
-export function Sidebar({ userName, organizationName }: SidebarProps) {
+export function Sidebar({ userName, organizationName, role, executive = false }: SidebarProps) {
+  // Cockpit depende da concessão executiva, não do papel.
+  const navGroups = executive
+    ? [{ label: "Diretoria", items: [{ href: "/cockpit", label: "Cockpit", icon: Gauge }] as NavItem[] }, ...NAV_GROUPS]
+    : NAV_GROUPS;
+  const groups = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.permission || can(role, item.permission)),
+  })).filter((group) => group.items.length > 0);
   const pathname = usePathname();
   // Estado só de sessão (sem persistência): simples e sem risco de
   // mismatch de hidratação (servidor e cliente sempre partem de
@@ -85,7 +98,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
     <aside
       className={cn(
         "flex h-screen shrink-0 flex-col bg-graphite text-white transition-[width]",
-        collapsed ? "w-14" : "w-60",
+        collapsed ? "w-14" : "w-14 md:w-60",
       )}
     >
       <div className="flex items-center justify-between border-b border-white/10 px-3 py-4">
@@ -102,7 +115,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
             priority
           />
         ) : (
-          <div className="min-w-0">
+          <div className="min-w-0 max-md:hidden">
             <Image
               src="/brand/qarvon-logo.png"
               alt="Qarvon"
@@ -119,7 +132,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
           title={collapsed ? "Expandir menu" : "Recolher menu"}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
+          className="max-md:hidden flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
         >
           {collapsed ? (
             <PanelLeftOpen size={16} aria-hidden="true" />
@@ -130,10 +143,10 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
       </div>
 
       <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-4">
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label}>
             {!collapsed && (
-              <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-white/40">
+              <p className="max-md:hidden px-2 pb-1 text-xs font-medium uppercase tracking-wide text-white/40">
                 {group.label}
               </p>
             )}
@@ -146,17 +159,18 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    title={collapsed ? item.label : undefined}
+                    title={item.label}
+                    aria-label={item.label}
                     className={cn(
                       "flex items-center rounded-md px-2 py-1.5 text-sm font-medium transition-colors",
-                      collapsed ? "justify-center" : "gap-2.5",
+                      collapsed ? "justify-center" : "gap-2.5 max-md:justify-center",
                       active
                         ? "bg-accent/15 text-accent"
                         : "text-white/70 hover:bg-white/10 hover:text-white",
                     )}
                   >
                     <Icon size={16} className="shrink-0" aria-hidden="true" />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && <span className="truncate max-md:hidden">{item.label}</span>}
                   </Link>
                 );
               })}
@@ -167,7 +181,7 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
 
       <div className="border-t border-white/10 px-3 py-3">
         {!collapsed && (
-          <p className="mb-2 min-w-0 truncate text-xs text-white/50">{userName}</p>
+          <p className="max-md:hidden mb-2 min-w-0 truncate text-xs text-white/50">{userName}</p>
         )}
         <form action={signOut}>
           <Button
@@ -175,11 +189,11 @@ export function Sidebar({ userName, organizationName }: SidebarProps) {
             variant="secondary"
             className={cn(
               "w-full justify-center gap-2 bg-white/10 text-white hover:bg-white/15",
-              collapsed && "px-0",
+              collapsed ? "px-0" : "max-md:px-0",
             )}
           >
             <LogOut size={14} aria-hidden="true" />
-            {!collapsed && "Sair"}
+            {!collapsed && <span className="max-md:hidden">Sair</span>}
           </Button>
         </form>
       </div>

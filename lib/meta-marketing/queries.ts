@@ -1,3 +1,4 @@
+import type { Alert } from "@/lib/meta-marketing/alerts";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
@@ -527,4 +528,24 @@ export async function listAdSetClassificationsForAccounts(accountIds: string[]):
     if (data.length < PAGE) break;
   }
   return rows;
+}
+
+// Alertas ativos gravados pelo job (lib/meta-marketing/alert-evaluation.ts).
+export async function listActiveAlertsForClient(clientId: string): Promise<Alert[]> {
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+  const { data, error } = await supabase
+    .from("meta_marketing_alerts")
+    .select("type, context_key, severity, message")
+    .eq("organization_id", organizationId)
+    .eq("client_id", clientId)
+    .is("resolved_at", null)
+    .order("first_seen_at", { ascending: false });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar alertas.", error);
+  return (data ?? []).map((row) => ({
+    type: row.type as Alert["type"],
+    severity: row.severity as Alert["severity"],
+    message: row.message,
+    contextKey: row.context_key,
+  }));
 }

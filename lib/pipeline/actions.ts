@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import {
   moveLeadToStage,
@@ -84,6 +85,7 @@ function toResult(error: unknown, logLabel: string): PipelineActionResult {
 
 export async function moveLeadAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await moveLeadToStage(input);
     return { success: true };
   } catch (error) {
@@ -93,6 +95,7 @@ export async function moveLeadAction(input: unknown): Promise<PipelineActionResu
 
 export async function closeLeadWonAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     const { organizationId } = await getTenantContext();
     const { dealId } = await closeLeadWon(input);
 
@@ -114,6 +117,7 @@ export async function closeLeadWonAction(input: unknown): Promise<PipelineAction
 
 export async function closeLeadLostAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await closeLeadLost(input);
     return { success: true };
   } catch (error) {
@@ -123,6 +127,7 @@ export async function closeLeadLostAction(input: unknown): Promise<PipelineActio
 
 export async function reactivateLeadAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await reactivateLead(input);
     return { success: true };
   } catch (error) {
@@ -132,6 +137,7 @@ export async function reactivateLeadAction(input: unknown): Promise<PipelineActi
 
 export async function createPipelineStageAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await createPipelineStage(input);
     return { success: true };
   } catch (error) {
@@ -141,6 +147,7 @@ export async function createPipelineStageAction(input: unknown): Promise<Pipelin
 
 export async function updatePipelineStageAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await updatePipelineStage(input);
     return { success: true };
   } catch (error) {
@@ -150,6 +157,7 @@ export async function updatePipelineStageAction(input: unknown): Promise<Pipelin
 
 export async function reorderPipelineStagesAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await reorderPipelineStages(input);
     return { success: true };
   } catch (error) {
@@ -159,6 +167,7 @@ export async function reorderPipelineStagesAction(input: unknown): Promise<Pipel
 
 export async function deletePipelineStageAction(input: unknown): Promise<PipelineActionResult> {
   try {
+    await requirePermission("crm");
     await deletePipelineStage(input);
     return { success: true };
   } catch (error) {
@@ -174,6 +183,7 @@ export async function checkStageLeadCountAction(
   stageId: string,
 ): Promise<{ leadCount: number } | { error: string }> {
   try {
+    await requirePermission("crm");
     const leadCount = await countLeadsInStage(stageId);
     return { leadCount };
   } catch (error) {
@@ -192,6 +202,7 @@ export async function findClientNameMatchesAction(
   name: string,
 ): Promise<{ clients: Client[] } | { error: string }> {
   try {
+    await requirePermission("crm");
     const clients = await findClientNameMatches(name);
     return { clients };
   } catch (error) {

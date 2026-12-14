@@ -1,3 +1,4 @@
+import { addDays, dateInTimezone } from "@/lib/meta-marketing/dates";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
@@ -394,17 +395,45 @@ export async function listContractsNeedingAttention(
   contracts?: ContractWithClient[],
 ): Promise<ContractAttentionItem[]> {
   const resolvedContracts = contracts ?? (await listContracts());
-  const today = new Date();
-  const windowEnd = new Date(today);
-  windowEnd.setDate(windowEnd.getDate() + EXPIRATION_ALERT_WINDOW_DAYS);
+  const { organization } = await getTenantContext();
+  const today = dateInTimezone(organization.timezone);
+  const windowEnd = addDays(today, EXPIRATION_ALERT_WINDOW_DAYS);
 
   return resolvedContracts
     .filter((c) => c.status === "ACTIVE" && c.ends_at)
     .map((c) => {
-      const endsAt = new Date(`${c.ends_at}T00:00:00`);
+      const endsAt = c.ends_at!;
       const reason: ContractAttentionItem["attentionReason"] | null =
         endsAt < today ? "PAST_END_DATE" : endsAt <= windowEnd ? "EXPIRING_SOON" : null;
       return reason ? { ...c, attentionReason: reason } : null;
     })
     .filter((c): c is ContractAttentionItem => c !== null);
+}
+
+export interface ContractSummary {
+  id: string;
+  client_id: string;
+  client_name: string;
+  title: string;
+  status: Contract["status"];
+  billing_type: string;
+  monthly_value: string | null;
+  total_value: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+// Visão comercial (ADMIN/SALES): só o resumo, via função SECURITY DEFINER —
+// SALES não tem SELECT na tabela contracts (B13).
+export async function listContractSummaries(clientId?: string): Promise<ContractSummary[]> {
+  await getTenantContext();
+  const supabase = (await createSupabaseClient()) as unknown as {
+    rpc(
+      fn: "list_contract_summaries",
+      args: { p_client_id: string | null },
+    ): Promise<{ data: ContractSummary[] | null; error: { message: string } | null }>;
+  };
+  const { data, error } = await supabase.rpc("list_contract_summaries", { p_client_id: clientId ?? null });
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar contratos.", error);
+  return data ?? [];
 }

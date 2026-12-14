@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requirePermission } from "@/lib/auth/require-permission";
 import { getContractById, listContractVersions } from "@/lib/contracts/queries";
 import { renderContractPdf } from "@/lib/contracts/pdf";
 import type { RenderedSection } from "@/lib/contracts/render";
@@ -17,6 +18,7 @@ export async function GET(
   const versionParam = new URL(request.url).searchParams.get("version");
 
   try {
+    await requirePermission("contracts.manage");
     const contract = await getContractById(id);
     const versions = await listContractVersions(id);
     if (versions.length === 0) {
@@ -41,7 +43,7 @@ export async function GET(
     });
   } catch (error) {
     if (error instanceof AppError) {
-      const status = error.code === "NOT_FOUND" ? 404 : 400;
+      const status = error.code === "NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 400;
       return NextResponse.json({ message: error.message }, { status });
     }
     console.error("GET /api/contratos/[id]/pdf: erro inesperado", error);

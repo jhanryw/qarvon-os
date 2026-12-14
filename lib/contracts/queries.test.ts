@@ -12,6 +12,7 @@ const { listContractsNeedingAttention } = await import("@/lib/contracts/queries"
 
 beforeEach(() => {
   getTenantContext.mockReset();
+  getTenantContext.mockResolvedValue({ organizationId: "org-1", organization: { timezone: "America/Fortaleza" } });
   createClient.mockReset();
 });
 
@@ -34,13 +35,13 @@ describe("listContractsNeedingAttention", () => {
   it("quando recebe contracts já carregado, não consulta o banco", async () => {
     const result = await listContractsNeedingAttention([PAST_DUE_CONTRACT]);
 
+    // getTenantContext só lê o timezone (B08) e é memoizado por requisição.
     expect(createClient).not.toHaveBeenCalled();
-    expect(getTenantContext).not.toHaveBeenCalled();
     expect(result).toEqual([{ ...PAST_DUE_CONTRACT, attentionReason: "PAST_END_DATE" }]);
   });
 
   it("sem argumento, continua buscando os contratos sozinha (chamadas isoladas, como o dashboard gerencial)", async () => {
-    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
+    getTenantContext.mockResolvedValue({ organizationId: "org-1", organization: { timezone: "America/Fortaleza" } });
     const contractsChain = {
       select: () => contractsChain,
       eq: () => contractsChain,

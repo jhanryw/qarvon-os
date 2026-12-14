@@ -1,6 +1,9 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { AppError } from "@/lib/errors";
 import {
   createFinancialAccount,
@@ -92,6 +95,7 @@ export interface ListFinancialAccountsResult extends FinanceActionResult {
 }
 export async function listFinancialAccountsAction(activeOnly = false): Promise<ListFinancialAccountsResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", accounts: await listFinancialAccounts({ activeOnly }) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar as contas financeiras.", "listFinancialAccountsAction");
@@ -103,6 +107,7 @@ export interface CreateFinancialAccountResult extends FinanceActionResult {
 }
 export async function createFinancialAccountAction(input: unknown): Promise<CreateFinancialAccountResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", account: await createFinancialAccount(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a conta financeira.", "createFinancialAccountAction");
@@ -111,6 +116,7 @@ export async function createFinancialAccountAction(input: unknown): Promise<Crea
 
 export async function setFinancialAccountActiveAction(input: unknown): Promise<CreateFinancialAccountResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", account: await setFinancialAccountActive(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível atualizar a conta financeira.", "setFinancialAccountActiveAction");
@@ -124,6 +130,7 @@ export async function listFinancialCategoriesAction(
   options: { activeOnly?: boolean; kind?: FinancialCategory["kind"] } = {},
 ): Promise<ListFinancialCategoriesResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", categories: await listFinancialCategories(options) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar as categorias financeiras.", "listFinancialCategoriesAction");
@@ -135,6 +142,7 @@ export interface CreateFinancialCategoryResult extends FinanceActionResult {
 }
 export async function createFinancialCategoryAction(input: unknown): Promise<CreateFinancialCategoryResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", category: await createFinancialCategory(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a categoria financeira.", "createFinancialCategoryAction");
@@ -143,6 +151,7 @@ export async function createFinancialCategoryAction(input: unknown): Promise<Cre
 
 export async function setFinancialCategoryActiveAction(input: unknown): Promise<CreateFinancialCategoryResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", category: await setFinancialCategoryActive(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível atualizar a categoria financeira.", "setFinancialCategoryActiveAction");
@@ -154,6 +163,7 @@ export interface ListCostCentersResult extends FinanceActionResult {
 }
 export async function listCostCentersAction(activeOnly = false): Promise<ListCostCentersResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", costCenters: await listCostCenters({ activeOnly }) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar os centros de custo.", "listCostCentersAction");
@@ -165,6 +175,7 @@ export interface CreateCostCenterResult extends FinanceActionResult {
 }
 export async function createCostCenterAction(input: unknown): Promise<CreateCostCenterResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", costCenter: await createCostCenter(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar o centro de custo.", "createCostCenterAction");
@@ -173,6 +184,7 @@ export async function createCostCenterAction(input: unknown): Promise<CreateCost
 
 export async function setCostCenterActiveAction(input: unknown): Promise<CreateCostCenterResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", costCenter: await setCostCenterActive(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível atualizar o centro de custo.", "setCostCenterActiveAction");
@@ -188,6 +200,7 @@ export async function listReceivablesAction(
   options: { clientId?: string; status?: ReceivableStatus } = {},
 ): Promise<ListReceivablesResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", receivables: await listReceivables(options) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar as contas a receber.", "listReceivablesAction");
@@ -199,6 +212,7 @@ export interface MutateReceivableResult extends FinanceActionResult {
 }
 export async function createReceivableAction(input: unknown): Promise<MutateReceivableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", receivable: await createReceivable(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a conta a receber.", "createReceivableAction");
@@ -206,6 +220,7 @@ export async function createReceivableAction(input: unknown): Promise<MutateRece
 }
 export async function registerReceivablePaymentAction(input: unknown): Promise<MutateReceivableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", receivable: await registerReceivablePayment(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível registrar o recebimento.", "registerReceivablePaymentAction");
@@ -213,6 +228,7 @@ export async function registerReceivablePaymentAction(input: unknown): Promise<M
 }
 export async function cancelReceivableAction(input: unknown): Promise<MutateReceivableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", receivable: await cancelReceivable(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível cancelar a conta a receber.", "cancelReceivableAction");
@@ -220,6 +236,7 @@ export async function cancelReceivableAction(input: unknown): Promise<MutateRece
 }
 export async function reverseReceivablePaymentAction(input: unknown): Promise<MutateReceivableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", receivable: await reverseReceivablePayment(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível estornar o recebimento.", "reverseReceivablePaymentAction");
@@ -230,6 +247,7 @@ export interface ListPaymentsResult extends FinanceActionResult {
 }
 export async function listReceivablePaymentsAction(receivableId: string): Promise<ListPaymentsResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payments: await listReceivablePayments(receivableId) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar os recebimentos.", "listReceivablePaymentsAction");
@@ -243,6 +261,7 @@ export interface ListPayablesResult extends FinanceActionResult {
 }
 export async function listPayablesAction(options: { status?: PayableStatus } = {}): Promise<ListPayablesResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payables: await listPayables(options) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar as contas a pagar.", "listPayablesAction");
@@ -254,6 +273,7 @@ export interface MutatePayableResult extends FinanceActionResult {
 }
 export async function createPayableAction(input: unknown): Promise<MutatePayableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payable: await createPayable(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a conta a pagar.", "createPayableAction");
@@ -261,6 +281,7 @@ export async function createPayableAction(input: unknown): Promise<MutatePayable
 }
 export async function registerPayablePaymentAction(input: unknown): Promise<MutatePayableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payable: await registerPayablePayment(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível registrar o pagamento.", "registerPayablePaymentAction");
@@ -268,6 +289,7 @@ export async function registerPayablePaymentAction(input: unknown): Promise<Muta
 }
 export async function cancelPayableAction(input: unknown): Promise<MutatePayableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payable: await cancelPayable(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível cancelar a conta a pagar.", "cancelPayableAction");
@@ -275,6 +297,7 @@ export async function cancelPayableAction(input: unknown): Promise<MutatePayable
 }
 export async function reversePayablePaymentAction(input: unknown): Promise<MutatePayableResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payable: await reversePayablePayment(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível estornar o pagamento.", "reversePayablePaymentAction");
@@ -282,6 +305,7 @@ export async function reversePayablePaymentAction(input: unknown): Promise<Mutat
 }
 export async function listPayablePaymentsAction(payableId: string): Promise<ListPaymentsResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", payments: await listPayablePayments(payableId) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar os pagamentos.", "listPayablePaymentsAction");
@@ -297,6 +321,7 @@ export async function listRecurringExpenseTemplatesAction(
   activeOnly = false,
 ): Promise<ListRecurringExpenseTemplatesResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", templates: await listRecurringExpenseTemplates({ activeOnly }) };
   } catch (error) {
     return wrapError(error, "Não foi possível carregar as despesas recorrentes.", "listRecurringExpenseTemplatesAction");
@@ -308,6 +333,7 @@ export interface MutateRecurringTemplateResult extends FinanceActionResult {
 }
 export async function createRecurringExpenseTemplateAction(input: unknown): Promise<MutateRecurringTemplateResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", template: await createRecurringExpenseTemplate(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível criar a despesa recorrente.", "createRecurringExpenseTemplateAction");
@@ -320,6 +346,7 @@ export async function setRecurringExpenseTemplateActiveAction(
   input: unknown,
 ): Promise<MutateRecurringTemplateResult> {
   try {
+    await requirePermission("finance");
     return { status: "success", template: await setRecurringExpenseTemplateActive(input) };
   } catch (error) {
     return wrapError(error, "Não foi possível atualizar a despesa recorrente.", "setRecurringExpenseTemplateActiveAction");
@@ -331,6 +358,7 @@ export interface GenerateResult extends FinanceActionResult {
 }
 export async function generateReceivablesFromActiveContractsAction(): Promise<GenerateResult> {
   try {
+    await requirePermission("finance");
     const result = await generateReceivablesFromActiveContracts();
     return { status: "success", created: result.created };
   } catch (error) {
@@ -339,6 +367,7 @@ export async function generateReceivablesFromActiveContractsAction(): Promise<Ge
 }
 export async function generatePayablesFromRecurringExpensesAction(): Promise<GenerateResult> {
   try {
+    await requirePermission("finance");
     const result = await generatePayablesFromRecurringExpenses();
     return { status: "success", created: result.created };
   } catch (error) {
@@ -368,7 +397,9 @@ export interface FinanceDashboardResult extends FinanceActionResult {
 
 export async function getFinanceDashboardAction(period: PeriodRange): Promise<FinanceDashboardResult> {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    await requirePermission("finance");
+    const { organization } = await getTenantContext();
+    const today = dateInTimezone(organization.timezone);
     const [
       receivedRevenue,
       paidExpenses,
@@ -431,6 +462,7 @@ export async function listContractServiceAllocationsAction(
   contractId: string,
 ): Promise<ListContractServiceAllocationsResult> {
   try {
+    await requirePermission("finance");
     const allocations = await listContractServiceAllocations(contractId);
     return { status: "success", allocations };
   } catch (error) {
@@ -440,6 +472,7 @@ export async function listContractServiceAllocationsAction(
 
 export async function saveContractServiceAllocationsAction(input: unknown): Promise<FinanceActionResult> {
   try {
+    await requirePermission("finance");
     await saveContractServiceAllocations(input);
     return { status: "success" };
   } catch (error) {

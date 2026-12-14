@@ -1,3 +1,5 @@
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { getTenantContext } from "@/lib/auth/tenant-context";
 import { Card } from "@/components/ui/card";
 import { ProducaoSubnav } from "@/app/(app)/producao/producao-subnav";
 import {
@@ -44,7 +46,8 @@ export default async function ProducaoTodasPage({
     errorMessage = "Não foi possível carregar as tarefas agora. Tente novamente em instantes.";
   }
 
-  const indicators = computeProductionTaskIndicators(tasks);
+  const { organization } = await getTenantContext();
+  const indicators = computeProductionTaskIndicators(tasks, dateInTimezone(organization.timezone));
 
   return (
     <div className="space-y-6">

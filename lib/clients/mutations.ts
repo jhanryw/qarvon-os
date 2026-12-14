@@ -1,6 +1,7 @@
+import { z } from "zod";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
-import { AppError } from "@/lib/errors";
+import { AppError, mapQarvonError } from "@/lib/errors";
 import {
   createClientSchema,
   updateClientSchema,
@@ -305,4 +306,19 @@ export async function deleteClient(clientId: string): Promise<void> {
     }
     throw new AppError("DATABASE_ERROR", "Falha ao excluir cliente.", error);
   }
+}
+
+const setClientInternalSchema = z.object({ clientId: z.string().uuid(), isInternal: z.boolean() }).strict();
+
+// B21 — a regra (só ADMIN, sem histórico comercial, auditoria) vive no banco.
+export async function setClientInternal(input: unknown): Promise<void> {
+  const { clientId, isInternal } = setClientInternalSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+  const { error } = await supabase
+    .from("clients")
+    .update({ is_internal: isInternal })
+    .eq("id", clientId)
+    .eq("organization_id", organizationId);
+  if (error) throw mapQarvonError(error, "Não foi possível alterar a classificação da conta.");
 }

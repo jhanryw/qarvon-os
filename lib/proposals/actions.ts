@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import {
   createProposal,
@@ -29,6 +30,7 @@ export interface ListProposalsResult extends ProposalActionResult {
 
 export async function listProposalsByLeadAction(leadId: string): Promise<ListProposalsResult> {
   try {
+    await requirePermission("crm");
     const proposals = await listProposalsByLead(leadId);
     return { status: "success", proposals };
   } catch (error) {
@@ -46,6 +48,7 @@ export interface ListServiceTypesResult extends ProposalActionResult {
 
 export async function listServiceTypesForProposalAction(): Promise<ListServiceTypesResult> {
   try {
+    await requirePermission("crm");
     const serviceTypes = await listServiceTypes();
     return { status: "success", serviceTypes };
   } catch (error) {
@@ -59,6 +62,7 @@ export async function listServiceTypesForProposalAction(): Promise<ListServiceTy
 
 export async function createProposalAction(input: unknown): Promise<ProposalActionResult> {
   try {
+    await requirePermission("crm");
     await createProposal(input);
     return { status: "success" };
   } catch (error) {
@@ -75,6 +79,7 @@ export async function createProposalAction(input: unknown): Promise<ProposalActi
 
 export async function updateProposalAction(input: unknown): Promise<ProposalActionResult> {
   try {
+    await requirePermission("crm");
     await updateProposal(input);
     return { status: "success" };
   } catch (error) {
@@ -91,6 +96,7 @@ export async function updateProposalAction(input: unknown): Promise<ProposalActi
 
 export async function updateProposalStatusAction(input: unknown): Promise<ProposalActionResult> {
   try {
+    await requirePermission("crm");
     await updateProposalStatus(input);
     return { status: "success" };
   } catch (error) {
@@ -110,6 +116,7 @@ export async function updateProposalStatusAction(input: unknown): Promise<Propos
 // já enviada/aceita/rejeitada é histórico comercial e nunca é apagada.
 export async function deleteProposalAction(proposalId: string): Promise<ProposalActionResult> {
   try {
+    await requirePermission("crm");
     await deleteProposal(proposalId);
     return { status: "success" };
   } catch (error) {

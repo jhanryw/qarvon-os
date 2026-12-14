@@ -1,3 +1,5 @@
+import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 // Grade de 6 semanas (42 dias) para o calendário editorial/agenda de
 // produção, começando no domingo da semana da data 1 do mês.
 
@@ -7,13 +9,16 @@ export interface CalendarDay {
   isToday: boolean;
 }
 
-export function parseYearMonth(value: string | undefined): { year: number; month: number } {
+export function parseYearMonth(
+  value: string | undefined,
+  today: string = dateInTimezone(DEFAULT_TIMEZONE),
+): { year: number; month: number } {
   if (value && /^\d{4}-\d{2}$/.test(value)) {
     const [year, month] = value.split("-").map(Number);
     if (month >= 1 && month <= 12) return { year, month };
   }
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const [year, month] = today.split("-").map(Number);
+  return { year, month };
 }
 
 function toISODate(year: number, month: number, day: number): string {
@@ -24,8 +29,11 @@ function toISODate(year: number, month: number, day: number): string {
   return `${y}-${m}-${d}`;
 }
 
-export function getMonthGridDays(year: number, month: number): CalendarDay[] {
-  const todayISO = new Date().toISOString().slice(0, 10);
+export function getMonthGridDays(
+  year: number,
+  month: number,
+  todayISO: string = dateInTimezone(DEFAULT_TIMEZONE),
+): CalendarDay[] {
   const firstOfMonth = new Date(year, month - 1, 1);
   const startOffset = firstOfMonth.getDay();
   const gridStart = new Date(year, month - 1, 1 - startOffset);

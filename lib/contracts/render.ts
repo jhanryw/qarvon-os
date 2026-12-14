@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
 import type { Contract } from "@/lib/contracts/queries";
 
 // Preenche os placeholders {{campo}} do modelo com os dados do contrato e
@@ -31,6 +32,7 @@ export interface ContractRenderOrganization {
   name: string;
   legal_name: string | null;
   tax_id: string | null;
+  timezone?: string | null;
 }
 
 export function buildPlaceholders(
@@ -68,7 +70,7 @@ export function buildPlaceholders(
     prazo_meses: contract.term_months ? String(contract.term_months) : "(prazo não informado)",
     clausula_renovacao: clausulaRenovacao,
     cidade_assinatura: "Natal/RN",
-    data_assinatura: new Date().toLocaleDateString("pt-BR"),
+    data_assinatura: new Date().toLocaleDateString("pt-BR", { timeZone: organization?.timezone ?? DEFAULT_TIMEZONE }),
   };
 }
 

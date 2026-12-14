@@ -270,3 +270,7 @@ Executar na ordem abaixo após o container subir:
 3. **Rollback de job ou integração externa**:
    - Pausar/desabilitar o serviço Cron Job no EasyPanel se `/api/jobs/meta-marketing-sync` causar erro recorrente.
    - Desativar a integração na UI (`/configuracoes/integracoes/meta-marketing` ou `meta`) ou `update public.integration_credentials set active = false` sem derrubar o restante do Qarvon OS.
+
+> Atualização 2026-12-13: registro de execuções, reexecução, n8n e respostas dos jobs em `docs/JOBS.md`.
+
+> Publicação do Executive Cockpit: seguir `docs/cockpit/IMPLANTACAO.md`.

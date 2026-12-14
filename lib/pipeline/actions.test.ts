@@ -2,6 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { AppError } from "@/lib/errors";
 
 const { getTenantContext } = vi.hoisted(() => ({ getTenantContext: vi.fn() }));
+// Autorização por papel é coberta em lib/auth/permissions.test.ts.
+vi.mock("@/lib/auth/require-permission", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/auth/tenant-context", () => ({ getTenantContext }));
 
 const {

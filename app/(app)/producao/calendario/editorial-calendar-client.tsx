@@ -1,5 +1,6 @@
 "use client";
 
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -93,6 +94,7 @@ function DayCell({
 }
 
 export function EditorialCalendarClient({ year, month, tasks, profiles }: EditorialCalendarClientProps) {
+  const orgToday = useOrgToday();
   const router = useRouter();
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +104,7 @@ export function EditorialCalendarClient({ year, month, tasks, profiles }: Editor
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
   );
 
-  const days = getMonthGridDays(year, month);
+  const days = getMonthGridDays(year, month, orgToday);
   const tasksByDate = new Map<string, ProductionTaskListItem[]>();
   for (const task of tasks) {
     if (!task.publishDate) continue;

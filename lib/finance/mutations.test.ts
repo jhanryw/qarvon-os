@@ -465,3 +465,29 @@ describe("setFinancialAccountActive / setFinancialCategoryActive / setCostCenter
     expect(result).toEqual({ id: "66666666-6666-4666-8666-666666666613", active: true });
   });
 });
+
+describe("B08 — competência da geração no timezone da organização", () => {
+  it("usa o mês local na virada do ano", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-01T01:00:00Z")); // 31/12/2026 22h em Fortaleza
+    try {
+      const upsert = vi.fn(() => ({ select: async () => ({ data: [], error: null }) }));
+      const rows = [
+        { id: "t1", supplier_name: "X", category_id: null, cost_center_id: null, amount: "10.00", due_day: 5, starts_at: "2026-01-01", ends_at: null },
+      ];
+      const supabase = {
+        from: (table: string) =>
+          table === "payables"
+            ? { upsert }
+            : { select: () => ({ eq: () => ({ eq: async () => ({ data: rows, error: null }) }) }) },
+      };
+      await generatePayablesForOrganization("org-1", supabase as never, "America/Fortaleza");
+      expect(upsert).toHaveBeenCalledWith(
+        [expect.objectContaining({ competence_date: "2026-12-01", due_date: "2026-12-05" })],
+        expect.anything(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

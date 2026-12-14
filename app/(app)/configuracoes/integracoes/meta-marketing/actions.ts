@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError, type AppErrorCode } from "@/lib/errors";
@@ -84,6 +85,7 @@ export async function upsertMetaMarketingSettingsAction(
   input: unknown,
 ): Promise<ActionResult<MetaMarketingIntegrationSettings>> {
   try {
+    await requirePermission("traffic.write");
     const settings = await upsertMetaMarketingIntegrationSettings(input);
     return { success: true, data: settings };
   } catch (error) {
@@ -97,6 +99,7 @@ export async function upsertMetaMarketingSettingsAction(
 // admin). Nunca sincroniza métricas aqui: só descobre/lista contas.
 export async function discoverAdAccountsAction(): Promise<ActionResult<{ discoveredCount: number }>> {
   try {
+    await requirePermission("traffic.write");
     const { organizationId } = await getTenantContext();
     const client = await getMetaMarketingClientForOrganization(organizationId);
     const raw = await client.listAdAccounts();
@@ -112,6 +115,7 @@ export async function linkAdAccountToClientAction(
   input: unknown,
 ): Promise<ActionResult<AdAccount>> {
   try {
+    await requirePermission("traffic.write");
     const data = await linkAdAccountToClient(input);
     return { success: true, data };
   } catch (error) {
@@ -123,6 +127,7 @@ export async function unlinkAdAccountFromClientAction(
   adAccountId: string,
 ): Promise<ActionResult<AdAccount>> {
   try {
+    await requirePermission("traffic.write");
     const data = await unlinkAdAccountFromClient(adAccountId);
     return { success: true, data };
   } catch (error) {
@@ -132,6 +137,7 @@ export async function unlinkAdAccountFromClientAction(
 
 export async function triggerManualSyncAction(adAccountId: string): Promise<ActionResult<SyncLog>> {
   try {
+    await requirePermission("traffic.write");
     const data = await runIncrementalSync(adAccountId);
     if (data.status === "FAILED") {
       return { success: false, message: data.error ?? "A sincronização falhou.", data };
@@ -153,6 +159,7 @@ export async function runHistoricalImportAction(
   options: { months?: number } = {},
 ): Promise<ActionResult<{ syncLog: SyncLog; chunkErrors: string[] }>> {
   try {
+    await requirePermission("traffic.write");
     const data = await runHistoricalImport(adAccountId, options);
     // Bug real encontrado nesta auditoria: runHistoricalImport nunca
     // lança — qualquer falha ANTES do primeiro chunk (conta inacessível,
@@ -201,6 +208,7 @@ export async function setAdAccountAutoSyncEnabledAction(
   autoSyncEnabled: boolean,
 ): Promise<ActionResult<AdAccount>> {
   try {
+    await requirePermission("traffic.write");
     const data = await setAdAccountAutoSyncEnabled({ adAccountId, autoSyncEnabled });
     return { success: true, data };
   } catch (error) {
@@ -210,6 +218,7 @@ export async function setAdAccountAutoSyncEnabledAction(
 
 export async function removeAdAccountLocallyAction(adAccountId: string): Promise<ActionResult<AdAccount>> {
   try {
+    await requirePermission("traffic.write");
     const data = await removeAdAccountLocally({ adAccountId });
     return { success: true, data };
   } catch (error) {
@@ -221,6 +230,7 @@ export async function deleteAdAccountMetricsAction(
   adAccountId: string,
 ): Promise<ActionResult<{ adAccountId: string }>> {
   try {
+    await requirePermission("traffic.write");
     const data = await deleteAdAccountMetrics({ adAccountId });
     return { success: true, data };
   } catch (error) {

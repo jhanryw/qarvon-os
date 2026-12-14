@@ -15,15 +15,13 @@ import {
   listCampaignsForAccount,
   listMetricsForEntity,
   listOptimizationLogsForClient,
-  listReportTemplatesForAccount,
-  listSyncLogForAccount,
+  listReportTemplatesForAccount, 
 } from "@/lib/meta-marketing/queries";
 import { EvolutionChart, type EvolutionChartDailyPoint } from "@/app/(app)/trafego-pago/[clientId]/evolution-chart";
 import { computeDerivedMetrics } from "@/lib/meta-marketing/budget";
 import { consolidateConversations, compareConversationPeriods } from "@/lib/meta-marketing/conversations";
 import { conversationStatsForUnit, conversationStatsForUnits, describeResult, resolveAdSetResult, summarizeResults } from "@/lib/meta-marketing/results";
-import { evaluateBudgetAlerts, evaluateSyncFailureAlert, dedupeAlerts, type Alert } from "@/lib/meta-marketing/alerts";
-import { recordMetaMarketingAlerts } from "@/lib/meta-marketing/mutations";
+import { listActiveAlertsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { createCorrelationId } from "@/lib/meta-marketing/observability";
 import { FiltersBar } from "@/app/(app)/trafego-pago/[clientId]/filters-bar";
@@ -185,7 +183,6 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   let adRows: AdRow[] = [];
   let dailyRows: Awaited<ReturnType<typeof listMetricsForEntity>> = [];
   let previousDailyRows: Awaited<ReturnType<typeof listMetricsForEntity>> = [];
-  const syncAlerts: Alert[] = [];
   // Hotfix P0 (digest "3164626847"): uma falha ao carregar métricas (ex.:
   // db-max-rows mal configurado no EasyPanel) não pode mais derrubar a
   // página inteira — isola o erro desta seção, mantendo sidebar, filtros e
@@ -234,13 +231,6 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       adSetRows.map((a) => ({ resolution: a.resolution, metrics: previousAdSetMetrics.get(a.id) ?? EMPTY_METRICS })),
     );
     resultsSummary = summarizeResults(currentUnits);
-
-    const recentSyncs = await listSyncLogForAccount(selectedAccount.id, 1);
-    const lastSync = recentSyncs[0];
-    if (lastSync) {
-      const alert = evaluateSyncFailureAlert(client.trade_name, lastSync.status as "RUNNING" | "SUCCESS" | "FAILED", lastSync.error);
-      if (alert) syncAlerts.push(alert);
-    }
     } catch (error) {
       const correlationId = createCorrelationId();
       console.error(`ClientTrafficDashboardPage: falha ao carregar métricas (correlationId=${correlationId})`, error);
@@ -277,7 +267,6 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   // só da conta selecionada no filtro, que é um recorte independente
   // (docs/DATABASE.md §"Fase 2", evita subcontar verba de período
   // multi-conta).
-  const budgetAlerts: Alert[] = [];
   let budgetSummaries: Awaited<ReturnType<typeof computeBudgetSummaries>> = [];
   let budgetError: { description: string; correlationId: string } | null = null;
 
@@ -302,7 +291,6 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
           consumed,
           today,
         );
-        budgetAlerts.push(...evaluateBudgetAlerts(summary, client.trade_name));
         return { period, summary, accountIds };
       }),
     );
@@ -324,17 +312,8 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   }
 
   const optimizationLogs = await listOptimizationLogsForClient(clientId);
-  const alerts = dedupeAlerts([...syncAlerts, ...budgetAlerts]);
-
-  // Persistência/dedup entre execuções (docs/specs/03-meta-marketing.md
-  // §8) — nunca bloqueia nem quebra o carregamento da página: o dashboard
-  // já está correto com `alerts` calculado acima independente desta
-  // escrita ter sucesso.
-  try {
-    await recordMetaMarketingAlerts(clientId, alerts);
-  } catch (error) {
-    console.error("ClientTrafficDashboardPage: falha ao persistir alertas", error);
-  }
+  // Alertas são avaliados pelo job de sincronização (B12); a página só lê.
+  const alerts = await listActiveAlertsForClient(clientId);
 
   // Construtor avançado de relatórios (ETAPA 4) — período PRÓPRIO,
   // independente do filtro `since`/`until` do dashboard (requisito

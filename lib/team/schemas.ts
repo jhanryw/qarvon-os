@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const userRoleSchema = z.enum(["ADMIN", "SALES"]);
+const userRoleSchema = z.enum(["ADMIN", "SALES", "PRODUCTION"]);
 
 export const inviteTeamMemberSchema = z.object({
   name: z.string().trim().min(1, "Nome é obrigatório.").max(200),

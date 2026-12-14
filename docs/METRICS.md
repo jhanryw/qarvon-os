@@ -464,3 +464,11 @@ Não estimar CAC usando dados incompletos.
 Não implementar até existir metodologia formal aprovada.
 
 Evitar métricas de vaidade calculadas com histórico insuficiente.
+---
+
+## Regras de aplicação (2026-12-13)
+
+- §32 MRR: contratos recorrentes `ACTIVE` vigentes na data de referência; um contrato substituído por renovação ativa não soma.
+- Vencidos: saldo em aberto (sem pagamentos estornados) com vencimento anterior a hoje no fuso da organização.
+- Caixa: saldo inicial + recebimentos − pagamentos não estornados, incluindo contas inativas.
+- Contas internas não entram em métricas comerciais nem em contagem de clientes.

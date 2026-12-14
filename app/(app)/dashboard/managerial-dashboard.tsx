@@ -1,5 +1,7 @@
 "use client";
 
+import { periodFromPreset } from "@/lib/utils/periods";
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -21,17 +23,6 @@ function formatPercent(value: number | null): string {
   return `${(value * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 }
 
-function rangeForPreset(preset: PeriodPreset, customFrom: string, customTo: string): { from: string; to: string } {
-  const today = new Date();
-  const to = today.toISOString().slice(0, 10);
-  if (preset === "custom") return { from: customFrom || to, to: customTo || to };
-  if (preset === "today") return { from: to, to };
-  const days = Number(preset);
-  const from = new Date(today);
-  from.setDate(from.getDate() - days);
-  return { from: from.toISOString().slice(0, 10), to };
-}
-
 // Dashboard gerencial (Fase 8) — reaproveita os dados já calculados pelos
 // módulos de Financeiro, CRM, Produção, Agenda e Contratos
 // (lib/dashboard-gerencial/queries.ts), sem consulta paralela própria.
@@ -39,6 +30,7 @@ function rangeForPreset(preset: PeriodPreset, customFrom: string, customTo: stri
 // futura, clientes sem alinhamento recente) aparecem com um aviso
 // explícito, nunca como zero.
 export function ManagerialDashboard() {
+  const today = useOrgToday();
   const [preset, setPreset] = useState<PeriodPreset>("30");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -46,7 +38,7 @@ export function ManagerialDashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const { from, to } = rangeForPreset(preset, customFrom, customTo);
+    const { from, to } = periodFromPreset(preset, today, customFrom, customTo);
     void getManagerialDashboardAction({ from, to }).then((result) => {
       if (result.status === "success") {
         setData(result.data ?? null);
@@ -55,7 +47,7 @@ export function ManagerialDashboard() {
         setError(result.message ?? "Falha ao carregar o dashboard.");
       }
     });
-  }, [preset, customFrom, customTo]);
+  }, [preset, today, customFrom, customTo]);
 
   return (
     <div>

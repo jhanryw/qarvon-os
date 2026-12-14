@@ -1,6 +1,8 @@
+import { OrgTimezoneProvider } from "@/components/layout/org-timezone";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/get-current-profile";
 import { resolveAccessRedirect } from "@/lib/auth/resolve-access";
+import { hasExecutiveAccess } from "@/lib/cockpit/access";
 import { Sidebar } from "@/components/layout/sidebar";
 
 export default async function AppLayout({
@@ -23,9 +25,9 @@ export default async function AppLayout({
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar userName={profile.name} organizationName={organization.name} />
-      <main className="flex-1 overflow-y-auto bg-background-subtle p-8">
-        {children}
+      <Sidebar userName={profile.name} organizationName={organization.name} role={profile.role} executive={await hasExecutiveAccess()} />
+      <main className="min-w-0 flex-1 overflow-y-auto bg-background-subtle p-4 md:p-8">
+        <OrgTimezoneProvider timezone={organization.timezone}>{children}</OrgTimezoneProvider>
       </main>
     </div>
   );

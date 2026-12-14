@@ -73,6 +73,9 @@ export async function inviteTeamMember(input: unknown): Promise<InviteTeamMember
   return { profile: createdProfile, inviteLink: linkData.properties.action_link };
 }
 
+// ~100 anos: o Auth não tem banimento permanente, só por duração.
+const AUTH_BAN_DURATION = "876000h";
+
 export async function updateTeamMember(input: unknown): Promise<TeamMember> {
   const parsed = updateTeamMemberSchema.parse(input);
   const supabase = await createClient();
@@ -90,6 +93,20 @@ export async function updateTeamMember(input: unknown): Promise<TeamMember> {
   }
   if (!data) {
     throw new AppError("DATABASE_ERROR", "Falha ao salvar as alterações deste usuário.");
+  }
+
+  // Segunda barreira (a primeira é o RLS): bloqueia login e renovação de
+  // sessão no Supabase Auth. Idempotente — salvar de novo refaz a operação.
+  const { error: banError } = await createAdminClient().auth.admin.updateUserById(data.id, {
+    ban_duration: data.active ? "none" : AUTH_BAN_DURATION,
+  });
+  if (banError) {
+    logSupabaseError("updateTeamMember.updateUserById", banError);
+    throw new AppError(
+      "DATABASE_ERROR",
+      "Alterações salvas, mas não foi possível atualizar o bloqueio de login. Salve novamente.",
+      banError,
+    );
   }
   return data;
 }

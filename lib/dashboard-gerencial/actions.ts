@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { AppError } from "@/lib/errors";
 import { getManagerialDashboard, type ManagerialDashboardData } from "@/lib/dashboard-gerencial/queries";
 import type { PeriodRange } from "@/lib/finance/metrics";
@@ -12,6 +13,7 @@ export interface ManagerialDashboardResult {
 
 export async function getManagerialDashboardAction(period: PeriodRange): Promise<ManagerialDashboardResult> {
   try {
+    await requirePermission("dashboard");
     const data = await getManagerialDashboard(period);
     return { status: "success", data };
   } catch (error) {

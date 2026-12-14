@@ -1,3 +1,5 @@
+import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
@@ -185,7 +187,11 @@ export interface FollowUpStatus {
 // Acompanhamento atrasado = frequência configurada E (nunca houve
 // reunião OU a última reunião + frequência já passou). Sem frequência
 // configurada, não há como estar "atrasado" — não aproxima.
-export function computeFollowUpStatus(frequencyDays: number | null, lastMeetingAt: string | null): FollowUpStatus {
+export function computeFollowUpStatus(
+  frequencyDays: number | null,
+  lastMeetingAt: string | null,
+  timezone: string = DEFAULT_TIMEZONE,
+): FollowUpStatus {
   if (frequencyDays === null) {
     return { frequencyDays: null, lastMeetingAt, isOverdue: false, dueAt: null };
   }
@@ -197,7 +203,8 @@ export function computeFollowUpStatus(frequencyDays: number | null, lastMeetingA
   return {
     frequencyDays,
     lastMeetingAt,
-    isOverdue: due.getTime() < Date.now(),
+    // vence no dia: só atrasa a partir do dia local seguinte
+    isOverdue: dateInTimezone(timezone, due) < dateInTimezone(timezone),
     dueAt: due.toISOString(),
   };
 }
@@ -239,7 +246,7 @@ interface FollowUpQueryClient {
 // paralela: reaproveita client_alignment_meetings já usado na Central do
 // cliente.
 export async function listClientsOverdueForFollowUp(): Promise<OverdueFollowUpClient[]> {
-  const { organizationId } = await getTenantContext();
+  const { organizationId, organization } = await getTenantContext();
   const supabase = (await createSupabaseClient()) as unknown as FollowUpQueryClient;
 
   const { data: clientsData, error: clientsError } = await supabase
@@ -272,7 +279,7 @@ export async function listClientsOverdueForFollowUp(): Promise<OverdueFollowUpCl
   return clients
     .map((client) => {
       const lastMeetingAt = lastMeetingByClient.get(client.id) ?? null;
-      const status = computeFollowUpStatus(client.follow_up_frequency_days, lastMeetingAt);
+      const status = computeFollowUpStatus(client.follow_up_frequency_days, lastMeetingAt, organization.timezone);
       return status.isOverdue ? { clientId: client.id, clientName: client.trade_name, lastMeetingAt } : null;
     })
     .filter((row): row is OverdueFollowUpClient => row !== null);

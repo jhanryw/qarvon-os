@@ -1139,3 +1139,35 @@ automação da sincronização periódica/alertas/histórico desta etapa.
    a auditoria sistemática de todas as telas de cadastro (Etapas 3 e 5
    do pedido) ainda não foram implementadas nesta etapa — ver
    `docs/PROGRESS.md`.
+
+
+---
+
+## Masterplan 2027 — decisões aprovadas (2026-12-13)
+
+Aprovadas pelo proprietário. Contexto em `docs/2027-DECISIONS.md`.
+
+- **D1** — O Executive Cockpit é um módulo privado dentro do Qarvon OS.
+- **D2** — O Qarvon OS pode armazenar indicadores **agregados** da Santtorini, exclusivamente via API segura: sem banco, credenciais ou dados pessoais compartilhados.
+- **D3** — Acesso ao Cockpit para os dois sócios, por permissão executiva explícita, independente do papel `ADMIN` e protegida por RLS.
+- **D4** — A Santtorini será uma conta interna (tráfego, produção, planejamento, experimentos, relatórios), sem gerar MRR, receita fictícia, inadimplência ou distorção nas métricas comerciais.
+- **D5** — `SALES` não acessa financeiro, contratos completos nem indicadores executivos; mantém só o necessário ao comercial.
+- **D6** — Contas financeiras inativas continuam no saldo consolidado enquanto tiverem saldo, respeitando filtros explícitos, sem aceitar novas movimentações.
+- **D7** — O briefing executivo fica inicialmente só dentro do Cockpit.
+
+D3, D4 e D5 estão decididas, **ainda não implementadas** (backlog B13, B14, B21).
+
+### Fase 02 (2026-12-13)
+
+- **Renovação:** o contrato novo cobra o mês da virada, cheio, sem pro rata. Se o anterior já tiver gerado o mês antes da ativação, essa cobrança permanece e o novo não gera outra. Uma renovação não rescindida por contrato.
+- **`SALES`:** vê contratos apenas em resumo (cliente, título, status, vigência, valor), somente leitura.
+- **Acesso executivo:** concedido só por SQL (`executive_access`), independente do papel.
+- **`PRODUCTION`:** produção e agenda; clientes e tráfego somente leitura; sem comercial, contratos e financeiro.
+- **Contas internas:** não aceitam contrato, recebível, serviço contratado nem negócio; cliente com esse histórico não pode ser reclassificado. Custos (contas a pagar) são permitidos.
+- **Alertas de tráfego:** verba só é avaliada com coleta bem-sucedida de até 24 horas (padrão técnico, ajustável em `DEFAULT_MAX_DATA_AGE_HOURS`).
+
+## Cockpit v1 (2026-12-13)
+- MRR tem uma única definição (contratos); o dashboard comercial deixou de somar `client_services`.
+- Cockpit não calcula métricas próprias: reutiliza as funções dos módulos e anota estado/fonte.
+- Metas são arquivadas, nunca apagadas nem reescritas.
+- Regras provisórias (rever com os sócios): 14 dias sem movimentação; atraso de rotinas 3 h/26 h; novos contratos por data de início.

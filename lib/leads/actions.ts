@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
@@ -80,6 +81,7 @@ export async function createLeadAction(
   formData: FormData,
 ): Promise<LeadFormActionState> {
   try {
+    await requirePermission("crm");
     const input = parseCreateLeadFormData(formData);
     await createLead(input);
     return { status: "success" };
@@ -96,6 +98,7 @@ export async function updateLeadAction(
   formData: FormData,
 ): Promise<LeadFormActionState> {
   try {
+    await requirePermission("crm");
     const current = await getLeadById(leadId);
     const input = parseCreateLeadFormData(formData) as Record<string, unknown>;
 
@@ -132,6 +135,7 @@ export async function loadLeadForEditAction(
   leadId: string,
 ): Promise<LoadLeadForEditResult> {
   try {
+    await requirePermission("crm");
     const [lead, leadSources, profiles] = await Promise.all([
       getLeadById(leadId),
       listLeadSources({ includeInactive: true }),
@@ -164,6 +168,7 @@ export interface LeadActionResult {
 // tentar uma exclusão que o Postgres rejeitaria por FK.
 export async function getLeadDeletionBlockersAction(leadId: string): Promise<LeadActionResult> {
   try {
+    await requirePermission("crm");
     const blockers = await getLeadDeletionBlockers(leadId);
     return { status: "success", blockers };
   } catch (error) {
@@ -177,6 +182,7 @@ export async function getLeadDeletionBlockersAction(leadId: string): Promise<Lea
 
 export async function deleteLeadAction(leadId: string): Promise<LeadActionResult> {
   try {
+    await requirePermission("crm");
     await deleteLead(leadId);
     return { status: "success" };
   } catch (error) {

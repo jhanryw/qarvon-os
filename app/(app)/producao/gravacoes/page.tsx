@@ -1,3 +1,5 @@
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
+import { getTenantContext } from "@/lib/auth/tenant-context";
 import { Card } from "@/components/ui/card";
 import { ProducaoSubnav } from "@/app/(app)/producao/producao-subnav";
 import { listProductionTasks } from "@/lib/production/queries";
@@ -14,7 +16,8 @@ export default async function AgendaGravacoesPage() {
   let profiles: Awaited<ReturnType<typeof listOrganizationProfiles>> = [];
 
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const { organization } = await getTenantContext();
+    const today = dateInTimezone(organization.timezone);
     [tasks, profiles] = await Promise.all([
       listProductionTasks({ captureDateFrom: today }),
       listOrganizationProfiles(),

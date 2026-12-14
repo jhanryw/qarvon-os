@@ -8,6 +8,15 @@ const { generateRecurringProductionTasksForAllOrganizations } = vi.hoisted(() =>
 }));
 vi.mock("@/lib/production/recurrence", () => ({ generateRecurringProductionTasksForAllOrganizations }));
 
+vi.mock("@/lib/jobs/run", () => ({
+  correlationIdFrom: () => "correlacao",
+  runJob: async (_name: string, correlationId: string, work: () => Promise<{ value: unknown }>) => ({
+    alreadyRunning: false,
+    correlationId,
+    value: (await work()).value,
+  }),
+}));
+
 const { POST } = await import("@/app/api/jobs/production-recurrence/route");
 
 const SECRET = "test-production-secret";

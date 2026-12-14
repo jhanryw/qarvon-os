@@ -50,7 +50,8 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
       .from("clients")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
-      .eq("status", "ACTIVE"),
+      .eq("status", "ACTIVE")
+      .eq("is_internal", false),
     supabase
       .from("client_services")
       .select("service_type_id, service_types(name)")

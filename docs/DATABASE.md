@@ -446,3 +446,7 @@ fiscal, estoque — conforme `docs/VISION.md` e `docs/ROADMAP.md` (seção
 Clientes e tráfego pago **não estão mais fora de escopo** (seções acima);
 produção, agenda, contratos têm requisitos registrados em
 `docs/specs/` mas schema ainda não criado nesta sessão.
+
+## Acréscimos 2026-12-13 (migrations `20261214*`)
+
+`executive_access`, `clients.is_internal`, `client_classification_history`, `job_runs`; policies restritivas `role_admin_only` e `role_commercial_only`; funções `current_profile_role`, `has_executive_access`, `list_contract_summaries`, `record_meta_marketing_alerts_system`.

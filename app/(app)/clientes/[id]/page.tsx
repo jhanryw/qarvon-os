@@ -1,14 +1,18 @@
+import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { getClientById, listClientServices, listServiceTypes } from "@/lib/clients/queries";
-import { listContractsByClient } from "@/lib/contracts/queries";
+import { listContractsByClient, listContractSummaries } from "@/lib/contracts/queries";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { can } from "@/lib/auth/permissions";
 import { listReceivables, listPayables } from "@/lib/finance/queries";
 import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/production/queries";
 import { listAdAccountsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
 import { DeleteClientButton } from "@/app/(app)/clientes/[id]/delete-client-button";
+import { InternalAccountToggle } from "@/app/(app)/clientes/[id]/internal-account-toggle";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
 import { ClientRelationshipPanel } from "@/app/(app)/clientes/[id]/client-relationship-panel";
@@ -44,6 +48,12 @@ function formatMoney(value: number): string {
 export default async function ClientPage({ params }: ClientPageProps) {
   const { id } = await params;
 
+  const { profile, organization } = await getTenantContext();
+  const canFinance = can(profile.role, "finance");
+  const canManageContracts = can(profile.role, "contracts.manage");
+  const canSeeContracts = can(profile.role, "contracts.summary");
+  const canWrite = can(profile.role, "clients.write");
+
   let client: Client;
   try {
     client = await getClientById(id);
@@ -55,13 +65,13 @@ export default async function ClientPage({ params }: ClientPageProps) {
   const [services, serviceTypes, contracts, receivables, payables, productionTasks, adAccounts] = await Promise.all([
     listClientServices(id),
     listServiceTypes({ includeInactive: true }),
-    listContractsByClient(id),
-    listReceivables({ clientId: id }),
+    canManageContracts ? listContractsByClient(id) : canSeeContracts ? listContractSummaries(id) : [],
+    canFinance ? listReceivables({ clientId: id }) : [],
     // Antes: listPayables() sem filtro buscava TODAS as contas a pagar da
     // organização (ilimitado, qualquer status) só para filtrar em JS a 1
     // cliente — auditoria de performance fase 2. Agora filtra client_id no
     // banco (índice payables_org_client_idx já existente).
-    listPayables({ clientId: id }),
+    canFinance ? listPayables({ clientId: id }) : [],
     listProductionTasks({ clientId: id }),
     listAdAccountsForClient(id),
   ]);
@@ -81,7 +91,7 @@ export default async function ClientPage({ params }: ClientPageProps) {
     })),
   ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
-  const productionIndicators = computeProductionTaskIndicators(productionTasks);
+  const productionIndicators = computeProductionTaskIndicators(productionTasks, dateInTimezone(organization.timezone));
   const openReceivables = receivables.filter((r) => r.status !== "CANCELLED");
   const openPayables = payables.filter((p) => p.status !== "CANCELLED");
 
@@ -177,9 +187,13 @@ export default async function ClientPage({ params }: ClientPageProps) {
             <ul className="space-y-2 text-sm">
               {contracts.map((contract) => (
                 <li key={contract.id} className="flex justify-between border-b border-border-subtle pb-2 last:border-0 last:pb-0">
-                  <Link href={`/contratos/${contract.id}`} className="text-foreground hover:underline">
-                    {contract.title}
-                  </Link>
+                  {canManageContracts ? (
+                    <Link href={`/contratos/${contract.id}`} className="text-foreground hover:underline">
+                      {contract.title}
+                    </Link>
+                  ) : (
+                    <span className="text-foreground">{contract.title}</span>
+                  )}
                   <span className="text-foreground-muted">{CONTRACT_STATUS_LABEL[contract.status]}</span>
                 </li>
               ))}
@@ -339,23 +353,34 @@ export default async function ClientPage({ params }: ClientPageProps) {
     },
   ];
 
+  const hidden = new Set([
+    ...(canWrite ? [] : ["servicos", "relacionamento"]),
+    ...(canSeeContracts ? [] : ["contratos"]),
+    ...(canFinance ? [] : ["financeiro"]),
+    ...(client.is_internal ? ["servicos", "contratos"] : []),
+  ]);
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>
           <p className="text-sm text-foreground-secondary">
+            {client.is_internal ? "Conta interna · " : ""}
             {STATUS_LABEL[client.status]}
             {client.segment ? ` · ${client.segment}` : ""}
           </p>
         </div>
         <div className="flex gap-2">
-          <EditClientButton client={client} />
-          <DeleteClientButton client={client} />
+          {can(profile.role, "clients.classify") && (
+            <InternalAccountToggle clientId={client.id} isInternal={client.is_internal} />
+          )}
+          {canWrite && <EditClientButton client={client} />}
+          {canWrite && <DeleteClientButton client={client} />}
         </div>
       </div>
 
-      <ClientHubTabs tabs={tabs} />
+      <ClientHubTabs tabs={tabs.filter((tab) => !hidden.has(tab.key))} />
     </div>
   );
 }

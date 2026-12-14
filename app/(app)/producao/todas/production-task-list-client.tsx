@@ -1,5 +1,6 @@
 "use client";
 
+import { useOrgToday } from "@/components/layout/org-timezone";
 import { useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/card";
@@ -43,10 +44,9 @@ function formatDate(value: string | null): string {
   return new Date(`${value}T00:00:00`).toLocaleDateString("pt-BR");
 }
 
-function rowTone(task: ProductionTaskListItem): string {
+function rowTone(task: ProductionTaskListItem, today: string): string {
   if (task.isFinalStage) return "";
   if (task.productionDeadline) {
-    const today = new Date().toISOString().slice(0, 10);
     if (task.productionDeadline < today) return "bg-danger-subtle/40";
   }
   return "";
@@ -61,6 +61,7 @@ export function ProductionTaskListClient({
   showResponsibleFilter,
   basePath,
 }: ProductionTaskListClientProps) {
+  const today = useOrgToday();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -210,7 +211,7 @@ export function ProductionTaskListClient({
                   onClick={() => setOpenTaskId(task.id)}
                   className={cn(
                     "cursor-pointer border-b border-border last:border-0 hover:bg-foreground-muted/5",
-                    rowTone(task),
+                    rowTone(task, today),
                   )}
                 >
                   <td className="px-4 py-2 text-foreground">

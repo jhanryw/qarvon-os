@@ -1,8 +1,14 @@
 import Link from "next/link";
+import { can } from "@/lib/auth/permissions";
+import { requirePageAccess } from "@/lib/auth/require-permission";
+import { ContractSummaries } from "./contract-summaries";
 import { listContracts, listContractsNeedingAttention } from "@/lib/contracts/queries";
 import { ContractsList } from "./contracts-list";
 
 export default async function ContratosPage() {
+  const { profile } = await requirePageAccess("contracts.summary");
+  if (!can(profile.role, "contracts.manage")) return <ContractSummaries />;
+
   // listContractsNeedingAttention() reusa os contratos já carregados em vez
   // de repetir as consultas de listContracts() (contracts + clients) uma
   // segunda vez na mesma requisição (auditoria de performance fase 2).

@@ -12,6 +12,16 @@ const { listAllAdAccountsDueForSync, runIncrementalSync } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/meta-marketing/sync", () => ({ listAllAdAccountsDueForSync, runIncrementalSync }));
 
+vi.mock("@/lib/jobs/run", () => ({
+  correlationIdFrom: () => "correlacao",
+  runJob: async (_name: string, correlationId: string, work: () => Promise<{ value: unknown }>) => ({
+    alreadyRunning: false,
+    correlationId,
+    value: (await work()).value,
+  }),
+}));
+vi.mock("@/lib/meta-marketing/alert-evaluation", () => ({ evaluateAlertsForAllOrganizations: async () => [] }));
+
 const { POST } = await import("@/app/api/jobs/meta-marketing-sync/route");
 
 const SECRET = "test-sync-secret";

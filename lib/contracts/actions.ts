@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import {
   createContract,
@@ -61,6 +62,7 @@ export interface ListContractsResult extends ContractActionResult {
 
 export async function listContractsAction(): Promise<ListContractsResult> {
   try {
+    await requirePermission("contracts.manage");
     const contracts = await listContracts();
     return { status: "success", contracts };
   } catch (error) {
@@ -76,6 +78,7 @@ export interface GetContractResult extends ContractActionResult {
 
 export async function getContractAction(contractId: string): Promise<GetContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await getContractById(contractId);
     return { status: "success", contract };
   } catch (error) {
@@ -91,6 +94,7 @@ export interface ListContractTemplatesResult extends ContractActionResult {
 
 export async function listContractTemplatesAction(): Promise<ListContractTemplatesResult> {
   try {
+    await requirePermission("contracts.manage");
     const templates = await listContractTemplates({ activeOnly: true });
     return { status: "success", templates };
   } catch (error) {
@@ -106,6 +110,7 @@ export interface ListContractVersionsResult extends ContractActionResult {
 
 export async function listContractVersionsAction(contractId: string): Promise<ListContractVersionsResult> {
   try {
+    await requirePermission("contracts.manage");
     const versions = await listContractVersions(contractId);
     return { status: "success", versions };
   } catch (error) {
@@ -121,6 +126,7 @@ export interface CreateOrUpdateContractResult extends ContractActionResult {
 
 export async function createContractAction(input: unknown): Promise<CreateOrUpdateContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await createContract(input);
     return { status: "success", contractId: contract.id };
   } catch (error) {
@@ -135,6 +141,7 @@ export async function createContractAction(input: unknown): Promise<CreateOrUpda
 
 export async function updateContractAction(input: unknown): Promise<CreateOrUpdateContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await updateContract(input);
     return { status: "success", contractId: contract.id };
   } catch (error) {
@@ -149,6 +156,7 @@ export async function updateContractAction(input: unknown): Promise<CreateOrUpda
 
 export async function updateContractStatusAction(input: unknown): Promise<ContractActionResult> {
   try {
+    await requirePermission("contracts.manage");
     await updateContractStatus(input);
     return { status: "success" };
   } catch (error) {
@@ -170,6 +178,7 @@ export interface ListClientsForContractResult extends ContractActionResult {
 // objetivo é só escolher o cliente, não navegar a lista completa.
 export async function listClientsForContractAction(): Promise<ListClientsForContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const result = await listClients({ pageSize: 100 });
     return { status: "success", clients: result.clients };
   } catch (error) {
@@ -187,6 +196,7 @@ export async function listClientServicesForContractAction(
   clientId: string,
 ): Promise<ListClientServicesForContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const clientServices = await listClientServices(clientId);
     return { status: "success", clientServices };
   } catch (error) {
@@ -204,6 +214,7 @@ export async function generateContractVersionAction(
   input: unknown,
 ): Promise<GenerateContractVersionResult> {
   try {
+    await requirePermission("contracts.manage");
     const result = await generateContractVersion(input);
     return { status: "success", versionNumber: result.versionNumber };
   } catch (error) {
@@ -222,6 +233,7 @@ export interface MutateContractResult extends ContractActionResult {
 
 export async function terminateContractAction(input: unknown): Promise<MutateContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await terminateContract(input);
     return { status: "success", contract };
   } catch (error) {
@@ -238,6 +250,7 @@ export async function terminateContractAction(input: unknown): Promise<MutateCon
 // terminateContractAction para encerrar/rescindir em vez de excluir.
 export async function deleteContractAction(contractId: string): Promise<ContractActionResult> {
   try {
+    await requirePermission("contracts.manage");
     await deleteContract(contractId);
     return { status: "success" };
   } catch (error) {
@@ -249,6 +262,7 @@ export async function deleteContractAction(contractId: string): Promise<Contract
 
 export async function recordContractSignatureAction(input: unknown): Promise<MutateContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await recordContractSignature(input);
     return { status: "success", contract };
   } catch (error) {
@@ -265,6 +279,7 @@ export interface RenewContractResult extends ContractActionResult {
 
 export async function renewContractAction(input: unknown): Promise<RenewContractResult> {
   try {
+    await requirePermission("contracts.manage");
     const contract = await renewContract(input);
     return { status: "success", contractId: contract.id };
   } catch (error) {
@@ -283,6 +298,7 @@ export async function listContractStatusHistoryAction(
   contractId: string,
 ): Promise<ListContractStatusHistoryResult> {
   try {
+    await requirePermission("contracts.manage");
     const history = await listContractStatusHistory(contractId);
     return { status: "success", history };
   } catch (error) {
@@ -298,6 +314,7 @@ export interface ListContractsByClientResult extends ContractActionResult {
 
 export async function listContractsByClientAction(clientId: string): Promise<ListContractsByClientResult> {
   try {
+    await requirePermission("contracts.manage");
     const contracts = await listContractsByClient(clientId);
     return { status: "success", contracts };
   } catch (error) {
@@ -313,6 +330,7 @@ export interface ListContractsNeedingAttentionResult extends ContractActionResul
 
 export async function listContractsNeedingAttentionAction(): Promise<ListContractsNeedingAttentionResult> {
   try {
+    await requirePermission("contracts.manage");
     const contracts = await listContractsNeedingAttention();
     return { status: "success", contracts };
   } catch (error) {
@@ -330,6 +348,7 @@ export interface MutateContractTemplateResult extends ContractActionResult {
 
 export async function createContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
   try {
+    await requirePermission("contracts.manage");
     const template = await createContractTemplate(input);
     return { status: "success", template };
   } catch (error) {
@@ -342,6 +361,7 @@ export async function createContractTemplateAction(input: unknown): Promise<Muta
 
 export async function updateContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
   try {
+    await requirePermission("contracts.manage");
     const template = await updateContractTemplate(input);
     return { status: "success", template };
   } catch (error) {
@@ -354,6 +374,7 @@ export async function updateContractTemplateAction(input: unknown): Promise<Muta
 
 export async function duplicateContractTemplateAction(input: unknown): Promise<MutateContractTemplateResult> {
   try {
+    await requirePermission("contracts.manage");
     const template = await duplicateContractTemplate(input);
     return { status: "success", template };
   } catch (error) {
@@ -370,6 +391,7 @@ export interface GetContractTemplateResult extends ContractActionResult {
 
 export async function getContractTemplateAction(templateId: string): Promise<GetContractTemplateResult> {
   try {
+    await requirePermission("contracts.manage");
     const template = await getContractTemplateWithSections(templateId);
     return { status: "success", template };
   } catch (error) {
@@ -388,6 +410,7 @@ export interface ListAllContractTemplatesResult extends ContractActionResult {
 // a tela de gestão de modelos.
 export async function listAllContractTemplatesAction(): Promise<ListAllContractTemplatesResult> {
   try {
+    await requirePermission("contracts.manage");
     const templates = await listContractTemplates();
     return { status: "success", templates };
   } catch (error) {
@@ -403,6 +426,7 @@ export interface SaveTemplateSectionsResult extends ContractActionResult {
 
 export async function saveTemplateSectionsAction(input: unknown): Promise<SaveTemplateSectionsResult> {
   try {
+    await requirePermission("contracts.manage");
     const parsedInput = input as { templateId: string };
     await saveTemplateSections(input);
     const template = await getContractTemplateWithSections(parsedInput.templateId);
@@ -430,6 +454,7 @@ export async function previewContractTemplateAction(input: {
   sections: Array<{ heading: string; body: string }>;
 }): Promise<PreviewTemplateResult> {
   try {
+    await requirePermission("contracts.manage");
     const unknownPlaceholders = [
       ...new Set(input.sections.flatMap((s) => findUnknownPlaceholders(s.body))),
     ];
@@ -493,6 +518,7 @@ export async function listContractTemplateVersionsAction(
   templateId: string,
 ): Promise<ListContractTemplateVersionsResult> {
   try {
+    await requirePermission("contracts.manage");
     const versions = await listContractTemplateVersions(templateId);
     return { status: "success", versions };
   } catch (error) {

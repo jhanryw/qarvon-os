@@ -47,6 +47,7 @@ function fakeFinancialTablesClient(data: {
       gte: () => chain,
       lte: () => chain,
       in: () => chain,
+      is: () => chain,
       then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
     };
     return chain;
@@ -245,6 +246,7 @@ describe("truncamento do PostgREST em indicadores financeiros", () => {
       eq: () => chain,
       gte: () => chain,
       lte: () => chain,
+      is: () => chain,
       then: (resolve: (value: unknown) => void) =>
         resolve({ data: [{ amount: "10.00" }], error: null, count: 1500 }),
     };
@@ -259,6 +261,7 @@ describe("truncamento do PostgREST em indicadores financeiros", () => {
       eq: () => chain,
       gte: () => chain,
       lte: () => chain,
+      is: () => chain,
       then: (resolve: (value: unknown) => void) =>
         resolve({ data: [{ amount: "10.00" }, { amount: "5.00" }], error: null, count: 2 }),
     };
