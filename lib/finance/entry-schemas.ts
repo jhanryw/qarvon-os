@@ -51,9 +51,12 @@ export const createEntrySchema = z
     }
   });
 
+const reason = z.string().trim().min(3, "Informe o motivo (mínimo 3 caracteres).").max(500);
+
 export const updateEntrySchema = z.object({
   ...fields,
   id: z.string().uuid(),
+  reason,
   amount: money,
   competenceDate: date,
   dueDate: date,
@@ -112,4 +115,25 @@ export const ltvRecordSchema = z.object({
   source: z.string().trim().min(1, "Informe a origem do valor.").max(300),
   acquisitionCost: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().min(0).multipleOf(0.01).nullable()),
   notes: optionalText(2000),
+});
+
+export const correctPaymentSchema = z.object({
+  type: z.enum(["REVENUE", "EXPENSE"]),
+  paymentId: z.string().uuid(),
+  accountId: z.string().uuid("Escolha a conta financeira."),
+  paidAt: date,
+  reason,
+});
+
+export const reversePaymentSchema = z.object({
+  type: z.enum(["REVENUE", "EXPENSE"]),
+  paymentId: z.string().uuid(),
+  reason,
+});
+
+export const removeEntrySchema = z.object({
+  type: z.enum(["REVENUE", "EXPENSE"]),
+  id: z.string().uuid(),
+  mode: z.enum(["CANCEL", "DELETE"]),
+  reason,
 });

@@ -6,7 +6,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth/require-permission";
 import {
+  correctPayment,
   createEntry,
+  removeEntry,
+  reversePayment,
   createRecurringEntry,
   createTransfer,
   editRecurrence,
@@ -75,4 +78,13 @@ export async function setChecklistAction(item: unknown, done: unknown) {
     const v = z.object({ item: z.enum(CHECKLIST_MANUAL), done: z.boolean() }).parse(input);
     await setChecklistConfirmation(v.item, v.done);
   }, { item, done });
+}
+export async function correctPaymentAction(input: unknown) {
+  return run(correctPayment, input);
+}
+export async function reversePaymentAction(input: unknown) {
+  return run(reversePayment, input);
+}
+export async function removeEntryAction(input: unknown) {
+  return run(removeEntry, input);
 }

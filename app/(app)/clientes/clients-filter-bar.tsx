@@ -62,6 +62,7 @@ export function ClientsFilterBar() {
         <option value="ACTIVE">Ativo</option>
         <option value="PAUSED">Pausado</option>
         <option value="CHURNED">Encerrado</option>
+        <option value="ARCHIVED">Arquivados</option>
       </Select>
     </div>
   );

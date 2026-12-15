@@ -42,6 +42,7 @@ export async function listClients(
   if (parsed.status) {
     query = query.eq("status", parsed.status);
   }
+  query = parsed.archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
 
   const { data, error, count } = await query;
   if (error) {

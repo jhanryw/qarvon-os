@@ -8,6 +8,7 @@ export interface ParsedClientListParams {
   search?: string;
   page: number;
   status?: "ACTIVE" | "PAUSED" | "CHURNED";
+  archived?: boolean;
 }
 
 function getFirst(raw: RawSearchParams, key: string): string | undefined {
@@ -41,5 +42,6 @@ export function parseClientListSearchParams(
     search: parseSearch(getFirst(raw, "search")),
     page: parsePage(getFirst(raw, "page")),
     status: parseStatus(getFirst(raw, "status")),
+    archived: getFirst(raw, "status") === "ARCHIVED" ? true : undefined,
   };
 }

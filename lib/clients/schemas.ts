@@ -47,6 +47,7 @@ export const listClientsSchema = z
     pageSize: z.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
     search: z.string().trim().min(1).optional(),
     status: clientStatusSchema.optional(),
+    archived: z.boolean().optional(), // true = só arquivados; padrão oculta arquivados
   })
   .strict();
 export type ListClientsInput = z.input<typeof listClientsSchema>;

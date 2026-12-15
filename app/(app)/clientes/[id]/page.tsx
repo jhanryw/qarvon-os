@@ -11,7 +11,7 @@ import { listProductionTasks, computeProductionTaskIndicators } from "@/lib/prod
 import { listAdAccountsForClient } from "@/lib/meta-marketing/queries";
 import { AppError } from "@/lib/errors";
 import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
-import { DeleteClientButton } from "@/app/(app)/clientes/[id]/delete-client-button";
+import { LifecyclePanel } from "@/app/(app)/clientes/[id]/lifecycle-panel";
 import { InternalAccountToggle } from "@/app/(app)/clientes/[id]/internal-account-toggle";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
@@ -330,6 +330,8 @@ export default async function ClientPage({ params }: ClientPageProps) {
           <p className="text-sm text-foreground-secondary">
             {client.is_internal ? "Conta interna · " : ""}
             {STATUS_LABEL[client.status]}
+            {client.archived_at ? " · Arquivado" : ""}
+            {client.relationship_ended_at ? ` · encerrado em ${client.relationship_ended_at.split("-").reverse().join("/")}` : ""}
             {client.segment ? ` · ${client.segment}` : ""}
           </p>
         </div>
@@ -338,7 +340,9 @@ export default async function ClientPage({ params }: ClientPageProps) {
             <InternalAccountToggle clientId={client.id} isInternal={client.is_internal} />
           )}
           {canWrite && <EditClientButton client={client} />}
-          {canWrite && <DeleteClientButton client={client} />}
+          {can(profile.role, "clients.classify") && (
+            <LifecyclePanel clientId={client.id} status={client.status} archived={!!client.archived_at} />
+          )}
         </div>
       </div>
 

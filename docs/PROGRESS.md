@@ -3573,3 +3573,12 @@ ordem, no Supabase self-hosted.
 ## 2026-12-14 — Conclusão da primeira etapa financeira (local; não validado na VPS)
 - LTV da carteira (Dashboard e Cockpit), encerramento de série, central de importação CSV, checklist da virada 2027.
 - Pendente: aplicar as quatro migrations do financeiro, deploy e smoke tests (`docs/MIGRATIONS_PENDENTES.md`).
+
+## 2026-12-15 — Masterplan 2027, A1: correção de lançamentos (local; não validado na VPS)
+- Edição com motivo, correção de conta/data de liquidação (estorna + relança), estorno, cancelamento e exclusão auditados em `financial_entry_audit`. Origem exibida: manual, contrato, recorrente, importado.
+- Migration `20261219100000` **pendente** (rollback em `supabase/maintenance/`; teste pgTAP em `supabase/tests/database/financial_entry_corrections.sql`, ainda não executado).
+- Próximos: A2 (clientes), A3 (caixa), depois B (Forms).
+
+## 2026-12-15 — A1 validado; A2 e A3 implementados (local; não validado na VPS)
+- A1 validado em Postgres descartável (2 defeitos corrigidos). A2: encerrar/arquivar/restaurar/excluir cliente (ADMIN, auditado). A3: `/financeiro/caixa` com conferência manual.
+- Migrations pendentes, em ordem: `20261219100000`, `20261220100000`, `20261221100000`. Detalhes: `docs/A1_VALIDACAO.md`, `docs/A2_A3_ENTREGA.md`.

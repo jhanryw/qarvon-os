@@ -49,8 +49,8 @@ insert into public.leads (id, organization_id, name, pipeline_id, stage_id) valu
 -- Grants — 4 assertions
 -- ---------------------------------------------------------------------
 
-select ok(has_function_privilege('authenticated', 'public.close_lead_won(uuid, uuid, numeric, numeric, text)', 'EXECUTE'), 'authenticated tem EXECUTE em close_lead_won');
-select ok(not has_function_privilege('anon', 'public.close_lead_won(uuid, uuid, numeric, numeric, text)', 'EXECUTE'), 'anon não tem EXECUTE em close_lead_won');
+select ok(has_function_privilege('authenticated', 'public.close_lead_won(uuid, uuid, numeric, numeric, text, uuid, uuid[])', 'EXECUTE'), 'authenticated tem EXECUTE em close_lead_won');
+select ok(not has_function_privilege('anon', 'public.close_lead_won(uuid, uuid, numeric, numeric, text, uuid, uuid[])', 'EXECUTE'), 'anon não tem EXECUTE em close_lead_won');
 select ok(has_function_privilege('authenticated', 'public.close_lead_lost(uuid, uuid, uuid, text)', 'EXECUTE'), 'authenticated tem EXECUTE em close_lead_lost');
 select ok(not has_function_privilege('service_role', 'public.close_lead_lost(uuid, uuid, uuid, text)', 'EXECUTE'), 'service_role não tem EXECUTE em close_lead_lost');
 

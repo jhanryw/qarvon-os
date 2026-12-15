@@ -6,6 +6,7 @@ const LINKS = [
   ["/financeiro/lancamentos?type=REVENUE&status=OPEN&from=&to=", "A receber"],
   ["/financeiro/lancamentos?type=EXPENSE&status=OPEN&from=&to=", "A pagar"],
   ["/financeiro/fluxo", "Fluxo de caixa"],
+  ["/financeiro/caixa", "Caixa e conferência"],
   ["/financeiro/contas", "Contas e categorias"],
   ["/financeiro/recorrencias", "Recorrências"],
   ["/financeiro/importar", "Importar"],

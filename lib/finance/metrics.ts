@@ -12,6 +12,8 @@ import {
   sumOpenBalance,
   summarizeRevenueByCategory,
   accountBalances,
+  accountBreakdown,
+  type AccountBreakdown,
   type AccountBase,
   type CashMovement,
   type MrrContract,
@@ -348,7 +350,7 @@ export async function getCashBalance(asOf: string, filter: CashBalanceFilter = {
 
 // Saldo por conta: abertura/saldo inicial + liquidações não estornadas +
 // transferências (que se anulam no total). Ver accountBalances.
-export async function getAccountBalances(asOf: string, filter: CashBalanceFilter = {}): Promise<Map<string, number>> {
+async function loadCashMovements(asOf: string, filter: CashBalanceFilter): Promise<{ accounts: AccountBase[]; movements: CashMovement[] }> {
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
 
@@ -375,7 +377,7 @@ export async function getAccountBalances(asOf: string, filter: CashBalanceFilter
     if (error) throw new AppError("DATABASE_ERROR", "Falha ao calcular saldo de caixa.", error);
     assertRowsNotTruncated(data ?? [], count, label);
     return ((data ?? []) as Array<{ amount: string; paid_at: string; financial_account_id: string }>).map(
-      (p): CashMovement => ({ accountId: p.financial_account_id, date: p.paid_at, amount: p.amount, sign }),
+      (p): CashMovement => ({ accountId: p.financial_account_id, date: p.paid_at, amount: p.amount, sign, kind: sign === 1 ? "RECEIPT" : "PAYMENT" }),
     );
   }
   const receipts = await movements("receivable_payments", 1, "Recebimentos acumulados (saldo de caixa)");
@@ -392,11 +394,22 @@ export async function getAccountBalances(asOf: string, filter: CashBalanceFilter
   const moved = (
     (transfers ?? []) as Array<{ amount: string; transferred_at: string; from_account_id: string; to_account_id: string }>
   ).flatMap((t): CashMovement[] => [
-    { accountId: t.from_account_id, date: t.transferred_at, amount: t.amount, sign: -1 },
-    { accountId: t.to_account_id, date: t.transferred_at, amount: t.amount, sign: 1 },
+    { accountId: t.from_account_id, date: t.transferred_at, amount: t.amount, sign: -1, kind: "TRANSFER_OUT" },
+    { accountId: t.to_account_id, date: t.transferred_at, amount: t.amount, sign: 1, kind: "TRANSFER_IN" },
   ]);
 
-  return accountBalances((accounts ?? []) as AccountBase[], [...receipts, ...payments, ...moved], asOf);
+  return { accounts: (accounts ?? []) as AccountBase[], movements: [...receipts, ...payments, ...moved] };
+}
+
+export async function getAccountBalances(asOf: string, filter: CashBalanceFilter = {}): Promise<Map<string, number>> {
+  const { accounts, movements } = await loadCashMovements(asOf, filter);
+  return accountBalances(accounts, movements, asOf);
+}
+
+// Componentes do saldo por conta (abertura, recebimentos, pagamentos, transferências).
+export async function getAccountBreakdown(asOf: string): Promise<Map<string, AccountBreakdown>> {
+  const { accounts, movements } = await loadCashMovements(asOf, {});
+  return accountBreakdown(accounts, movements, asOf);
 }
 
 export interface DreLine {

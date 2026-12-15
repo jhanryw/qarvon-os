@@ -9,9 +9,6 @@ import {
   updateClient,
   createClientService,
   setServiceTypeDefaultCategory,
-  deleteClient,
-  getClientDeletionBlockers,
-  type ClientDeletionBlocker,
   setClientInternal,
 } from "@/lib/clients/mutations";
 import {
@@ -215,43 +212,6 @@ export async function setClientFollowUpFrequencyAction(input: unknown): Promise<
     }
     console.error("setClientFollowUpFrequencyAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível salvar a frequência de acompanhamento." };
-  }
-}
-
-export interface ClientDeletionActionResult {
-  status: "success" | "error";
-  message?: string;
-  blockers?: ClientDeletionBlocker[];
-}
-
-export async function getClientDeletionBlockersAction(
-  clientId: string,
-): Promise<ClientDeletionActionResult> {
-  try {
-    const blockers = await getClientDeletionBlockers(clientId);
-    return { status: "success", blockers };
-  } catch (error) {
-    if (error instanceof AppError) {
-      return { status: "error", message: friendlyMessage(error.code) };
-    }
-    console.error("getClientDeletionBlockersAction: erro inesperado", error);
-    return { status: "error", message: "Não foi possível verificar as dependências do cliente." };
-  }
-}
-
-export async function deleteClientAction(clientId: string): Promise<ClientDeletionActionResult> {
-  try {
-    await requirePermission("clients.write");
-    await deleteClient(clientId);
-    return { status: "success" };
-  } catch (error) {
-    if (error instanceof AppError) {
-      if (error.code === "UNAUTHENTICATED") redirect("/login");
-      if (error.code === "NO_ACCESS") redirect("/sem-acesso");
-      return { status: "error", message: friendlyMessage(error.code) };
-    }
-    console.error("deleteClientAction: erro inesperado", error);
-    return { status: "error", message: "Não foi possível excluir o cliente." };
   }
 }
 

@@ -28,12 +28,13 @@ export default async function ClientesPage({
       pageSize: PAGE_SIZE,
       search: params.search,
       status: params.status,
+      archived: params.archived,
     });
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
   }
 
-  const hasFilters = Boolean(params.search || params.status);
+  const hasFilters = Boolean(params.search || params.status || params.archived);
   const total = result?.total ?? 0;
 
   return (

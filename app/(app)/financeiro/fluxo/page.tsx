@@ -2,6 +2,7 @@ import { getTenantContext } from "@/lib/auth/tenant-context";
 import { listTransfers } from "@/lib/finance/entries";
 import { getCashFlow } from "@/lib/finance/projection-queries";
 import { ForecastPanel } from "./forecast-panel";
+import { projectedCash } from "@/lib/finance/calculations";
 import { getAccountBalances } from "@/lib/finance/metrics";
 import { listFinancialAccounts } from "@/lib/finance/queries";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
@@ -20,11 +21,7 @@ export default async function CashFlowPage() {
   ]);
   const total = [...balances.values()].reduce((sum, v) => sum + Math.round(v * 100), 0) / 100;
   // saldo projetado parte do caixa de hoje e soma só o que ainda está em aberto
-  const projected = flow.months.reduce<Array<number | null>>((acc, m) => {
-    if (m.month < today.slice(0, 7)) return [...acc, null];
-    const previous = acc.findLast((v) => v !== null) ?? total;
-    return [...acc, Math.round((previous + m.projectedIn - m.projectedOut) * 100) / 100];
-  }, []);
+  const projected = projectedCash(flow.months, total, today);
 
   return (
     <div className="mx-auto max-w-5xl">

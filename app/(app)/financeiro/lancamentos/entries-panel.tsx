@@ -7,16 +7,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { registerPayablePaymentAction, registerReceivablePaymentAction } from "@/lib/finance/actions";
 import {
-  cancelPayableAction,
-  cancelReceivableAction,
-  registerPayablePaymentAction,
-  registerReceivablePaymentAction,
-  reversePayablePaymentAction,
-  reverseReceivablePaymentAction,
-} from "@/lib/finance/actions";
-import { createEntryAction, createRecurringEntryAction, updateEntryAction } from "@/lib/finance/entry-actions";
+  correctPaymentAction,
+  createEntryAction,
+  createRecurringEntryAction,
+  removeEntryAction,
+  reversePaymentAction,
+  updateEntryAction,
+} from "@/lib/finance/entry-actions";
 import { PAYMENT_METHODS } from "@/lib/finance/entry-schemas";
 import type { Entry, EntryFilters, EntryStatus, EntryType } from "@/lib/finance/entries";
 import type { CostCenter, FinancialAccount, FinancialCategory } from "@/lib/finance/queries";
@@ -28,6 +27,13 @@ const STATUS_LABEL: Record<EntryStatus, string> = {
   PARTIAL: "Parcial",
   PAID: "Liquidado",
   CANCELLED: "Cancelado",
+};
+
+const SOURCE_LABEL: Record<Entry["source"], string> = {
+  CONTRACT: "contrato",
+  RECURRENCE: "recorrente",
+  IMPORTED: "importado",
+  MANUAL: "manual",
 };
 
 const money = (v: number | string) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -57,7 +63,12 @@ export function EntriesPanel(props: Props) {
   );
   const [settling, setSettling] = useState<Entry | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<{ title: string; description: string; run: () => Promise<ActionResult> } | null>(null);
+  // operação com motivo obrigatório (trilha de auditoria)
+  const [reasoned, setReasoned] = useState<
+    | { kind: "cancel" | "delete"; entry: Entry }
+    | { kind: "reverse" | "correct"; entry: Entry; paymentId: string }
+    | null
+  >(null);
   const history = entries.find((e) => e.id === historyId) ?? null;
   const activeAccounts = accounts.filter((a) => a.active);
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? "Conta";
@@ -167,7 +178,7 @@ export function EntriesPanel(props: Props) {
                 <td className="px-3 py-2">
                   <p className="text-foreground">{e.description}</p>
                   <p className="text-xs text-foreground-muted">
-                    {[e.clientName ?? "Sem cliente", e.counterparty, `competência ${day(e.competenceDate)}`,
+                    {[e.clientName ?? "Sem cliente", e.counterparty, SOURCE_LABEL[e.source], `competência ${day(e.competenceDate)}`,
                       e.scheduledFor && `agendado ${day(e.scheduledFor)}`].filter(Boolean).join(" · ")}
                   </p>
                 </td>
@@ -192,21 +203,13 @@ export function EntriesPanel(props: Props) {
                     <Button type="button" variant="ghost" onClick={() => setHistoryId(e.id)}>Histórico</Button>
                   )}
                   {e.status !== "CANCELLED" && e.paid === 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() =>
-                        setConfirming({
-                          title: "Cancelar lançamento",
-                          description: `"${e.description}" deixa de contar nas métricas. O registro é preservado.`,
-                          run: () =>
-                            e.type === "REVENUE"
-                              ? cancelReceivableAction({ receivableId: e.id })
-                              : cancelPayableAction({ payableId: e.id }),
-                        })
-                      }
-                    >
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "cancel", entry: e })}>
                       Cancelar
+                    </Button>
+                  )}
+                  {(e.source === "MANUAL" || e.source === "IMPORTED") && e.payments.length === 0 && (
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "delete", entry: e })}>
+                      Excluir
                     </Button>
                   )}
                 </td>
@@ -280,22 +283,14 @@ export function EntriesPanel(props: Props) {
                   {p.reversed_at && " (estornado)"}
                 </span>
                 {!p.reversed_at && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() =>
-                      setConfirming({
-                        title: "Estornar liquidação",
-                        description: "O status do lançamento será recalculado a partir das demais liquidações.",
-                        run: () =>
-                          history.type === "REVENUE"
-                            ? reverseReceivablePaymentAction({ paymentId: p.id })
-                            : reversePayablePaymentAction({ paymentId: p.id }),
-                      })
-                    }
-                  >
-                    Estornar
-                  </Button>
+                  <span className="whitespace-nowrap">
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "correct", entry: history, paymentId: p.id })}>
+                      Corrigir
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "reverse", entry: history, paymentId: p.id })}>
+                      Estornar
+                    </Button>
+                  </span>
                 )}
               </li>
             ))}
@@ -303,15 +298,62 @@ export function EntriesPanel(props: Props) {
         )}
       </Sheet>
 
-      <ConfirmDialog
-        open={confirming !== null}
-        title={confirming?.title ?? ""}
-        description={confirming?.description ?? ""}
-        confirmLabel="Confirmar"
-        pending={pending}
-        onConfirm={() => confirming && (submit(confirming.run, () => {}), setConfirming(null))}
-        onClose={() => setConfirming(null)}
-      />
+      <Sheet
+        open={reasoned !== null}
+        onClose={() => setReasoned(null)}
+        title={
+          reasoned?.kind === "cancel" ? "Cancelar lançamento"
+            : reasoned?.kind === "delete" ? "Excluir lançamento"
+              : reasoned?.kind === "reverse" ? "Estornar liquidação" : "Corrigir liquidação"
+        }
+      >
+        {reasoned && (
+          <form
+            className="space-y-3"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              const data = new FormData(ev.currentTarget);
+              const base = { type: reasoned.entry.type, reason: data.get("reason") };
+              submit(
+                () =>
+                  !("paymentId" in reasoned)
+                    ? removeEntryAction({ ...base, id: reasoned.entry.id, mode: reasoned.kind === "cancel" ? "CANCEL" : "DELETE" })
+                    : reasoned.kind === "reverse"
+                      ? reversePaymentAction({ ...base, paymentId: reasoned.paymentId })
+                      : correctPaymentAction({ ...base, paymentId: reasoned.paymentId, accountId: data.get("accountId"), paidAt: data.get("paidAt") }),
+                () => setReasoned(null),
+              );
+            }}
+          >
+            {alert}
+            <p className="text-sm text-foreground">
+              {reasoned.entry.description}.{" "}
+              {reasoned.kind === "cancel" && "Deixa de contar nas métricas; o registro é preservado."}
+              {reasoned.kind === "delete" && "Remove o lançamento (sem histórico de pagamento). Só a trilha de auditoria permanece. Não pode ser desfeito."}
+              {reasoned.kind === "reverse" && "O pagamento original é mantido como estornado e o status é recalculado."}
+              {reasoned.kind === "correct" && "Estorna o pagamento e registra outro com o mesmo valor, na mesma operação."}
+            </p>
+            {reasoned.kind === "correct" && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Conta correta">
+                  <Select name="accountId" required>
+                    {activeAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Data efetiva correta">
+                  <Input name="paidAt" type="date" max={today} defaultValue={today} required />
+                </Field>
+              </div>
+            )}
+            <Field label="Motivo (obrigatório)">
+              <Input name="reason" required minLength={3} maxLength={500} />
+            </Field>
+            <Button type="submit" disabled={pending}>Confirmar</Button>
+          </form>
+        )}
+      </Sheet>
     </div>
   );
 }
@@ -494,6 +536,11 @@ function EntryForm({
         <p className="text-xs text-foreground-muted">
           O lançamento de cada mês é criado por &quot;Gerar contas do mês&quot; ou pela rotina automática, sempre como pendente.
         </p>
+      )}
+      {entry && (
+        <Field label="Motivo da alteração (obrigatório)">
+          <Input name="reason" required minLength={3} maxLength={500} />
+        </Field>
       )}
       <Button type="submit" disabled={pending}>Salvar</Button>
     </form>

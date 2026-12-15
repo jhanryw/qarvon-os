@@ -25,8 +25,8 @@ export async function getPortfolio(): Promise<Portfolio> {
   };
 
   const [clients, records, contracts, splits, categories, entries, projection] = await Promise.all([
-    select<{ id: string; trade_name: string; status: "ACTIVE" | "PAUSED" | "CHURNED"; segment: string | null; is_internal: boolean; relationship_started_at: string | null }>(
-      "clients", "id, trade_name, status, segment, is_internal, relationship_started_at"),
+    select<{ id: string; trade_name: string; status: "ACTIVE" | "PAUSED" | "CHURNED"; segment: string | null; is_internal: boolean; relationship_started_at: string | null; relationship_ended_at: string | null }>(
+      "clients", "id, trade_name, status, segment, is_internal, relationship_started_at, relationship_ended_at"),
     select<LtvRecord & { client_id: string; acquisition_cost: string | null; reverted_at: string | null }>("client_ltv_records", "*"),
     select<PortfolioContract>("contracts", "client_id, status, billing_type, starts_at, ends_at"),
     select<{ receivable_id: string; category_id: string | null; amount: string }>("receivable_category_splits", "receivable_id, category_id, amount"),
@@ -45,6 +45,7 @@ export async function getPortfolio(): Promise<Portfolio> {
     clients: clients.map((c) => ({
       id: c.id, name: c.trade_name, status: c.status, segment: c.segment, isInternal: c.is_internal,
       relationshipStartedAt: c.relationship_started_at,
+      relationshipEndedAt: c.relationship_ended_at,
     })),
     records: records.filter((r) => !r.reverted_at).sort((a, b) => b.created_at.localeCompare(a.created_at)),
     contracts,

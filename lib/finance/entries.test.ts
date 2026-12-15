@@ -84,3 +84,24 @@ describe("lançamentos", () => {
     expect(transferSchema.safeParse({ fromAccountId: id, toAccountId: id, amount: 1, transferredAt: "2027-01-01" }).success).toBe(false);
   });
 });
+
+import { accountBreakdown, projectedCash } from "@/lib/finance/calculations";
+
+describe("A3 — composição do saldo por conta", () => {
+  const acc = [{ id: "a", initial_balance: "100", opening_balance: "1000", opening_date: "2027-01-01" }];
+  const mv: CashMovement[] = [
+    { accountId: "a", date: "2026-12-20", amount: "999", sign: 1, kind: "RECEIPT" }, // anterior à abertura: ignorado
+    { accountId: "a", date: "2027-01-05", amount: "300.10", sign: 1, kind: "RECEIPT" },
+    { accountId: "a", date: "2027-01-06", amount: "50", sign: -1, kind: "PAYMENT" },
+    { accountId: "a", date: "2027-01-07", amount: "20", sign: 1, kind: "TRANSFER_IN" },
+    { accountId: "a", date: "2027-01-08", amount: "10", sign: -1, kind: "TRANSFER_OUT" },
+  ];
+  it("soma dos componentes = saldo de accountBalances", () => {
+    const b = accountBreakdown(acc, mv, "2027-01-31").get("a")!;
+    expect(b).toMatchObject({ opening: 1000, receipts: 300.1, payments: 50, transfersIn: 20, transfersOut: 10 });
+    expect(b.balance).toBe(accountBalances(acc, mv, "2027-01-31").get("a"));
+  });
+  it("caixa projetado parte do saldo de hoje e ignora meses passados", () => {
+    expect(projectedCash([{ month: "2026-12", projectedIn: 5, projectedOut: 0 }, { month: "2027-01", projectedIn: 100, projectedOut: 40 }], 500, "2027-01-10")).toEqual([null, 560]);
+  });
+});

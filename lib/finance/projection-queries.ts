@@ -89,7 +89,7 @@ export async function getProjection(horizonDays = 365): Promise<{ today: string;
       open: Math.max(Math.round((e.amount - e.paid) * 100), 0) / 100,
       label: e.description,
       clientId: e.clientId,
-      source: e.source,
+      source: e.source === "IMPORTED" ? "MANUAL" : e.source,
     })),
   });
   return { today, events };

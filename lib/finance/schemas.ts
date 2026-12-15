@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const createFinancialAccountSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  type: z.enum(["BANK", "CASH", "DIGITAL_WALLET"]),
+  type: z.enum(["BANK", "CASH", "DIGITAL_WALLET", "RESERVE"]),
   initialBalance: z.coerce.number().default(0),
 });
 export type CreateFinancialAccountInput = z.infer<typeof createFinancialAccountSchema>;

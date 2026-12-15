@@ -703,6 +703,10 @@ export type Database = {
           notes: string | null
           organization_id: string
           relationship_started_at: string | null
+          archived_at: string | null
+          archived_by: string | null
+          relationship_ended_at: string | null
+          end_reason: string | null
           segment: string | null
           status: Database["public"]["Enums"]["client_status"]
           tax_id: string | null
@@ -725,6 +729,10 @@ export type Database = {
           notes?: string | null
           organization_id: string
           relationship_started_at?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
+          relationship_ended_at?: string | null
+          end_reason?: string | null
           segment?: string | null
           status?: Database["public"]["Enums"]["client_status"]
           tax_id?: string | null
@@ -747,6 +755,10 @@ export type Database = {
           notes?: string | null
           organization_id?: string
           relationship_started_at?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
+          relationship_ended_at?: string | null
+          end_reason?: string | null
           segment?: string | null
           status?: Database["public"]["Enums"]["client_status"]
           tax_id?: string | null

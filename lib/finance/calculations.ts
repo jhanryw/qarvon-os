@@ -114,11 +114,13 @@ export interface AccountBase {
   opening_balance?: string | null;
   opening_date?: string | null;
 }
+export type CashMovementKind = "RECEIPT" | "PAYMENT" | "TRANSFER_IN" | "TRANSFER_OUT";
 export interface CashMovement {
   accountId: string;
   date: string;
   amount: string;
   sign: 1 | -1;
+  kind?: CashMovementKind;
 }
 
 // 28. Saldo por conta em `asOf`. A partir da data de abertura vale o saldo de
@@ -136,6 +138,51 @@ export function accountBalances(accounts: AccountBase[], movements: CashMovement
     result.set(account.id, cents / 100);
   }
   return result;
+}
+
+export interface AccountBreakdown {
+  opening: number; // saldo de abertura (ou saldo inicial histórico, sem abertura)
+  receipts: number;
+  payments: number;
+  transfersIn: number;
+  transfersOut: number;
+  balance: number;
+}
+
+// Mesma regra de accountBalances, separando os componentes (soma = saldo).
+export function accountBreakdown(accounts: AccountBase[], movements: CashMovement[], asOf: string): Map<string, AccountBreakdown> {
+  const result = new Map<string, AccountBreakdown>();
+  for (const account of accounts) {
+    const useOpening = !!account.opening_date && asOf >= account.opening_date;
+    const cents = { receipts: 0, payments: 0, transfersIn: 0, transfersOut: 0 };
+    for (const m of movements) {
+      if (m.accountId !== account.id || m.date > asOf || (useOpening && m.date < account.opening_date!)) continue;
+      const value = toCents(m.amount);
+      if (m.kind === "RECEIPT") cents.receipts += value;
+      else if (m.kind === "PAYMENT") cents.payments += value;
+      else if (m.kind === "TRANSFER_IN") cents.transfersIn += value;
+      else cents.transfersOut += value;
+    }
+    const opening = toCents(useOpening ? account.opening_balance : account.initial_balance);
+    result.set(account.id, {
+      opening: opening / 100,
+      receipts: cents.receipts / 100,
+      payments: cents.payments / 100,
+      transfersIn: cents.transfersIn / 100,
+      transfersOut: cents.transfersOut / 100,
+      balance: (opening + cents.receipts - cents.payments + cents.transfersIn - cents.transfersOut) / 100,
+    });
+  }
+  return result;
+}
+
+// Caixa projetado por mês: parte do saldo de hoje e soma só o que está em aberto.
+export function projectedCash(months: Array<{ month: string; projectedIn: number; projectedOut: number }>, total: number, today: string): Array<number | null> {
+  return months.reduce<Array<number | null>>((acc, m) => {
+    if (m.month < today.slice(0, 7)) return [...acc, null];
+    const previous = acc.findLast((v) => v !== null) ?? total;
+    return [...acc, Math.round((previous + m.projectedIn - m.projectedOut) * 100) / 100];
+  }, []);
 }
 
 export interface FlowTitle {

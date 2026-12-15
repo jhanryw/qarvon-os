@@ -11,6 +11,7 @@ export interface PortfolioClient {
   segment: string | null;
   isInternal: boolean;
   relationshipStartedAt: string | null;
+  relationshipEndedAt?: string | null;
 }
 
 export interface PortfolioReceipt {
@@ -87,7 +88,7 @@ export function computePortfolio(input: {
       horizonEnd: today,
     });
     // encerrado: fim = último término de contrato; sem isso, permanência desconhecida
-    const end = client.status === "CHURNED" ? (contracts.map((c) => c.ends_at).filter(Boolean) as string[]).sort().at(-1) : today;
+    const end = client.status === "CHURNED" ? client.relationshipEndedAt ?? (contracts.map((c) => c.ends_at).filter(Boolean) as string[]).sort().at(-1) : today;
     const tenure = start && end ? relationshipMonths(start, end) : null;
     const cac = record?.acquisition_cost ? Number(record.acquisition_cost) : 0;
     return { client, complete, total: ltv.total, tenure, cac, cutoff, receipts };

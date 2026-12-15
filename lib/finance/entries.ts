@@ -7,11 +7,14 @@ import { assertRowsNotTruncated } from "@/lib/supabase/row-integrity";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { sumMoney, type FlowPayment } from "@/lib/finance/calculations";
 import {
+  correctPaymentSchema,
   createEntrySchema,
   editRecurrenceSchema,
   ltvRecordSchema,
   openingBalanceSchema,
   recurringEntrySchema,
+  removeEntrySchema,
+  reversePaymentSchema,
   transferSchema,
   updateCategorySchema,
   updateEntrySchema,
@@ -50,7 +53,7 @@ export interface Entry {
   status: EntryStatus;
   // gerado por contrato/recorrência: valor, competência e cliente não mudam
   generated: boolean;
-  source: "CONTRACT" | "RECURRENCE" | "MANUAL";
+  source: "CONTRACT" | "RECURRENCE" | "IMPORTED" | "MANUAL";
   payments: EntryPayment[];
 }
 
@@ -151,6 +154,22 @@ async function fetchTitles(type: EntryType, filters: EntryFilters): Promise<Titl
   return data as TitleRow[];
 }
 
+// lançamentos criados pela central de importação (lote aplicado)
+async function importedIds(ids: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  const supabase = await db();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase
+      .from("import_batch_items")
+      .select("entity_id")
+      .in("entity", ["REVENUE", "EXPENSE"])
+      .in("entity_id", ids.slice(i, i + 150));
+    if (error) throw new AppError("DATABASE_ERROR", "Falha ao consultar a origem dos lançamentos.", error);
+    for (const r of data ?? []) found.add(r.entity_id as string);
+  }
+  return found;
+}
+
 export async function listEntries(filters: EntryFilters = {}): Promise<Entry[]> {
   const { organization } = await getTenantContext();
   const today = dateInTimezone(organization.timezone);
@@ -158,8 +177,10 @@ export async function listEntries(filters: EntryFilters = {}): Promise<Entry[]> 
   const groups = await Promise.all(
     types.map(async (type) => (await fetchTitles(type, filters)).map((row) => toEntry(type, row, today))),
   );
-  return groups
-    .flat()
+  const flat = groups.flat();
+  const imported = await importedIds(flat.filter((e) => e.source === "MANUAL").map((e) => e.id));
+  return flat
+    .map((e) => (imported.has(e.id) ? { ...e, source: "IMPORTED" as const } : e))
     .filter((e) => !filters.status || filters.status === "OPEN" || e.status === filters.status)
     .filter((e) => !filters.accountId || e.payments.some((p) => !p.reversed_at && p.financial_account_id === filters.accountId))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -189,8 +210,13 @@ function fail(message: string, error: { message: string; code?: string }): never
   const known: Record<string, string> = {
     QARVON_FUTURE_PAYMENT: "A data efetiva não pode ser futura. Use \"Agendado\".",
     QARVON_CATEGORY_KIND: "A categoria não corresponde ao tipo do lançamento.",
-    QARVON_HAS_PAYMENTS: "Há pagamentos registrados: estorne antes de cancelar ou reduzir o valor.",
+    QARVON_HAS_PAYMENTS: "Há pagamentos registrados (inclusive estornados): estorne antes de cancelar ou reduzir o valor; exclusão só sem histórico de pagamento.",
     QARVON_ACCOUNT_INACTIVE: "Conta financeira inativa ou inexistente.",
+    QARVON_GENERATED_LOCKED: "Lançamento gerado por contrato ou recorrência: valor, competência e cliente não mudam. Cancele ou edite a recorrência.",
+    QARVON_ENTRY_CANCELLED: "Lançamento cancelado não é alterado.",
+    QARVON_PAYMENT_ALREADY_REVERSED: "Este pagamento já foi estornado.",
+    QARVON_FORBIDDEN: "Apenas administradores podem executar esta ação.",
+    QARVON_NOT_FOUND: "Registro não encontrado.",
     QARVON_INTERNAL_CLIENT: "Contas internas não recebem receita comercial: lance sem cliente.",
   };
   const found = Object.keys(known).find((code) => error.message?.includes(code));
@@ -226,37 +252,75 @@ export async function createEntry(input: unknown): Promise<void> {
 
 export async function updateEntry(input: unknown): Promise<void> {
   const e = updateEntrySchema.parse(input);
-  const { organizationId } = await getTenantContext();
   const supabase = await db();
-  const table = e.type === "REVENUE" ? "receivables" : "payables";
-  const { data: current, error: readError } = await supabase
-    .from(table)
-    .select("*")
-    .eq("organization_id", organizationId)
-    .eq("id", e.id)
-    .maybeSingle();
-  if (readError) fail("Falha ao consultar o lançamento.", readError);
-  if (!current) throw new AppError("NOT_FOUND", "Lançamento não encontrado.");
-  if (current.status === "CANCELLED") throw new AppError("VALIDATION_ERROR", "Lançamento cancelado não é editado.");
-  const generated = !!(current.contract_id || current.recurring_template_id || current.recurring_expense_template_id);
-  const { error } = await supabase
-    .from(table)
-    .update({
+  // diff, auditoria e regras de título gerado ficam na RPC (atômica)
+  const { error } = await supabase.rpc("update_financial_entry", {
+    p_type: e.type,
+    p_id: e.id,
+    p_changes: {
       description: e.description,
       category_id: e.categoryId,
+      client_id: e.clientId ?? null,
+      counterparty: e.counterparty ?? null,
       payment_method: e.paymentMethod ?? null,
       notes: e.notes ?? null,
+      cost_center_id: e.type === "EXPENSE" ? (e.costCenterId ?? null) : null,
+      amount: e.amount,
+      competence_date: e.competenceDate,
       due_date: e.dueDate,
       scheduled_for: e.scheduledFor ?? null,
-      ...(e.type === "REVENUE"
-        ? { counterparty: e.counterparty ?? null }
-        : { supplier_name: e.counterparty ?? null, cost_center_id: e.costCenterId ?? null }),
-      // chave de idempotência de contratos/recorrências
-      ...(generated ? {} : { amount: e.amount, competence_date: e.competenceDate, client_id: e.clientId ?? null }),
-    })
-    .eq("organization_id", organizationId)
-    .eq("id", e.id);
+    },
+    p_reason: e.reason,
+  });
   if (error) fail("Falha ao salvar o lançamento.", error);
+}
+
+export async function correctPayment(input: unknown): Promise<void> {
+  const v = correctPaymentSchema.parse(input);
+  const { error } = await (await db()).rpc("correct_entry_payment", {
+    p_type: v.type, p_payment_id: v.paymentId, p_account_id: v.accountId, p_paid_at: v.paidAt, p_reason: v.reason,
+  });
+  if (error) fail("Falha ao corrigir o pagamento.", error);
+}
+
+export async function reversePayment(input: unknown): Promise<void> {
+  const v = reversePaymentSchema.parse(input);
+  const { error } = await (await db()).rpc("reverse_entry_payment", {
+    p_type: v.type, p_payment_id: v.paymentId, p_reason: v.reason,
+  });
+  if (error) fail("Falha ao estornar o pagamento.", error);
+}
+
+export async function removeEntry(input: unknown): Promise<void> {
+  const v = removeEntrySchema.parse(input);
+  const { error } = await (await db()).rpc("remove_financial_entry", {
+    p_type: v.type, p_id: v.id, p_mode: v.mode, p_reason: v.reason,
+  });
+  if (error) fail("Falha ao concluir a operação.", error);
+}
+
+export interface EntryAuditRow {
+  id: string;
+  action: string;
+  changes: Record<string, unknown>;
+  reason: string;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export async function listEntryAudit(entryId: string): Promise<EntryAuditRow[]> {
+  const { organizationId } = await getTenantContext();
+  const { data, error } = await (await db())
+    .from("financial_entry_audit")
+    .select("id, action, changes, reason, created_at, actor:profiles(name)")
+    .eq("organization_id", organizationId)
+    .eq("entry_id", entryId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) fail("Falha ao consultar o histórico.", error);
+  return (data ?? []).map((r: { id: string; action: string; changes: Record<string, unknown>; reason: string; created_at: string; actor: { name: string } | null }) => ({
+    id: r.id, action: r.action, changes: r.changes, reason: r.reason, actorName: r.actor?.name ?? null, createdAt: r.created_at,
+  }));
 }
 
 export async function createRecurringEntry(input: unknown): Promise<void> {

@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors";
 // Fase 7 (Financeiro, migrations 20261207100000-100200). Tipagem local
 // mínima — mesmo padrão de lib/contracts/queries.ts — porque as tabelas
 // ainda não existem em types/database.ts (regen pendente).
-export type FinancialAccountType = "BANK" | "CASH" | "DIGITAL_WALLET";
+export type FinancialAccountType = "BANK" | "CASH" | "DIGITAL_WALLET" | "RESERVE";
 export type FinancialCategoryKind = "REVENUE" | "EXPENSE";
 export type FinancialCategoryDreGroup = "GROSS_REVENUE" | "DEDUCTION" | "DIRECT_COST" | "OPERATING_EXPENSE" | "NON_OPERATING";
 export type ReceivableStatus = "PENDING" | "PARTIALLY_PAID" | "PAID" | "CANCELLED";

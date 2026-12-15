@@ -175,6 +175,7 @@ export function FinanceSetupPanel({
             <option value="BANK">Banco</option>
             <option value="CASH">Caixa</option>
             <option value="DIGITAL_WALLET">Conta digital</option>
+            <option value="RESERVE">Reserva financeira</option>
           </Select>
           <Input inputMode="decimal" placeholder="Saldo inicial" value={accountBalance} onChange={(e) => setAccountBalance(e.target.value)} className="w-32" />
           <Button type="button" onClick={handleCreateAccount}>Adicionar</Button>
