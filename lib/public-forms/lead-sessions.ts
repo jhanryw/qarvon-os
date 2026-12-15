@@ -17,6 +17,7 @@ export interface LeadFormSession {
   startedAt: string;
   lastActivityAt: string;
   calendarRedirectAt: string | null;
+  promotionalConsent: boolean | null;
   events: Array<{ type: string; status: string; applied: boolean; at: string }>;
 }
 
@@ -39,6 +40,7 @@ export async function listLeadFormSessionsAction(leadId: string): Promise<{ stat
     const { data: events } = ids.length
       ? await db.from("form_events").select("session_id, event_type, qualification_status, applied, received_at").in("session_id", ids).order("received_at")
       : { data: [] };
+    const { data: consents } = ids.length ? await db.from("form_consents").select("session_id, purpose, granted").in("session_id", ids) : { data: [] };
     const { data: catalog } = ids.length
       ? await db.from("form_catalog").select("id, slug, name, version_id, version_label")
       : { data: [] };
@@ -52,12 +54,33 @@ export async function listLeadFormSessionsAction(leadId: string): Promise<{ stat
           qualification: r.qualification_status, disqualificationReason: r.disqualification_reason,
           answers: r.answers ?? {}, attribution: r.attribution_last, firstAttribution: r.attribution_first,
           startedAt: r.started_at, lastActivityAt: r.last_activity_at, calendarRedirectAt: r.calendar_redirect_at,
+          promotionalConsent: ((consents ?? []) as Array<{ session_id: string; purpose: string; granted: boolean }>).find((c) => c.session_id === r.id && c.purpose === "PROMOTIONAL")?.granted ?? null,
           events: ((events ?? []) as Array<Record<string, any>>) // eslint-disable-line @typescript-eslint/no-explicit-any
             .filter((e) => e.session_id === r.id)
             .map((e) => ({ type: e.event_type, status: e.qualification_status, applied: e.applied, at: e.received_at })),
         };
       }),
     };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export interface LeadContactInfo {
+  blockedAt: string | null; blockReason: string | null;
+  appointments: Array<{ id: string; title: string; startsAt: string; status: string; attendance: string }>;
+}
+export async function getLeadContactInfoAction(leadId: string): Promise<{ status: "success" | "error"; info?: LeadContactInfo }> {
+  try {
+    await requirePermission("forms.responses");
+    const id = z.string().uuid().parse(leadId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- colunas novas fora de types/database.ts
+    const db = (await createClient()) as any;
+    const { data: lead, error } = await db.from("leads").select("contact_blocked_at, contact_block_reason").eq("id", id).maybeSingle();
+    if (error || !lead) return { status: "error" };
+    const { data: appts } = await db.from("appointments").select("id, title, starts_at, status, attendance").eq("lead_id", id).order("starts_at", { ascending: false }).limit(10);
+    return { status: "success", info: { blockedAt: lead.contact_blocked_at, blockReason: lead.contact_block_reason,
+      appointments: ((appts ?? []) as Array<{ id: string; title: string; starts_at: string; status: string; attendance: string }>).map((a) => ({ id: a.id, title: a.title, startsAt: a.starts_at, status: a.status, attendance: a.attendance })) } };
   } catch {
     return { status: "error" };
   }

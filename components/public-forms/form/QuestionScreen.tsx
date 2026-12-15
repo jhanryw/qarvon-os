@@ -16,6 +16,11 @@ export function QuestionScreen({ question, value, onBack, onAnswer }: QuestionSc
   return (
     <StepShell onBack={onBack} question={question.question} helperText={question.helperText}>
       <FieldComponent question={question} value={value} onSubmit={onAnswer} />
+      {question.optional && (
+        <button type="button" onClick={() => onAnswer("")} className="mt-3 text-sm text-neutral-500 underline">
+          Pular esta pergunta
+        </button>
+      )}
     </StepShell>
   );
 }

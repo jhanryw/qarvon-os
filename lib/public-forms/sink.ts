@@ -67,6 +67,14 @@ export function createSupabaseSink(client: RpcClient, now: () => number = Date.n
         await Promise.resolve(client.rpc("record_form_ingest_failure", { p_slug: payload.form.slug, p_reason: "ingest_rpc_error" })).catch(() => undefined);
         throw new FormPersistenceError("ingest");
       }
+      const privacy = resolved.config.privacy;
+      if (payload.consent && privacy && payload.consent.notice_version === privacy.noticeVersion) {
+        const { error: consentError } = await client.rpc("record_form_consent", {
+          p_version_id: resolved.versionId, p_session_key: payload.session_id,
+          p_notice_version: payload.consent.notice_version, p_promotional: privacy.promotionalOption && payload.consent.promotional,
+        });
+        if (consentError) throw new FormPersistenceError("consent");
+      }
       const r = data as { lead_id: string | null; duplicate: boolean };
       return { leadId: r.lead_id, duplicate: r.duplicate };
     },

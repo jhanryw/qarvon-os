@@ -123,3 +123,25 @@ export async function importFormsAction(): Promise<ActionResult & { results?: Ar
     return { status: "error", message: "Não foi possível importar os formulários." };
   }
 }
+
+export async function setFormDimensionsAction(formId: string, input: { macro: string; sub: string; specialtyQuestionId: string }) {
+  return run("forms.manage", async () => {
+    const { error } = await (await db()).rpc("set_form_dimensions", { p_form_id: uuid.parse(formId), p_macro: input.macro.slice(0, 80), p_sub: input.sub.slice(0, 80), p_specialty_question_id: input.specialtyQuestionId.slice(0, 60) });
+    revalidatePath(`/forms/${formId}`);
+    return error ? fail(error) : { status: "success" };
+  });
+}
+
+export async function setContactBlockAction(leadId: string, blocked: boolean, reason: string) {
+  return run("forms.responses", async () => {
+    const { error } = await (await db()).rpc("set_lead_contact_block", { p_lead_id: uuid.parse(leadId), p_blocked: blocked, p_reason: reason.slice(0, 300) });
+    return error ? fail(error) : { status: "success" };
+  });
+}
+
+export async function setAttendanceAction(appointmentId: string, attendance: "ATTENDED" | "NO_SHOW" | "PENDING") {
+  return run("forms.responses", async () => {
+    const { error } = await (await db()).rpc("set_appointment_attendance", { p_appointment_id: uuid.parse(appointmentId), p_attendance: z.enum(["ATTENDED", "NO_SHOW", "PENDING"]).parse(attendance) });
+    return error ? { status: "error", message: "Não foi possível registrar (só reuniões confirmadas que já começaram)." } : { status: "success" };
+  });
+}

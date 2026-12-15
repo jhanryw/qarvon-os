@@ -94,6 +94,7 @@ describe("isolamento por domínio", () => {
     expect(routeForHost("form.qarvon.com", "/sofa", pub, () => false)).toEqual({ action: "notfound" });
     expect(routeForHost("form.qarvon.com:443", "/f/sofa", pub)).toEqual({ action: "public" });
     expect(routeForHost("form.qarvon.com", "/api/forms/progress", pub)).toEqual({ action: "public" });
+    expect(routeForHost("form.qarvon.com", "/api/forms/schedule", pub)).toEqual({ action: "public" });
     for (const p of ["/clientes", "/financeiro/caixa", "/login", "/api/jobs/x", "/api/integrations/leads", "/dashboard", "/agendar/abc", "/api/contratos", "/", "/../etc"]) {
       expect(routeForHost("form.qarvon.com", p, pub)).toEqual({ action: "notfound" });
     }

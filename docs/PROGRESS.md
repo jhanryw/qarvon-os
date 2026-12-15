@@ -3591,3 +3591,6 @@ Migration `20261222100000_public_forms` (+ rollback), sink Supabase, slugs dinâ
 
 ## B3 — Forms: gerenciador, editor, preview e respostas (local, não commitado)
 Migration `20261223100000_form_manager` (+ rollback). Detalhes e limitações: `docs/forms/B3_GERENCIADOR.md`. Validado em Postgres descartável, typecheck, lint, 807 testes e build; **não validado na aplicação hospedada**.
+
+## B4 — Forms: analytics, agendamento nativo, preferências de contato, preparação Meta (local, não commitado)
+Migration `20261224100000_forms_analytics` (+ rollback testado). Detalhes, definições, procedimento `form.qarvon.com` e limitações: `docs/forms/B4_ANALYTICS_AGENDAMENTO.md`. Validado em Postgres descartável, typecheck, lint, testes unitários e build; **não validado na aplicação hospedada**. Meta: apenas preparação (sem envio). CAC completo e visitas: indisponíveis por definição.

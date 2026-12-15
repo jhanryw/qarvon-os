@@ -22,6 +22,8 @@ interface BaseQuestion {
   question: string;
   /** Texto explicativo exibido acima da pergunta (ex.: aviso de investimento mínimo). */
   helperText?: string;
+  /** Pergunta opcional: o visitante pode pular. Nunca em name/whatsapp. */
+  optional?: boolean;
 }
 
 export interface TextQuestion extends BaseQuestion {
@@ -76,6 +78,8 @@ export interface FormConfig {
     ctaText?: string;
   };
   /** Agendamento após qualificação. Ausente = redirecionamento externo legado (Cal.com padrão). */
+  /** Aviso de privacidade exibido na capa e preferência de contato promocional. */
+  privacy?: { noticeVersion: string; noticeText: string; promotionalOption: boolean };
   scheduling?: {
     mode: "external" | "native" | "none";
     /** Destino externo (https, host autorizado). */

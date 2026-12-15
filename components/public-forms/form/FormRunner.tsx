@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { FormConfig } from "@/lib/public-forms/forms";
 import type { AnswerValue } from "@/lib/public-forms/forms/answers";
 import { useFormMachine } from "@/lib/public-forms/hooks/useFormMachine";
@@ -24,6 +25,13 @@ export function FormRunner({ form }: { form: FormConfig }) {
   const machine = useFormMachine(form);
   const { context, start, back, confirm } = machine;
 
+  const consentKey = `qarvon_form_consent:${form.slug}`;
+  const [promotional, setPromotional] = useState<boolean>(() => typeof window !== "undefined" && window.localStorage.getItem(consentKey) === "1");
+  function changePromotional(value: boolean) {
+    setPromotional(value);
+    try { window.localStorage.setItem(consentKey, value ? "1" : "0"); } catch { /* storage indisponível */ }
+  }
+
   const { handleAnswer, qualificationSync, retryQualification, sendCalendarRedirect } = useWebhookSync({
     form,
     context,
@@ -36,6 +44,7 @@ export function FormRunner({ form }: { form: FormConfig }) {
     enqueueEvent: machine.enqueueEvent,
     dequeueEvent: machine.dequeueEvent,
     markEventAttempt: machine.markEventAttempt,
+    consent: form.privacy ? { notice_version: form.privacy.noticeVersion, promotional: form.privacy.promotionalOption && promotional } : undefined,
   });
 
   const { handleStart, trackFormStep, trackScheduleIntent } = useMetaPixelSync({
@@ -79,7 +88,7 @@ export function FormRunner({ form }: { form: FormConfig }) {
 
   return (
     <div style={themeVars} className="min-h-screen bg-white">
-      {context.state === "cover" && <CoverScreen cover={form.cover} onStart={handleCoverStart} />}
+      {context.state === "cover" && <CoverScreen cover={form.cover} onStart={handleCoverStart} privacy={form.privacy} promotional={promotional} onPromotionalChange={changePromotional} />}
 
       {context.state === "question" && currentQuestion && (
         <QuestionScreen
@@ -107,7 +116,7 @@ export function FormRunner({ form }: { form: FormConfig }) {
           screen={form.qualifiedScreen}
           status={scheduleStatus}
           onScheduleClick={() => void handleScheduleClick()}
-          hideSchedule={form.scheduling?.mode === "none" || form.scheduling?.mode === "native"}
+          hideSchedule={form.scheduling?.mode === "none"}
         />
       )}
     </div>

@@ -23,7 +23,7 @@ export function PreviewRunner({ form }: { form: FormConfig }) {
         <span>PREVIEW — nada é gravado, nenhum lead é criado, nenhuma integração é acionada.</span>
         <button className="underline" onClick={() => { setCtx(createInitialContext()); setNote(null); }}>Reiniciar</button>
       </div>
-      {ctx.state === "cover" && <CoverScreen cover={form.cover} onStart={() => setCtx(transition(ctx, { type: "START" }, form.questions))} />}
+      {ctx.state === "cover" && <CoverScreen cover={form.cover} privacy={form.privacy} onStart={() => setCtx(transition(ctx, { type: "START" }, form.questions))} />}
       {ctx.state === "question" && q && (
         <QuestionScreen key={ctx.questionIndex} question={q} value={ctx.answers[q.id]} onBack={() => setCtx(transition(ctx, { type: "BACK" }, form.questions))}
           onAnswer={(value: AnswerValue) => setCtx(transition(ctx, { type: "ANSWER", questionId: q.id, value }, form.questions))} />
@@ -31,8 +31,8 @@ export function PreviewRunner({ form }: { form: FormConfig }) {
       {ctx.state === "disqualified" && <DisqualifiedScreen screen={form.disqualifiedScreen} />}
       {(ctx.state === "qualified" || ctx.state === "finished") && (
         <>
-          <QualifiedScreen screen={form.qualifiedScreen} status="idle" hideSchedule={scheduling !== "external"}
-            onScheduleClick={() => setNote(`Simulação: o visitante seria redirecionado para ${form.scheduling?.url ?? "o agendamento padrão"}. Nenhuma requisição foi feita.`)} />
+          <QualifiedScreen screen={form.qualifiedScreen} status="idle" hideSchedule={scheduling === "none"}
+            onScheduleClick={() => setNote(`Simulação: o visitante seria redirecionado para ${scheduling === "native" ? "a agenda nativa do OS (link do próprio lead)" : (form.scheduling?.url ?? "o agendamento padrão")}. Nenhuma requisição foi feita.`)} />
           {note && <p className="mx-auto max-w-xl px-6 text-sm text-amber-700">{note}</p>}
         </>
       )}

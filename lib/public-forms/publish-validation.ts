@@ -22,6 +22,7 @@ export function validateForPublish(input: unknown, hosts = allowedRedirectHosts(
     if (ids.has(q.id)) errors.push(`Identificador repetido: ${q.id}`);
     ids.add(q.id);
     if (!q.question.trim()) errors.push("Há pergunta sem texto.");
+    if (q.optional && (q.id === "name" || q.id === "whatsapp")) errors.push("Nome e WhatsApp não podem ser opcionais.");
     if (q.type === "phone") { phones++; if (q.id !== "whatsapp") errors.push("A pergunta de WhatsApp deve ter id 'whatsapp'."); }
     if (q.type === "instagram") { igs++; if (q.id !== "instagram") errors.push("A pergunta de Instagram deve ter id 'instagram'."); }
     if (q.id === "name" && (q.type !== "text" || q.maxLength > 80)) errors.push("A pergunta 'name' deve ser texto com máximo de 80 caracteres.");
@@ -37,6 +38,7 @@ export function validateForPublish(input: unknown, hosts = allowedRedirectHosts(
     }
   }
   if (phones > 1 || igs > 1) errors.push("No máximo uma pergunta de WhatsApp e uma de Instagram.");
+  if (c.privacy && !c.privacy.noticeText.trim()) errors.push("Informe o texto do aviso de privacidade.");
   if (c.scheduling?.mode === "external") {
     try {
       const u = new URL(c.scheduling.url ?? "");

@@ -18,6 +18,7 @@ export interface BuildWebhookPayloadParams {
   tracking: AttributionData;
   eventType: WebhookEventType;
   pageUrl: string;
+  consent?: { notice_version: string; promotional: boolean };
 }
 
 function isInstagramAnswer(value: unknown): value is InstagramAnswer {
@@ -72,7 +73,7 @@ function customAnswers(form: FormConfig, answers: MachineContext["answers"]): { 
   const custom: Record<string, string> = {};
   for (const q of form.questions) {
     const v = answers[q.id];
-    if (!LEGACY_KEYS.has(q.id) && typeof v === "string") custom[q.id] = v;
+    if (typeof v === "string" && (v === "" || !LEGACY_KEYS.has(q.id))) custom[q.id] = v;
   }
   return Object.keys(custom).length ? { custom } : {};
 }
@@ -85,6 +86,7 @@ export function buildWebhookPayload({
   tracking,
   eventType,
   pageUrl,
+  consent,
 }: BuildWebhookPayloadParams): WebhookPayload {
   const { answers } = context;
   const instagram = isInstagramAnswer(answers.instagram) ? answers.instagram : null;
@@ -149,6 +151,7 @@ export function buildWebhookPayload({
       meeting_availability:
         typeof answers.meeting_availability === "string" ? answers.meeting_availability : null,
     },
+    ...(consent ? { consent } : {}),
     attribution: {
       utm_source: tracking.utm_source,
       utm_medium: tracking.utm_medium,

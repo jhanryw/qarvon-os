@@ -8,7 +8,7 @@ const option = z.object({
   disqualifies: z.boolean().optional(),
   disqualificationReason: z.string().max(100).optional(),
 });
-const base = { id: z.string().min(1).max(60), question: z.string().min(1).max(500), helperText: z.string().max(1000).optional() };
+const base = { id: z.string().min(1).max(60), question: z.string().min(1).max(500), helperText: z.string().max(1000).optional(), optional: z.boolean().optional() };
 const question = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("text"), minLength: z.number().int().min(0), maxLength: z.number().int().max(500) }),
   z.object({ ...base, type: z.literal("instagram") }),
@@ -27,6 +27,7 @@ export const formConfigSchema = z.object({
   }),
   questions: z.array(question).min(1).max(30),
   disqualifiedScreen: z.object({ title: z.string(), body: z.string(), ctaText: z.string().optional() }),
+  privacy: z.object({ noticeVersion: z.string().min(1).max(40), noticeText: z.string().min(1).max(1500), promotionalOption: z.boolean() }).optional(),
   scheduling: z.object({ mode: z.enum(["external", "native", "none"]), url: z.string().url().max(500).optional() }).optional(),
   qualifiedScreen: z.object({ title: z.string(), body: z.string(), buttonText: z.string() }),
 });

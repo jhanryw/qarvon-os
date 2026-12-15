@@ -28,6 +28,8 @@ interface UseWebhookSyncParams {
   enqueueEvent: (event: PendingEvent) => void;
   dequeueEvent: (eventId: string) => void;
   markEventAttempt: (eventId: string) => void;
+  /** Preferência de contato exibida na capa (aviso + opção promocional). */
+  consent?: { notice_version: string; promotional: boolean };
 }
 
 /**
@@ -47,6 +49,7 @@ export function useWebhookSync({
   enqueueEvent,
   dequeueEvent,
   markEventAttempt,
+  consent,
 }: UseWebhookSyncParams) {
   const [qualificationSync, setQualificationSync] = useState<QualificationSyncStatus>("idle");
   const qualificationEventIdRef = useRef<string | null>(null);
@@ -63,6 +66,7 @@ export function useWebhookSync({
         startedAt,
         tracking,
         eventType,
+        consent,
         pageUrl: typeof window !== "undefined" ? window.location.href : "",
       });
 
@@ -79,7 +83,7 @@ export function useWebhookSync({
       enqueueEvent(event);
       return event;
     },
-    [sessionId, startedAt, tracking, form, enqueueEvent],
+    [sessionId, startedAt, tracking, form, enqueueEvent, consent],
   );
 
   const sendEvent = useCallback(

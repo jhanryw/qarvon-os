@@ -64,6 +64,24 @@ export function useScheduleRedirect({
   const handleClick = useCallback(async () => {
     if (hasClickedRef.current) return;
 
+    if (form.scheduling?.mode === "native") {
+      // Agenda nativa do OS: o servidor emite o link do PRÓPRIO lead desta sessão.
+      hasClickedRef.current = true;
+      setStatus("redirecting");
+      trackScheduleIntent();
+      try {
+        await sendCalendarRedirect();
+        const res = await fetch("/api/forms/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: form.slug, session_id: sessionId }) });
+        const body: { url?: string } | null = res.ok ? await res.json().catch(() => null) : null;
+        if (!body?.url) throw new Error("schedule_unavailable");
+        window.location.href = body.url;
+      } catch {
+        hasClickedRef.current = false;
+        setStatus("error");
+      }
+      return;
+    }
+
     if (!scheduleUrl) {
       setStatus("error");
       return;
@@ -78,7 +96,7 @@ export function useScheduleRedirect({
     } finally {
       window.location.href = scheduleUrl.toString();
     }
-  }, [scheduleUrl, trackScheduleIntent, sendCalendarRedirect]);
+  }, [scheduleUrl, form.scheduling, form.slug, sessionId, trackScheduleIntent, sendCalendarRedirect]);
 
   return { status, handleClick };
 }

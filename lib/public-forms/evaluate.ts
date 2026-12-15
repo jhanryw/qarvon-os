@@ -26,11 +26,14 @@ export function evaluateAnswers(config: FormConfig, payload: FormEventPayload): 
 
   for (let i = 0; i < config.questions.length; i++) {
     const q = config.questions[i];
-    const v = given[q.id] ?? (given.custom as Record<string, unknown> | undefined)?.[q.id];
+    const v = given[q.id] || (given.custom as Record<string, unknown> | undefined)?.[q.id] || given[q.id];
     stepIndex = i;
-    if (v === undefined || v === null) break;
+    const skipped = !!q.optional && (v === "" || (given.custom as Record<string, unknown> | undefined)?.[q.id] === "");
+    if (!skipped && (v === undefined || v === null)) break;
 
-    if (q.type === "text") {
+    if (skipped) {
+      answers[q.id] = null; // pulada: conta como respondida para avançar, sem valor
+    } else if (q.type === "text") {
       const s = typeof v === "string" ? v.trim() : "";
       if (s.length < q.minLength || s.length > q.maxLength) break;
       answers[q.id] = s;

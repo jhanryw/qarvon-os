@@ -21,7 +21,7 @@ export function normalizeHost(host: string | null): string {
 const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|agendar)(\/|$)/;
 
 export function isPublicFormPath(pathname: string): boolean {
-  return /^\/f\/[a-z0-9-]+\/?$/.test(pathname) || pathname === "/api/forms/progress";
+  return /^\/f\/[a-z0-9-]+\/?$/.test(pathname) || pathname === "/api/forms/progress" || pathname === "/api/forms/schedule";
 }
 
 export function routeForHost(hostHeader: string | null, pathname: string, publicHost = publicFormsHost(), knownSlug: (slug: string) => boolean = () => false): HostRoute {

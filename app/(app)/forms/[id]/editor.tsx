@@ -8,12 +8,12 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChoiceOption, FormConfig, Question } from "@/lib/public-forms/forms";
 import { qualificationCriteria } from "@/lib/public-forms/publish-validation";
-import { publishFormAction, restoreVersionAction, saveDraftAction } from "@/lib/public-forms/manager";
+import { publishFormAction, restoreVersionAction, saveDraftAction, setFormDimensionsAction } from "@/lib/public-forms/manager";
 
 export interface VersionRow { id: string; version_number: number; label: string; status: string; published_at: string | null; created_at: string }
 interface Props {
   formId: string; status: string; versions: VersionRow[]; sources: Array<{ id: string; name: string }>; publicHost: string;
-  initial: { name: string; slug: string; defaultSource: string | null; config: FormConfig };
+  initial: { name: string; slug: string; defaultSource: string | null; config: FormConfig; macro: string; sub: string; specialty: string };
 }
 
 const slugify = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "opcao";
@@ -36,6 +36,7 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
   const [source, setSource] = useState(initial.defaultSource ?? "");
   const [msg, setMsg] = useState<{ text: string; errors?: string[] } | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [dims, setDims] = useState({ macro: initial.macro, sub: initial.sub, specialty: initial.specialty });
   const [width, setWidth] = useState<375 | 1024>(375);
   const [previewKey, setPreviewKey] = useState(0);
   const [showCriteria, setShowCriteria] = useState(false);
@@ -44,6 +45,7 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
   const setQ = (i: number, fn: (q: Question) => void) => edit((c) => { fn(c.questions[i]); return c; });
 
   const save = (after?: () => void) => start(async () => {
+    await setFormDimensionsAction(formId, { macro: dims.macro, sub: dims.sub, specialtyQuestionId: dims.specialty });
     const r = await saveDraftAction(formId, { config: cfg, name, slug, defaultSource: source || null });
     setMsg({ text: r.status === "success" ? "Rascunho salvo." : (r.message ?? "Erro"), errors: r.errors });
     if (r.status === "success") { setDirty(false); setPreviewKey((k) => k + 1); after?.(); }
@@ -72,6 +74,11 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
           <Field label="Slug (travado após a 1ª publicação)"><Input value={slug} onChange={(e) => { setSlug(e.target.value.toLowerCase()); setDirty(true); }} /></Field>
           <Field label="Nicho"><Input value={cfg.niche} onChange={(e) => edit((c) => ({ ...c, niche: e.target.value }))} /></Field>
           <Field label="Origem padrão do lead (fonte)"><Select value={source} onChange={(e) => { setSource(e.target.value); setDirty(true); }}><option value="">Formulário Qarvon (padrão)</option>{sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Macronicho anunciado"><Input value={dims.macro} onChange={(ev) => { setDims({ ...dims, macro: ev.target.value }); setDirty(true); }} /></Field>
+            <Field label="Subnicho anunciado"><Input value={dims.sub} onChange={(ev) => { setDims({ ...dims, sub: ev.target.value }); setDirty(true); }} /></Field>
+            <Field label="Pergunta da especialidade informada"><Select value={dims.specialty} onChange={(ev) => { setDims({ ...dims, specialty: ev.target.value }); setDirty(true); }}><option value="">Nenhuma</option>{cfg.questions.filter((q) => q.type === "choice" || q.type === "text").map((q) => <option key={q.id} value={q.id}>{q.question}</option>)}</Select></Field>
+          </div>
           <p className="text-xs text-foreground-secondary">Destino comercial: pipeline padrão da organização, primeira etapa aberta.</p>
         </Section>
 
@@ -98,6 +105,7 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
                 <button disabled={i === cfg.questions.length - 1} onClick={() => edit((c) => { [c.questions[i + 1], c.questions[i]] = [c.questions[i], c.questions[i + 1]]; return c; })}>↓</button>
                 <button className="text-danger" onClick={() => edit((c) => { c.questions.splice(i, 1); return c; })}>Remover</button>
               </div>
+              <label className="flex items-center gap-1 text-xs"><input type="checkbox" disabled={q.id === "name" || q.id === "whatsapp"} checked={!!q.optional} onChange={(ev) => setQ(i, (x) => { x.optional = ev.target.checked || undefined; })} />Opcional (visitante pode pular; nome e WhatsApp são sempre obrigatórios)</label>
               <Input aria-label="Pergunta" value={q.question} onChange={(e) => setQ(i, (x) => { x.question = e.target.value; })} />
               <Input aria-label="Texto de apoio" placeholder="Texto de apoio (opcional)" value={q.helperText ?? ""} onChange={(e) => setQ(i, (x) => { x.helperText = e.target.value || undefined; })} />
               {q.type === "text" && <div className="grid grid-cols-2 gap-2"><Field label="Mínimo"><Input type="number" value={q.minLength} onChange={(e) => setQ(i, (x) => { if (x.type === "text") x.minLength = Number(e.target.value); })} /></Field><Field label="Máximo"><Input type="number" value={q.maxLength} onChange={(e) => setQ(i, (x) => { if (x.type === "text") x.maxLength = Number(e.target.value); })} /></Field></div>}
@@ -125,6 +133,16 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
           </div>
         </Section>
 
+        <Section title="Privacidade e preferências de contato">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!cfg.privacy} onChange={(ev) => edit((c) => { c.privacy = ev.target.checked ? { noticeVersion: "1", noticeText: "", promotionalOption: false } : undefined; return c; })} />Exibir aviso de privacidade na capa</label>
+          {cfg.privacy && (<>
+            <Field label="Versão do aviso (registrada com cada sessão)"><Input value={cfg.privacy.noticeVersion} maxLength={40} onChange={(ev) => edit((c) => { if (c.privacy) c.privacy.noticeVersion = ev.target.value; return c; })} /></Field>
+            <Field label="Texto do aviso (finalidade da coleta — redigido pelo responsável)"><Textarea value={cfg.privacy.noticeText} onChange={(ev) => edit((c) => { if (c.privacy) c.privacy.noticeText = ev.target.value; return c; })} /></Field>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.privacy.promotionalOption} onChange={(ev) => edit((c) => { if (c.privacy) c.privacy.promotionalOption = ev.target.checked; return c; })} />Oferecer opção de comunicações promocionais adicionais (desmarcada por padrão)</label>
+          </>)}
+          <p className="text-xs text-foreground-secondary">Ao mudar o texto, altere a versão do aviso. Nenhuma mensagem é disparada automaticamente.</p>
+        </Section>
+
         <Section title="Telas finais e agendamento">
           <Field label="Desqualificado — título"><Input value={cfg.disqualifiedScreen.title} onChange={(e) => edit((c) => { c.disqualifiedScreen.title = e.target.value; return c; })} /></Field>
           <Field label="Desqualificado — texto"><Textarea value={cfg.disqualifiedScreen.body} onChange={(e) => edit((c) => { c.disqualifiedScreen.body = e.target.value; return c; })} /></Field>
@@ -133,7 +151,7 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
           <Field label="Qualificado — botão"><Input value={cfg.qualifiedScreen.buttonText} onChange={(e) => edit((c) => { c.qualifiedScreen.buttonText = e.target.value; return c; })} /></Field>
           <Field label="Agendamento">
             <Select value={cfg.scheduling?.mode ?? "external"} onChange={(e) => edit((c) => { c.scheduling = { ...c.scheduling, mode: e.target.value as "external" | "native" | "none" }; return c; })}>
-              <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (ainda não ligado ao formulário)</option>
+              <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (agenda do OS, link do próprio lead)</option>
             </Select>
           </Field>
           {cfg.scheduling?.mode === "external" && <Field label="URL externa (https, host autorizado)"><Input value={cfg.scheduling.url ?? ""} onChange={(e) => edit((c) => { c.scheduling = { mode: "external", url: e.target.value || undefined }; return c; })} /></Field>}

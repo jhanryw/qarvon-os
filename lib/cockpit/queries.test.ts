@@ -19,6 +19,7 @@ vi.mock("@/lib/crm-dashboard/queries", () => ({
 vi.mock("@/lib/dashboard/queries", () => ({
   getDashboardOverview: vi.fn(async () => ({ openPipeline: { count: 2, totalEstimatedValue: 100 } })),
 }));
+vi.mock("@/lib/public-forms/analytics-queries", () => ({ getAcquisitionSummary: vi.fn(async () => ({ total: null, byMacro: [] })) }));
 vi.mock("@/lib/production/queries", () => ({ listProductionTasks: vi.fn(async () => []) }));
 vi.mock("@/lib/contracts/queries", () => ({ listContractsNeedingAttention: vi.fn(async () => []) }));
 vi.mock("@/lib/clients/alignments", () => ({ listClientsOverdueForFollowUp: vi.fn(async () => []) }));

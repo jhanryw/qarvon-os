@@ -22,6 +22,8 @@ import { getPortfolio } from "@/lib/finance/portfolio-queries";
 import { getCashForecast } from "@/lib/finance/projection-queries";
 import { projectHorizons } from "@/lib/finance/projection";
 import { sumMoney } from "@/lib/finance/calculations";
+import { derive } from "@/lib/public-forms/analytics";
+import { getAcquisitionSummary } from "@/lib/public-forms/analytics-queries";
 import { getCrmDashboardData } from "@/lib/crm-dashboard/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
 import { listProductionTasks } from "@/lib/production/queries";
@@ -312,6 +314,27 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     indicator(count("idle", "Sem movimentação", `Leads abertos há ${STALE_OPPORTUNITY_DAYS}+ dias sem atividade ou mudança de etapa.`, "CRM", "/crm/pipeline", asOf, false), map(idle, (l) => l.length), nowIso),
   ];
 
+  // ---------------- aquisição (mesmas funções do dashboard de Forms; nada recalculado aqui)
+  const acq = await finance("aquisição", () => getAcquisitionSummary(range));
+  const acqRow = acq.ok ? acq.value.total : null;
+  const acqD = acqRow ? derive(acqRow) : null;
+  const acqResult = (pick: (v: NonNullable<typeof acqRow>, d: NonNullable<typeof acqD>) => number | null): Result<number | null> =>
+    !acq.ok ? acq : acqRow && acqD ? { ok: true, value: pick(acqRow, acqD) } : { ok: true, value: null };
+  const acqMeta = (key: string, label: string, unit: Unit, definition: string, higherIsBetter = true): Meta =>
+    ({ key, label, unit, definition, source: "Forms · Analytics", period: periodText, href: "/forms/analytics", higherIsBetter, ...(unit === "money" ? { currency: "BRL" } : {}) });
+  const acquisitionIndicators: Indicator[] = [
+    indicator(acqMeta("acqSpend", "Investimento (formulários)", "money", "Gasto das campanhas vinculadas às sessões de formulário.", false), acqResult((_, d) => d.spend), nowIso, { reason: acqD?.spendNote ?? "Sem campanha vinculada." }),
+    indicator(acqMeta("acqQualified", "Leads qualificados", "count", "Sessões qualificadas no período."), acqResult((r) => r.qualified), nowIso),
+    indicator(acqMeta("acqScheduled", "Reuniões agendadas", "count", "Leads com agendamento confirmado (não cancelado)."), acqResult((r) => r.scheduled), nowIso),
+    indicator(acqMeta("acqAttended", "Reuniões realizadas", "count", "Agendamentos marcados como comparecimento."), acqResult((r) => r.attended), nowIso),
+    indicator(acqMeta("acqWon", "Contratos conquistados", "count", "Negócios ganhos de leads vindos de formulários."), acqResult((r) => r.won), nowIso),
+    indicator(acqMeta("acqMrr", "MRR adquirido", "money", "MRR dos negócios ganhos de leads de formulários."), acqResult((_, d) => d.mrr), nowIso, { reason: "Sem contratos no recorte." }),
+    indicator(acqMeta("acqCac", "CAC de mídia", "money", "Investimento ÷ contratos conquistados (sem custo comercial).", false), acqResult((_, d) => d.cacMedia), nowIso, { reason: "Sem gasto vinculado ou sem contratos." }),
+  ];
+  const acquisitionNotes = acq.ok
+    ? acq.value.byMacro.map((m) => `${m.key}: ${m.qualified} qualificado(s), ${m.scheduled} agendada(s), ${m.attended} realizada(s), ${m.won} contrato(s). Gasto por nicho indisponível (uma campanha pode atender vários nichos).`)
+    : [];
+
   const lossCounts = new Map<string, number>();
   if (lostHistory.ok) {
     for (const row of lostHistory.value) {
@@ -435,6 +458,7 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
   const sections: Section[] = [
     { key: "finance", title: "Financeiro", href: "/financeiro", indicators: financial },
     { key: "commercial", title: "Comercial", href: "/crm/dashboard", indicators: commercialIndicators },
+    { key: "acquisition", title: "Aquisição", href: "/forms/analytics", indicators: acquisitionIndicators, notes: acquisitionNotes },
     { key: "clients", title: "Clientes", href: "/clientes", indicators: clientIndicators },
     { key: "traffic", title: "Tráfego pago", href: "/trafego-pago", indicators: traffic },
     {

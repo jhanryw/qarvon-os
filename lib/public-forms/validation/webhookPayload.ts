@@ -66,6 +66,7 @@ export const webhookPayloadSchema = z
         custom: z.record(z.string().max(60), z.string().max(500)).optional(),
       })
       .strict(),
+    consent: z.object({ notice_version: z.string().min(1).max(40), promotional: z.boolean() }).strict().optional(),
     attribution: z
       .object({
         utm_source: z.string().max(200).nullable(),
