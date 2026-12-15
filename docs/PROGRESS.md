@@ -3594,3 +3594,12 @@ Migration `20261223100000_form_manager` (+ rollback). Detalhes e limitações: `
 
 ## B4 — Forms: analytics, agendamento nativo, preferências de contato, preparação Meta (local, não commitado)
 Migration `20261224100000_forms_analytics` (+ rollback testado). Detalhes, definições, procedimento `form.qarvon.com` e limitações: `docs/forms/B4_ANALYTICS_AGENDAMENTO.md`. Validado em Postgres descartável, typecheck, lint, testes unitários e build; **não validado na aplicação hospedada**. Meta: apenas preparação (sem envio). CAC completo e visitas: indisponíveis por definição.
+
+## C1 — Growth Calculator (local, não commitado)
+Motor determinístico (`lib/growth`), migration `20261225100000_growth_calculator` (+ rollback), módulo `/growth` e biblioteca de referências. Detalhes e limitações: `docs/growth/C1_GROWTH_CALCULATOR.md`. Validado em Postgres descartável, typecheck, lint, testes unitários e build; **não validado na aplicação hospedada**. Versão pública não implementada.
+
+## C2 — Growth Calculator: benchmarks do OS, revisões, PDF, CRM (local, não commitado)
+Migration `20261226100000_growth_calculator_c2` (+ rollback testado); implantação conjunta C1+C2 em ordem (25 → 26 → deploy). Detalhes: `docs/growth/C2_BENCHMARKS_RELATORIO.md`. Validado localmente; **não validado na aplicação hospedada**. Calculadora pública não implementada.
+
+## C3 — Growth Calculator pública (implementada; NÃO validada na aplicação hospedada)
+Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API pública com cálculo no servidor, referências públicas aprovadas por ADMIN, captura de contato com dedupe/critério de encaminhamento, relatório PDF por token com expiração, agenda nativa, analytics e administração em `/growth/publica`. Migration `20261227100000` + rollback + teste DB. Ver `docs/growth/C3_CALCULADORA_PUBLICA.md`. Sem commit/push/deploy/DNS.

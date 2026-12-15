@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
-import { candidateSlug, normalizeHost, publicFormsHost, routeForHost } from "@/lib/public-forms/host-routing";
+import { candidateSlug, normalizeHost, publicCalculatorHost, publicFormsHost, routeForHost } from "@/lib/public-forms/host-routing";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -13,7 +13,7 @@ export async function proxy(request: NextRequest) {
     const { isPublishedSlug } = await import("@/lib/public-forms/repository");
     known = await isPublishedSlug(slug);
   }
-  const route = routeForHost(host, pathname, publicFormsHost(), () => known);
+  const route = routeForHost(host, pathname, publicFormsHost(), () => known, publicCalculatorHost());
 
   if (route.action === "notfound") return new NextResponse("Not found", { status: 404 });
   if (route.action === "rewrite") {

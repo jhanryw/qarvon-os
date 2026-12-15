@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   LogOut,
+  TrendingUp,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
 import { can, type Permission, type UserRole } from "@/lib/auth/permissions";
@@ -58,6 +59,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/crm/pipeline", label: "Comercial", icon: Handshake, permission: "crm" },
       { href: "/forms", label: "Forms", icon: ClipboardList, permission: "forms.responses" },
+      { href: "/growth", label: "Growth", icon: TrendingUp, permission: "growth" },
       { href: "/contratos", label: "Contratos", icon: FileText, permission: "contracts.summary" },
       { href: "/financeiro", label: "Financeiro", icon: Wallet, permission: "finance" },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },

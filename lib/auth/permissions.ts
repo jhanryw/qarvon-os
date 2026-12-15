@@ -13,6 +13,8 @@ const MATRIX = {
   "clients.write": ["ADMIN", "SALES"],
   "forms.manage": ["ADMIN"],
   "forms.responses": ["ADMIN", "SALES"],
+  growth: ["ADMIN", "SALES"],
+  "growth.benchmarks": ["ADMIN"],
   "traffic.write": ["ADMIN", "SALES"],
 } as const satisfies Record<string, readonly UserRole[]>;
 

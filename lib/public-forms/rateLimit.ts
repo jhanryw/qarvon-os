@@ -9,11 +9,11 @@ const hits = new Map<string, number[]>();
  * (V1). Antes de escalar horizontalmente, substituir por um store
  * compartilhado (ex.: Redis).
  */
-export function checkRateLimit(key: string): boolean {
+export function checkRateLimit(key: string, max = MAX_REQUESTS_PER_WINDOW): boolean {
   const now = Date.now();
   const timestamps = (hits.get(key) ?? []).filter((timestamp) => now - timestamp < WINDOW_MS);
 
-  if (timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
+  if (timestamps.length >= max) {
     hits.set(key, timestamps);
     return false;
   }

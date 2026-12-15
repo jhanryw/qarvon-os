@@ -13,6 +13,10 @@ export function publicFormsHost(env: string | undefined = process.env.PUBLIC_FOR
   return (env?.trim() || "form.qarvon.com").toLowerCase();
 }
 
+export function publicCalculatorHost(env: string | undefined = process.env.PUBLIC_CALCULATOR_HOST): string {
+  return (env?.trim() || "calculadora.qarvon.com").toLowerCase();
+}
+
 export function normalizeHost(host: string | null): string {
   return (host ?? "").split(":")[0].toLowerCase();
 }
@@ -24,7 +28,20 @@ export function isPublicFormPath(pathname: string): boolean {
   return /^\/f\/[a-z0-9-]+\/?$/.test(pathname) || pathname === "/api/forms/progress" || pathname === "/api/forms/schedule";
 }
 
-export function routeForHost(hostHeader: string | null, pathname: string, publicHost = publicFormsHost(), knownSlug: (slug: string) => boolean = () => false): HostRoute {
+// Lista explícita do que o host da calculadora serve. Todo o resto é 404.
+export function isPublicCalculatorPath(pathname: string): boolean {
+  return pathname === "/c" || /^\/api\/calc\/(session|simulate|event|contact|schedule)$/.test(pathname) || /^\/api\/calc\/report\/[A-Za-z0-9_-]{43}$/.test(pathname);
+}
+const CALC_ANY = /^\/(c|api\/calc)(\/|$)/;
+
+export function routeForHost(hostHeader: string | null, pathname: string, publicHost = publicFormsHost(), knownSlug: (slug: string) => boolean = () => false, calcHost = publicCalculatorHost()): HostRoute {
+  if (normalizeHost(hostHeader) === calcHost.split(":")[0]) {
+    if (pathname === "/") return { action: "rewrite", to: "/c" };
+    if (isPublicCalculatorPath(pathname) || STATIC_FILE.test(pathname)) return { action: "public" };
+    return { action: "notfound" };
+  }
+  // as superfícies da calculadora não existem nos hosts administrativo e de formulários
+  if (CALC_ANY.test(pathname)) return { action: "notfound" };
   const onPublicHost = normalizeHost(hostHeader) === publicHost.split(":")[0];
   if (onPublicHost) {
     // domínio público: só formulários, a API de progresso e arquivos estáticos
