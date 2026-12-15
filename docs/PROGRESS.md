@@ -3582,3 +3582,12 @@ ordem, no Supabase self-hosted.
 ## 2026-12-15 — A1 validado; A2 e A3 implementados (local; não validado na VPS)
 - A1 validado em Postgres descartável (2 defeitos corrigidos). A2: encerrar/arquivar/restaurar/excluir cliente (ADMIN, auditado). A3: `/financeiro/caixa` com conferência manual.
 - Migrations pendentes, em ordem: `20261219100000`, `20261220100000`, `20261221100000`. Detalhes: `docs/A1_VALIDACAO.md`, `docs/A2_A3_ENTREGA.md`.
+
+## 2026-12-15 — B1: Forms dentro do OS (local; não publicado)
+- Motor, componentes e as 3 configurações copiados do projeto Forms (`lib/public-forms/`, `components/public-forms/`), rotas `/f/<slug>`, isolamento por host no `proxy.ts`, adaptador de teste sem envio externo. Detalhes: `docs/forms/B1_MIGRACAO.md`.
+
+## B2 — Forms: persistência versionada e CRM (local, não commitado)
+Migration `20261222100000_public_forms` (+ rollback), sink Supabase, slugs dinâmicos no proxy, importação idempotente, painel no lead. Detalhes: `docs/forms/B2_PERSISTENCIA.md`. Validado em Postgres descartável, typecheck, lint, testes e build; **não validado na aplicação hospedada**.
+
+## B3 — Forms: gerenciador, editor, preview e respostas (local, não commitado)
+Migration `20261223100000_form_manager` (+ rollback). Detalhes e limitações: `docs/forms/B3_GERENCIADOR.md`. Validado em Postgres descartável, typecheck, lint, 807 testes e build; **não validado na aplicação hospedada**.

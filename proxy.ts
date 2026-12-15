@@ -1,30 +1,38 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { candidateSlug, normalizeHost, publicFormsHost, routeForHost } from "@/lib/public-forms/host-routing";
 
 export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const host = request.headers.get("host");
+  // Slugs vêm do Supabase (publicados pela interface, sem deploy). A consulta só
+  // acontece no domínio público e só para um caminho com formato de slug.
+  let known = false;
+  const slug = candidateSlug(pathname);
+  if (slug && normalizeHost(host) === publicFormsHost().split(":")[0]) {
+    const { isPublishedSlug } = await import("@/lib/public-forms/repository");
+    known = await isPublishedSlug(slug);
+  }
+  const route = routeForHost(host, pathname, publicFormsHost(), () => known);
+
+  if (route.action === "notfound") return new NextResponse("Not found", { status: 404 });
+  if (route.action === "rewrite") {
+    const url = request.nextUrl.clone();
+    url.pathname = route.to;
+    return NextResponse.rewrite(url);
+  }
+  // Rotas públicas (formulários, API de formulários, /agendar, jobs, health,
+  // integrações, imagens estáticas) não usam a sessão do OS: sem updateSession
+  // não há redirect para /login nem cookie administrativo no domínio público.
+  // Motivos históricos de cada exclusão: docs/DECISIONS.md (#67) e o
+  // comentário anterior deste arquivo (api/jobs e api/integrations autenticam
+  // por Bearer; /agendar por token na URL).
+  if (route.action === "public") return NextResponse.next();
   return updateSession(request);
 }
 
 export const config = {
-  // api/integrations/* e api/jobs/* nunca devem passar por aqui:
-  // autenticam por Bearer token (lib/integrations/leads/auth.ts), não por
-  // sessão Supabase — são chamados server-to-server (LP pública, cron do
-  // EasyPanel) sem cookie nenhum. Sem essa exclusão, updateSession
-  // redireciona qualquer request sem sessão para /login (307), e como o
-  // método original é preservado nesse redirect, o resultado final é 405
-  // na rota /login (que só aceita GET) — o chamador nunca alcança a
-  // validação de Bearer token de verdade. Mesmo tratamento já dado a
-  // api/health, por raciocínio idêntico.
-  //
-  // /agendar/* (link público de agendamento comercial — confirmar,
-  // cancelar, reagendar) também nunca deve passar por aqui: não há
-  // sessão Supabase nenhuma (o lead acessa só com o token na URL,
-  // validado pelas RPCs anon get_public_booking_link_context/
-  // cancel_appointment_by_token/reschedule_appointment_by_token) — sem
-  // esta exclusão, updateSession redirecionaria todo visitante externo
-  // para /login antes da página sequer renderizar. Bug real encontrado
-  // na revisão de segurança da Etapa 5 (docs/DECISIONS.md #67).
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/health|api/integrations|api/jobs|agendar|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  // Roda em tudo, exceto assets do Next: o isolamento por host precisa ver
+  // também as rotas que antes eram excluídas do matcher.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

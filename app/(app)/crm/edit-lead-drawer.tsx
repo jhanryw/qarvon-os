@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Sheet } from "@/components/ui/sheet";
 import { EditLeadForm } from "@/app/(app)/crm/edit-lead-form";
 import { LeadActivitiesPanel } from "@/app/(app)/crm/lead-activities-panel";
+import { LeadFormPanel } from "@/app/(app)/crm/lead-form-panel";
 import { ProposalsPanel } from "@/app/(app)/crm/proposals-panel";
 import { SchedulingLinkButton } from "@/app/(app)/crm/scheduling-link-button";
 import { DeleteLeadButton } from "@/app/(app)/crm/delete-lead-button";
@@ -123,6 +124,7 @@ export function EditLeadDrawer({
             <p className="mb-2 text-sm font-medium text-foreground-secondary">Agendamento público</p>
             <SchedulingLinkButton leadId={data.lead.id} />
           </div>
+          <LeadFormPanel leadId={data.lead.id} />
           <LeadActivitiesPanel leadId={data.lead.id} />
           <div className="mt-4 border-t border-border pt-4">
             <DeleteLeadButton

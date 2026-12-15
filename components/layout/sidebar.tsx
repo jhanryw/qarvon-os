@@ -10,6 +10,7 @@ import {
   MegaphoneIcon,
   Clapperboard,
   Handshake,
+  ClipboardList,
   Wallet,
   Gauge,
   CalendarDays,
@@ -56,6 +57,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Gestão",
     items: [
       { href: "/crm/pipeline", label: "Comercial", icon: Handshake, permission: "crm" },
+      { href: "/forms", label: "Forms", icon: ClipboardList, permission: "forms.responses" },
       { href: "/contratos", label: "Contratos", icon: FileText, permission: "contracts.summary" },
       { href: "/financeiro", label: "Financeiro", icon: Wallet, permission: "finance" },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },

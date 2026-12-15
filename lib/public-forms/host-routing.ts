@@ -1,0 +1,45 @@
+// Isolamento entre domínio público (formulários) e administrativo (OS).
+// Função pura: o proxy só aplica o resultado.
+export type HostRoute =
+  | { action: "pass" } // segue o fluxo normal (autenticação do OS)
+  | { action: "public" } // rota pública de formulário/API de formulário, sem sessão
+  | { action: "rewrite"; to: string } // domínio público: /<slug> -> /f/<slug>
+  | { action: "notfound" };
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/;
+const STATIC_FILE = /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/;
+
+export function publicFormsHost(env: string | undefined = process.env.PUBLIC_FORMS_HOST): string {
+  return (env?.trim() || "form.qarvon.com").toLowerCase();
+}
+
+export function normalizeHost(host: string | null): string {
+  return (host ?? "").split(":")[0].toLowerCase();
+}
+
+// Caminhos públicos do próprio OS que nunca exigem sessão (comportamento anterior do proxy).
+const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|agendar)(\/|$)/;
+
+export function isPublicFormPath(pathname: string): boolean {
+  return /^\/f\/[a-z0-9-]+\/?$/.test(pathname) || pathname === "/api/forms/progress";
+}
+
+export function routeForHost(hostHeader: string | null, pathname: string, publicHost = publicFormsHost(), knownSlug: (slug: string) => boolean = () => false): HostRoute {
+  const onPublicHost = normalizeHost(hostHeader) === publicHost.split(":")[0];
+  if (onPublicHost) {
+    // domínio público: só formulários, a API de progresso e arquivos estáticos
+    if (isPublicFormPath(pathname)) return { action: "public" };
+    if (STATIC_FILE.test(pathname)) return { action: "public" };
+    const slug = pathname.replace(/^\/|\/$/g, "");
+    if (SLUG.test(slug) && knownSlug(slug)) return { action: "rewrite", to: `/f/${slug}` };
+    return { action: "notfound" };
+  }
+  if (isPublicFormPath(pathname) || ADMIN_HOST_BYPASS.test(pathname) || STATIC_FILE.test(pathname)) return { action: "public" };
+  return { action: "pass" };
+}
+
+// Slug candidato a rewrite no domínio público (o proxy consulta o banco só para ele).
+export function candidateSlug(pathname: string): string | null {
+  const slug = pathname.replace(/^\/|\/$/g, "");
+  return SLUG.test(slug) ? slug : null;
+}
