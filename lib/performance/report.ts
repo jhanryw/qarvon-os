@@ -3,8 +3,9 @@ import { summarize, type Evaluation } from "@/lib/performance/engine";
 import type { Db } from "@/lib/performance/load";
 import { AppError } from "@/lib/errors";
 
-export interface ReportData extends Evaluation { summary: ReturnType<typeof summarize> }
-export const buildReportData = (e: Evaluation): ReportData => ({ ...e, summary: summarize(e) });
+export interface BudgetLine { clientName: string; accountName: string; message: string }
+export interface ReportData extends Evaluation { summary: ReturnType<typeof summarize>; budget?: BudgetLine[] }
+export const buildReportData = (e: Evaluation, budget?: BudgetLine[]): ReportData => ({ ...e, summary: summarize(e), ...(budget ? { budget } : {}) });
 export const reportStatus = (e: Evaluation) => (e.accounts.every((a) => a.fresh) ? "COMPLETE" : "INCOMPLETE");
 
 export function localTime(timezone: string, now: Date): string {
@@ -17,9 +18,9 @@ export function shouldGenerate(latest: { status: string } | null, status: string
   return !latest || (latest.status === "INCOMPLETE" && status === "COMPLETE");
 }
 
-export async function saveReport(db: Db, organizationId: string, date: string, evaluation: Evaluation, revision: number, reevaluation: boolean): Promise<void> {
+export async function saveReport(db: Db, organizationId: string, date: string, evaluation: Evaluation, revision: number, reevaluation: boolean, budget?: BudgetLine[]): Promise<void> {
   const { error } = await db.from("performance_reports").insert({
-    organization_id: organizationId, report_date: date, revision, status: reportStatus(evaluation), reevaluation, data: buildReportData(evaluation),
+    organization_id: organizationId, report_date: date, revision, status: reportStatus(evaluation), reevaluation, data: buildReportData(evaluation, budget),
   });
   // 23505: outra execução gravou a mesma revisão — não duplica
   if (error && error.code !== "23505") throw new AppError("DATABASE_ERROR", "Falha ao gravar o relatório.", error);

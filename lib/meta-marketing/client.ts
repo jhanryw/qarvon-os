@@ -1,4 +1,5 @@
 import { MetaApiError, isRetryableMetaError, type GraphApiErrorBody } from "@/lib/meta-marketing/errors";
+import type { RawAccountFunding } from "@/lib/ad-budget/meta";
 import type { RawAd, RawAdAccount, RawAdSet, RawCampaign, RawInsightRow } from "@/lib/meta-marketing/normalize";
 
 // Versão da Marketing API configurável (docs/META_SETUP.md) — nunca fixa
@@ -147,6 +148,19 @@ export class MetaMarketingClient {
       limit: 100,
     });
     return this.getAllPages<RawAdAccount>(url);
+  }
+
+  // Dados financeiros da conta. `is_prepay_account` exige permissão de anunciante/gestor:
+  // se a Meta recusar, busca o restante.
+  async getAccountFunding(adAccountMetaId: string): Promise<RawAccountFunding> {
+    const fields = "amount_spent,spend_cap,balance,currency,account_status";
+    const url = (f: string) => this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}`, { fields: f });
+    try {
+      return await this.requestWithRetry<RawAccountFunding>(url(`${fields},is_prepay_account`));
+    } catch (error) {
+      if (!(error instanceof MetaApiError)) throw error;
+      return this.requestWithRetry<RawAccountFunding>(url(fields));
+    }
   }
 
   async listCampaigns(adAccountMetaId: string): Promise<RawCampaign[]> {

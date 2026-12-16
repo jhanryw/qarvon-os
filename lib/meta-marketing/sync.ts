@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeFunding } from "@/lib/ad-budget/meta";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
@@ -492,6 +493,22 @@ async function touchLastSyncedAt(
   }
 }
 
+// Verba da conta (Incremento 3): limite de gastos e tipo de pagamento. Falha aqui nunca
+// reprova a sincronização de métricas; o dado antigo expira pela data.
+async function syncAccountFunding(supabase: SupabaseServerClient, organizationId: string, adAccount: AdAccount, client: MetaMarketingClient) {
+  try {
+    const raw = await client.getAccountFunding(adAccount.meta_account_id);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tabela fora de types/database.ts
+    const { error } = await (supabase as any).from("ad_budget_api_snapshots").upsert(
+      { ad_account_id: adAccount.id, organization_id: organizationId, ...normalizeFunding(raw, adAccount.currency), synced_at: new Date().toISOString() },
+      { onConflict: "ad_account_id" },
+    );
+    if (error) console.error("sync: falha ao gravar verba da conta", error.code);
+  } catch (error) {
+    console.error("sync: falha ao consultar verba da conta", error instanceof Error ? error.message : "erro");
+  }
+}
+
 // Orquestra uma sincronização incremental completa: entidades + métricas
 // desde a última sincronização (recuando ATTRIBUTION_LOOKBACK_DAYS),
 // sempre dentro de um startSync/finishSync (lock de concorrência +
@@ -519,6 +536,7 @@ export async function runIncrementalSync(adAccountId: string, trusted?: TrustedS
     const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
     await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
 
+    await syncAccountFunding(supabase, organizationId, adAccount, client);
     await touchLastSyncedAt(supabase, organizationId, adAccountId);
 
     return await finishSync(syncLog.id, { status: "SUCCESS" }, context);

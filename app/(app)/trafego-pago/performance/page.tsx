@@ -54,6 +54,12 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             <h2 className="text-sm font-semibold">Lista de atenção ({report.summary.attention.length})</h2>
             {report.summary.attention.map((k) => { const g = byKey.get(k)!; return <p key={k} className="text-sm"><Link href={`/trafego-pago/${g.clientId}`} className="text-accent hover:underline">{name(k)}</Link> — {CLASS_LABEL[g.classification]}. {g.reason}</p>; })}
           </section>
+          {report.budget && (
+            <section className="space-y-1">
+              <h2 className="text-sm font-semibold">Verba das contas ({report.budget.length})</h2>
+              {report.budget.length === 0 ? <p className="text-sm text-foreground-muted">Nenhuma conta precisando de recarga ou informação.</p> : report.budget.map((b) => <p key={`${b.clientName}${b.accountName}`} className="text-sm">{b.message}</p>)}
+            </section>
+          )}
           {(Object.keys(RESULT_LABEL) as ResultKind[]).map((kind) => { const groups = report.groups.filter((g) => g.kind === kind); return groups.length > 0 && (
             <details key={kind} className="space-y-3"><summary className="cursor-pointer text-sm font-semibold">{RESULT_LABEL[kind]} ({groups.length})</summary><div className="mt-2 space-y-3">{groups.map((g) => <GroupCard key={g.key} group={g} showClient />)}</div></details>
           ); })}

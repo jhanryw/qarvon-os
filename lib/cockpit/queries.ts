@@ -1,5 +1,7 @@
 // Coleta do Cockpit. NÃO calcula métricas próprias: chama as funções dos
 // módulos de origem e só anota definição, fonte, período e disponibilidade.
+import { portfolio as budgetPortfolio } from "@/lib/ad-budget/engine";
+import { loadPositions } from "@/lib/ad-budget/load";
 import type { ReportData } from "@/lib/performance/report";
 import { requireExecutive } from "@/lib/cockpit/access";
 import { can, type UserRole } from "@/lib/auth/permissions";
@@ -410,7 +412,7 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     indicator(count("accounts", "Contas monitoradas", "Contas vinculadas a clientes.", "Meta", "/trafego-pago", asOf), map(adAccounts, (a) => a.length), nowIso),
     indicator(count("staleAccounts", "Contas desatualizadas", `Sem coleta há mais de ${TRAFFIC_MAX_AGE_HOURS} h.`, "Meta", "/trafego-pago", asOf, false), adAccounts.ok ? { ok: true, value: staleAccounts.length } : adAccounts, nowIso),
     indicator(count("criticalAlerts", "Alertas críticos", "Alertas ativos de severidade crítica.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => x.severity === "CRITICAL").length), nowIso),
-    indicator(count("budgetAlerts", "Desvios de orçamento", "Alertas ativos de verba ou ritmo.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => !["SYNC_FAILED", "COST_PER_RESULT_OVER_GOAL", "PERFORMANCE_CRITICAL", "SPEND_WITHOUT_RESULT"].includes(x.type)).length), nowIso),
+    indicator(count("budgetAlerts", "Desvios de orçamento", "Alertas ativos de verba ou ritmo.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => !["SYNC_FAILED", "COST_PER_RESULT_OVER_GOAL", "PERFORMANCE_CRITICAL", "SPEND_WITHOUT_RESULT", "LOW_BALANCE"].includes(x.type)).length), nowIso),
   ];
   // Investimento e conversões: uma linha por moeda, tipos nunca somados.
   if (adAccounts.ok && adAccounts.value.length) {
@@ -444,6 +446,19 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
         indicator(meta("purchases", "Compras", "count"), sum("purchases"), nowIso, { ...state, updatedAt }),
       );
     }
+  }
+
+  // Verba das contas, calculada agora.
+  const budget = await attempt("verba das contas", async () => budgetPortfolio(await loadPositions(await createClient(), organizationId, now)));
+  if (budget.ok && adAccounts.ok && adAccounts.value.length) {
+    const item = (key: string, label: string, definition: string, value: number) =>
+      indicator(count(key, label, definition, "Verba das contas", "/trafego-pago", asOf, false), { ok: true, value }, nowIso);
+    traffic.push(
+      item("budget3", "Verba < 3 dias", "Contas com autonomia menor que 3 dias (inclui as esgotadas).", budget.value.under3.length),
+      item("budget1", "Verba < 1 dia", "Contas com autonomia menor que 1 dia (inclui as esgotadas).", budget.value.under1.length),
+      item("budgetEmpty", "Verba esgotada", "Saldo estimado ou limite de gastos zerado.", budget.value.depleted.length),
+      item("budgetUnknown", "Sem saldo confiável", "Sem saldo informado ou com sincronização desatualizada.", budget.value.unreliable.length),
+    );
   }
 
   // Carteira de tráfego segundo o último relatório; sem relatório, nada é exibido.

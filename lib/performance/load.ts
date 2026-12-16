@@ -10,7 +10,7 @@ export type Db = any;
 const PAGE = 1000;
 const HISTORY_DAYS = 62;
 
-async function all<T>(query: () => Db, what: string): Promise<T[]> {
+export async function all<T>(query: () => Db, what: string): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; ) {
     const { data, error } = await query().range(from, from + PAGE - 1);
@@ -21,7 +21,7 @@ async function all<T>(query: () => Db, what: string): Promise<T[]> {
     from += data.length;
   }
 }
-const chunks = <T,>(list: T[], size = 100) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
+export const chunks = <T,>(list: T[], size = 100) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
 
 export async function loadSettings(db: Db, organizationId: string): Promise<Settings> {
   const { data, error } = await db.from("performance_settings").select("*").eq("organization_id", organizationId).maybeSingle();

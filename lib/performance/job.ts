@@ -1,5 +1,7 @@
 // Etapa do job meta-marketing-sync, depois da sincronização: avalia → alertas → relatório diário.
 import { createAdminClient } from "@/lib/supabase/admin";
+import { message, portfolio } from "@/lib/ad-budget/engine";
+import { loadPositions } from "@/lib/ad-budget/load";
 import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
 import { alertsFor, evaluate, yesterdayFor } from "@/lib/performance/engine";
 import { loadInput, loadSettings, type Db } from "@/lib/performance/load";
@@ -24,6 +26,20 @@ export async function runPerformanceForAllOrganizations(now: Date = new Date()):
   return results;
 }
 
+// contas que precisam de recarga ou de informação; indisponibilidade não impede o relatório
+async function budgetLines(db: Db, organizationId: string, now: Date) {
+  try {
+    const { under3, unreliable } = portfolio(await loadPositions(db, organizationId, now));
+    return [
+      ...under3.map((p) => ({ clientName: p.clientName, accountName: p.accountName, message: message(p) })),
+      ...unreliable.map((p) => ({ clientName: p.clientName, accountName: p.accountName, message: `${p.clientName} · ${p.accountName}: sem saldo confiável. ${p.stale ? "Sincronização desatualizada." : p.note ?? ""}` })),
+    ];
+  } catch (error) {
+    console.error("performance: falha ao consultar verba para o relatório", error);
+    return undefined;
+  }
+}
+
 export async function runOrganization(db: Db, organizationId: string, timezone: string, now: Date): Promise<void> {
   const settings = await loadSettings(db, organizationId);
   const input = await loadInput(db, organizationId, now);
@@ -41,6 +57,6 @@ export async function runOrganization(db: Db, organizationId: string, timezone: 
   const date = yesterdayFor(timezone, now);
   const latest = await latestRevision(db, organizationId, date);
   if (shouldGenerate(latest, reportStatus(evaluation), localTime(timezone, now), settings.reportTime)) {
-    await saveReport(db, organizationId, date, evaluation, (latest?.revision ?? 0) + 1, false);
+    await saveReport(db, organizationId, date, evaluation, (latest?.revision ?? 0) + 1, false, await budgetLines(db, organizationId, now));
   }
 }

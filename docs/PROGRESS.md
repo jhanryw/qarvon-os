@@ -7,6 +7,13 @@ tarefa recomendada.
 
 ---
 
+## Incremento 3 — Controle de verba e autonomia (16/12/2026)
+
+- Implementado e validado localmente com dados fictícios; **não commitado, não publicado**. Migration `20261230100000` não aplicada em produção.
+- Detalhes: `docs/growth/BUDGET_CONTROL.md`. Saldo pré-pago não vem da API da Meta: controle manual assistido.
+- Incremento 2 publicado (`740c695`), migration aplicada pelo proprietário.
+- Próximo: Incremento 4 (PWA e push), consumindo `ad_budget_events`.
+
 ## Última etapa concluída
 
 **Preparação para encerramento da V1 (`v1.0.0`)** — 2026-12-05

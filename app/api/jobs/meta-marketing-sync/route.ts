@@ -4,6 +4,7 @@ import { correlationIdFrom, runJob } from "@/lib/jobs/run";
 import { evaluateAlertsForAllOrganizations } from "@/lib/meta-marketing/alert-evaluation";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { runPerformanceForAllOrganizations } from "@/lib/performance/job";
+import { runBudgetForAllOrganizations } from "@/lib/ad-budget/job";
 import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import { mapWithConcurrency } from "@/lib/concurrency";
 
@@ -147,6 +148,16 @@ async function syncAndEvaluate(intervalMinutes: number) {
     alertsEvaluated = false;
   }
 
+  // Verba e autonomia: não depende do relatório diário; falha isolada.
+  let budget: Awaited<ReturnType<typeof runBudgetForAllOrganizations>> = [];
+  let budgetEvaluated = true;
+  try {
+    budget = await runBudgetForAllOrganizations();
+  } catch (error) {
+    console.error("meta-marketing-sync: falha ao avaliar verba", error);
+    budgetEvaluated = false;
+  }
+
   // Performance Monitor: depois dos alertas de verba; falha isolada.
   let performance: Awaited<ReturnType<typeof runPerformanceForAllOrganizations>> = [];
   let performanceEvaluated = true;
@@ -165,6 +176,7 @@ async function syncAndEvaluate(intervalMinutes: number) {
       organizationId,
       processed: own.filter((r) => r.status === "SUCCESS").length,
       errorCode: own.some((r) => r.status === "FAILED") ? "SYNC_FAILED" : alertFailed ? "ALERT_EVALUATION_FAILED"
+        : !budgetEvaluated || budget.some((b) => b.organizationId === organizationId && b.errorCode) ? "BUDGET_FAILED"
         : !performanceEvaluated || performance.some((p) => p.organizationId === organizationId && p.errorCode) ? "PERFORMANCE_FAILED" : null,
     };
   });
