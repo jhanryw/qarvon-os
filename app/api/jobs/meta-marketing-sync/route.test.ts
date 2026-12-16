@@ -22,6 +22,7 @@ vi.mock("@/lib/jobs/run", () => ({
 }));
 vi.mock("@/lib/meta-marketing/alert-evaluation", () => ({ evaluateAlertsForAllOrganizations: async () => [] }));
 
+vi.mock("@/lib/notifications/job", () => ({ runNotificationsForAllOrganizations: vi.fn(async () => []) }));
 vi.mock("@/lib/ad-budget/job", () => ({ runBudgetForAllOrganizations: vi.fn(async () => []) }));
 vi.mock("@/lib/performance/job", () => ({ runPerformanceForAllOrganizations: async () => [] }));
 

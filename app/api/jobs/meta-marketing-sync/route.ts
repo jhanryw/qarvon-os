@@ -4,6 +4,7 @@ import { correlationIdFrom, runJob } from "@/lib/jobs/run";
 import { evaluateAlertsForAllOrganizations } from "@/lib/meta-marketing/alert-evaluation";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { runPerformanceForAllOrganizations } from "@/lib/performance/job";
+import { runNotificationsForAllOrganizations } from "@/lib/notifications/job";
 import { runBudgetForAllOrganizations } from "@/lib/ad-budget/job";
 import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -168,6 +169,16 @@ async function syncAndEvaluate(intervalMinutes: number) {
     performanceEvaluated = false;
   }
 
+  // Por último: avisa as pessoas sobre o que as etapas acima registraram; falha isolada.
+  let notifications: Awaited<ReturnType<typeof runNotificationsForAllOrganizations>> = [];
+  let notified = true;
+  try {
+    notifications = await runNotificationsForAllOrganizations();
+  } catch (error) {
+    console.error("meta-marketing-sync: falha nas notificações", error);
+    notified = false;
+  }
+
   const organizationIds = [...new Set([...results.map((r) => r.organizationId), ...alerts.map((a) => a.organizationId)])];
   const outcomes = organizationIds.map((organizationId) => {
     const own = results.filter((r) => r.organizationId === organizationId);
@@ -177,7 +188,8 @@ async function syncAndEvaluate(intervalMinutes: number) {
       processed: own.filter((r) => r.status === "SUCCESS").length,
       errorCode: own.some((r) => r.status === "FAILED") ? "SYNC_FAILED" : alertFailed ? "ALERT_EVALUATION_FAILED"
         : !budgetEvaluated || budget.some((b) => b.organizationId === organizationId && b.errorCode) ? "BUDGET_FAILED"
-        : !performanceEvaluated || performance.some((p) => p.organizationId === organizationId && p.errorCode) ? "PERFORMANCE_FAILED" : null,
+        : !performanceEvaluated || performance.some((p) => p.organizationId === organizationId && p.errorCode) ? "PERFORMANCE_FAILED"
+        : !notified || notifications.some((n) => n.organizationId === organizationId && n.errorCode) ? "NOTIFICATION_FAILED" : null,
     };
   });
 

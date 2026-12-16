@@ -7,6 +7,8 @@ export type HostRoute =
   | { action: "notfound" };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/;
+// PWA: só no domínio administrativo, sem sessão (o navegador busca sem cookies)
+const PWA_FILE = /^\/(sw\.js|manifest\.webmanifest|offline\.html)$/;
 const STATIC_FILE = /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/;
 
 export function publicFormsHost(env: string | undefined = process.env.PUBLIC_FORMS_HOST): string {
@@ -51,7 +53,7 @@ export function routeForHost(hostHeader: string | null, pathname: string, public
     if (SLUG.test(slug) && knownSlug(slug)) return { action: "rewrite", to: `/f/${slug}` };
     return { action: "notfound" };
   }
-  if (isPublicFormPath(pathname) || ADMIN_HOST_BYPASS.test(pathname) || STATIC_FILE.test(pathname)) return { action: "public" };
+  if (isPublicFormPath(pathname) || ADMIN_HOST_BYPASS.test(pathname) || STATIC_FILE.test(pathname) || PWA_FILE.test(pathname)) return { action: "public" };
   return { action: "pass" };
 }
 

@@ -36,6 +36,7 @@ const STATUS_LABEL: Record<Client["status"], string> = {
 
 interface ClientPageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ aba?: string }>;
 }
 
 function formatDate(value: string | null): string {
@@ -44,8 +45,9 @@ function formatDate(value: string | null): string {
 }
 
 
-export default async function ClientPage({ params }: ClientPageProps) {
+export default async function ClientPage({ params, searchParams }: ClientPageProps) {
   const { id } = await params;
+  const { aba } = await searchParams;
 
   const { profile, organization } = await getTenantContext();
   const canFinance = can(profile.role, "finance");
@@ -332,8 +334,8 @@ export default async function ClientPage({ params }: ClientPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>
           <p className="text-sm text-foreground-secondary">
             {client.is_internal ? "Conta interna · " : ""}
@@ -343,7 +345,7 @@ export default async function ClientPage({ params }: ClientPageProps) {
             {client.segment ? ` · ${client.segment}` : ""}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 sm:justify-end">
           {can(profile.role, "clients.classify") && (
             <InternalAccountToggle clientId={client.id} isInternal={client.is_internal} />
           )}
@@ -354,7 +356,7 @@ export default async function ClientPage({ params }: ClientPageProps) {
         </div>
       </div>
 
-      <ClientHubTabs tabs={tabs.filter((tab) => !hidden.has(tab.key))} />
+      <ClientHubTabs key={aba ?? ""} initial={aba} tabs={tabs.filter((tab) => !hidden.has(tab.key))} />
     </div>
   );
 }

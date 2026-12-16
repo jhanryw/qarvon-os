@@ -10,7 +10,6 @@ const initialState: SignInState = { error: null };
 
 export default function LoginPage() {
   const [state, formAction, isPending] = useActionState(signIn, initialState);
-
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
       <Card className="w-full max-w-sm">
@@ -22,6 +21,8 @@ export default function LoginPage() {
         </p>
 
         <form action={formAction} className="space-y-4">
+          {/* destino de quem chegou por um link; o servidor valida */}
+          <input type="hidden" name="next" ref={(el) => { if (el) el.value = new URLSearchParams(window.location.search).get("next") ?? ""; }} />
           <div>
             <label
               htmlFor="email"

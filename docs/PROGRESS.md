@@ -7,6 +7,12 @@ tarefa recomendada.
 
 ---
 
+## Incremento 4 — PWA e push (16/12/2026)
+
+- Implementado e validado localmente; **não commitado, não publicado**. Migration `20261231100000` não aplicada em produção; faltam as variáveis VAPID e o teste em iPhone/Android reais.
+- Detalhes: `docs/growth/PWA_PUSH.md`.
+- Incremento 3 publicado (`31b992d`), migration aplicada pelo proprietário.
+
 ## Incremento 3 — Controle de verba e autonomia (16/12/2026)
 
 - Implementado e validado localmente com dados fictícios; **não commitado, não publicado**. Migration `20261230100000` não aplicada em produção.

@@ -42,6 +42,9 @@ export async function updateSession(request: NextRequest) {
   if (!user && !publicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    // volta para o destino (ex.: toque numa notificação) depois de entrar
+    const next = request.nextUrl.pathname + request.nextUrl.search;
+    url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
 

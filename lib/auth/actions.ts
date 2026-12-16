@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { safePath } from "@/lib/notifications/engine";
 
 export type SignInState = { error: string | null };
 
@@ -23,7 +24,7 @@ export async function signIn(
     return { error: "Email ou senha inválidos." };
   }
 
-  redirect("/dashboard");
+  redirect(safePath(formData.get("next")) ?? "/dashboard");
 }
 
 export async function signOut() {
