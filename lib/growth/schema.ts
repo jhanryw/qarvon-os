@@ -19,6 +19,9 @@ export const assumptionsSchema = z.object({
   contributionMargin: rate,
   extraCommercialCosts: money, capacitySales: money, conversionDays: days,
   realizedShare: rate, receivedShare: rate,
+  conversionRate: rate.optional(),
+  entryUnit: z.enum(["LEAD", "CONVERSATION", "VISIT", "PURCHASE"]).nullable().optional(),
+  channels: z.array(z.object({ platform: z.string().trim().min(1).max(60), share: z.number().finite().min(0).max(1), cpl: z.number().finite().gt(0).max(1e9).nullable() }).strict()).max(4).nullable().optional(),
 }).strict() satisfies z.ZodType<Assumptions>;
 
 export const scenarioSetSchema = z.object({

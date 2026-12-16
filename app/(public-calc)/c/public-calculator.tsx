@@ -36,10 +36,10 @@ function applyBenchmarks(f: Form, config: PublicConfig, nicheKey: string): Form 
   const n = config.niches.find((x) => x.key === nicheKey);
   const picks = n ? pickBenchmarks(config.benchmarks, n.key, n.label) : {};
   const next: Form = { ...f, niche: nicheKey };
+  for (const k of ["cpl", "conversionRate", "qualificationRate", "schedulingRate", "showRate", "closeRate", "avgTicket"]) delete next[k]; // nada do nicho anterior
   for (const m of Object.keys(METRICS) as BenchmarkMetric[]) {
-    const field = METRICS[m].field; if (!["cpl", "qualificationRate", "schedulingRate", "showRate", "closeRate", "avgTicket"].includes(field)) continue;
-    const b = picks[m];
-    if (b) next[field] = METRICS[m].kind === "rate" ? String(Math.round(Number(b.value) * 10000) / 100) : String(b.value); else delete next[field];
+    const field = METRICS[m].field, b = picks[m];
+    if (field && b) next[field] = METRICS[m].kind === "rate" ? String(Math.round(Number(b.value) * 10000) / 100).replace(".", ",") : String(Number(b.value)).replace(".", ",");
   }
   return next;
 }
@@ -86,7 +86,7 @@ export function PublicCalculator({ config }: { config: PublicConfig }) {
     const mode = form.mode === "INVESTMENT" ? "INVESTMENT" : "TARGET";
     return { mode, niche: form.niche, company: form.company?.trim() || null, mediaInvestment: mode === "INVESTMENT" ? toNum(form.mediaInvestment) : null, targetRevenue: mode === "TARGET" ? toNum(form.targetRevenue) : null,
       targetKind: form.targetKind === "TOTAL" ? "TOTAL" : "INCREMENTAL", currentRevenue: toNum(form.currentRevenue), avgTicket: toNum(form.avgTicket), capacitySales: toNum(form.capacitySales), contributionMargin: toNum(form.contributionMargin, true),
-      cpl: toNum(form.cpl), qualificationRate: toNum(form.qualificationRate, true), schedulingRate: toNum(form.schedulingRate, true), showRate: toNum(form.showRate, true), closeRate: toNum(form.closeRate, true), conversionDays: toNum(form.conversionDays) };
+      cpl: toNum(form.cpl), conversionRate: toNum(form.conversionRate, true), qualificationRate: toNum(form.qualificationRate, true), schedulingRate: toNum(form.schedulingRate, true), showRate: toNum(form.showRate, true), closeRate: toNum(form.closeRate, true), conversionDays: toNum(form.conversionDays) };
   }
 
   async function simulate() {
@@ -150,7 +150,10 @@ export function PublicCalculator({ config }: { config: PublicConfig }) {
         {step === 2 && (<>
           <p className="text-sm text-neutral-600">Estes números descrevem o caminho entre um contato e uma venda. Se não souber, use sua melhor estimativa — todos podem ser ajustados depois.</p>
           {field("cpl", "Quanto custa, em média, cada contato (lead)?", { help: "Investimento em anúncios ÷ número de contatos recebidos.", suffix: "R$", badge: bmBadge("CPL") })}
-          {RATE_FIELDS.map((f) => <div key={f.key}>{field(f.key, f.label, { help: f.help, suffix: "%", badge: bmBadge(f.metric) })}</div>)}
+          {field("conversionRate", "De cada 100 contatos, quantos viram clientes? (%)", { help: "Basta este número. Se preferir detalhar, preencha as quatro etapas abaixo.", suffix: "%", badge: bmBadge(picked.ECOMMERCE_CONVERSION ? "ECOMMERCE_CONVERSION" : "LEAD_TO_SALE") })}
+          <details><summary className="cursor-pointer text-sm underline">Detalhar o funil (opcional)</summary>
+            <p className="mt-1 text-xs text-neutral-500">Com as quatro etapas preenchidas, elas substituem o número acima.</p>
+            <div className="mt-3 space-y-4">{RATE_FIELDS.map((f) => <div key={f.key}>{field(f.key, f.label, { help: f.help, suffix: "%", badge: bmBadge(f.metric) })}</div>)}</div></details>
         </>)}
         {step === 3 && (<>
           {field("currentRevenue", "Faturamento mensal atual", { suffix: "R$", help: "Média mensal recente. Usada para a meta total e para projetar o faturamento." })}

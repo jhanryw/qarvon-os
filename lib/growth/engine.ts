@@ -1,7 +1,7 @@
 // Motor determinístico da Growth Calculator. Puro: sem IA, sem I/O, sem React.
 // Premissa ausente => resultado dependente "null" (indisponível); nunca inventamos valores.
 // Projeção é expectativa matemática, não resultado garantido.
-export const ENGINE_VERSION = "growth-1.1.0";
+export const ENGINE_VERSION = "growth-1.2.0";
 
 export type Mode = "INVESTMENT" | "TARGET";
 export type TargetKind = "INCREMENTAL" | "TOTAL";
@@ -27,6 +27,22 @@ export interface Assumptions {
   conversionDays: number | null; // prazo médio lead → venda
   realizedShare: number | null; // 0..1 da receita contratada reconhecida no horizonte (opcional)
   receivedShare: number | null; // 0..1 da receita contratada efetivamente recebida no horizonte (opcional)
+  // taxa global entrada → venda: usada somente quando as quatro etapas não estão completas
+  conversionRate?: number | null;
+  // o que "cpl" custa: lead, conversa iniciada, visita ou compra (rótulo; não altera a conta)
+  entryUnit?: EntryUnit | null;
+  // divisão da verba entre plataformas; com 2+ canais o custo por entrada é derivado de cada um
+  channels?: Channel[] | null;
+}
+export type EntryUnit = "LEAD" | "CONVERSATION" | "VISIT" | "PURCHASE";
+export interface Channel { platform: string; share: number; cpl: number | null }
+
+// custo efetivo = 1 / Σ(participação ÷ custo): equivale a calcular cada canal com a sua verba e somar as entradas.
+export function blendedCpl(channels: Channel[]): number | null {
+  const used = channels.filter((c) => c.share > 0);
+  const total = used.reduce((s, c) => s + c.share, 0);
+  if (!used.length || used.some((c) => !c.cpl || c.cpl <= 0)) return null;
+  return total / used.reduce((s, c) => s + c.share / (c.cpl as number), 0);
 }
 
 export type WarningCode =
@@ -45,6 +61,8 @@ export interface Results {
   salesWholeNeeded: number | null; // modo TARGET: vendas inteiras necessárias
   // dinheiro — três conceitos distintos
   contractedRevenue: number | null;
+  channels?: Array<{ platform: string; media: number | null; leads: number | null }>;
+  roi?: number | null; // (margem − custo de aquisição) ÷ custo de aquisição
   realizedRevenue: number | null; // null sem premissa realizedShare
   receivedCash: number | null; // null sem premissa receivedShare
   // custos e retorno
@@ -97,16 +115,20 @@ export function emptyAssumptions(mode: Mode = "INVESTMENT"): Assumptions {
   };
 }
 
-export function computeProjection(a: Assumptions, depth = 0): Results {
+export function computeProjection(input: Assumptions, depth = 0): Results {
+  const multi = (input.channels?.filter((c) => c.share > 0).length ?? 0) > 1;
+  const a = multi ? { ...input, cpl: blendedCpl(input.channels!) } : input;
   const warnings: Warning[] = [];
   const warn = (code: WarningCode, message: string) => warnings.push({ code, message });
 
   // taxa de conversão do lead até a venda
-  const k = mul(a.qualificationRate, a.schedulingRate, a.showRate, a.closeRate);
-  const zeroRate = STAGES.filter(([, key]) => a[key] === 0).map(([label]) => label);
+  const staged = mul(a.qualificationRate, a.schedulingRate, a.showRate, a.closeRate);
+  const k = staged ?? a.conversionRate ?? null;
+  const zeroRate: string[] = STAGES.filter(([, key]) => a[key] === 0).map(([label]) => label);
+  if (staged === null && a.conversionRate === 0) zeroRate.push("Conversão global");
   if (zeroRate.length) warn("ZERO_RATE", `Taxa zero em: ${zeroRate.join(", ")}. Nenhuma venda é esperada.`);
   const missing = STAGES.filter(([, key]) => !ok(a[key])).map(([label]) => label);
-  if (missing.length) warn("MISSING_INPUT", `Taxas ausentes: ${missing.join(", ")}.`);
+  if (missing.length && k === null) warn("MISSING_INPUT", `Taxas ausentes: ${missing.join(", ")}.`);
 
   let media = a.mode === "INVESTMENT" ? a.mediaInvestment : null;
   let salesWholeNeeded: number | null = null;
@@ -133,7 +155,7 @@ export function computeProjection(a: Assumptions, depth = 0): Results {
   const qualified = mul(leads, a.qualificationRate);
   const scheduled = mul(qualified, a.schedulingRate);
   const attended = mul(scheduled, a.showRate);
-  const sales = mul(attended, a.closeRate);
+  const sales = mul(leads, k);
   const contracted = mul(sales, a.avgTicket);
   if (media !== null && !ok(a.cpl)) warn("MISSING_INPUT", "CPL ausente.");
   if (a.mode === "INVESTMENT" && !ok(a.mediaInvestment)) warn("MISSING_INPUT", "Investimento em mídia ausente.");
@@ -183,12 +205,17 @@ export function computeProjection(a: Assumptions, depth = 0): Results {
     cacFull: r2(fullKnown && sales !== null && sales > 0 ? div(acquisition, sales) : null),
     roas: r4(media !== null && media > 0 ? div(contracted, media) : null),
     contributionMargin: r2(margin), netResult: r2(net),
+    roi: r4(net === null ? null : div(net, acquisition)),
+    channels: multi ? input.channels!.filter((c) => c.share > 0).map((c) => {
+      const m = media === null ? null : media * (c.share / input.channels!.reduce((s, x) => s + x.share, 0));
+      return { platform: c.platform, media: r2(m), leads: r2(div(m, c.cpl)) };
+    }) : [],
     breakEvenSales: r4(breakEven), breakEvenSalesWhole: breakEven === null ? null : Math.ceil(breakEven - 1e-9),
     maxSustainableCpl: r2(maxCpl),
     projectedTotalRevenue: contracted !== null && ok(a.currentRevenue) ? r2(a.currentRevenue + contracted) : null,
     capacitySales: cap, overCapacity: over,
     maxRevenueWithinCapacity: cap !== null && ok(a.avgTicket) ? r2(cap * a.avgTicket) : null,
-    bottlenecks, levers: depth === 0 ? computeLevers(a, { netResult: net, contractedRevenue: contracted, mediaInvestment: media }) : [], conversionModeled: false, conversionDays: ok(a.conversionDays) ? a.conversionDays : null, warnings,
+    bottlenecks, levers: depth === 0 ? computeLevers(input, { netResult: net, contractedRevenue: contracted, mediaInvestment: media }) : [], conversionModeled: false, conversionDays: ok(a.conversionDays) ? a.conversionDays : null, warnings,
   };
 }
 
@@ -200,9 +227,11 @@ function computeLevers(a: Assumptions, base: { netResult: number | null; contrac
   const pick = (r: Results) => (metric === "mediaInvestment" ? r.mediaInvestment : metric === "netResult" ? r.netResult : r.contractedRevenue);
   const baseline = base[metric];
   if (baseline === null) return [];
+  const staged = STAGES.every(([, key]) => ok(a[key]));
   const tries: Array<{ key: string; label: string; change: string; next: Assumptions | null }> = [
+    { key: "conversionRate", label: "Conversão em venda", change: "+10%", next: !staged && ok(a.conversionRate) && a.conversionRate < 1 ? { ...a, conversionRate: Math.min(1, a.conversionRate * 1.1) } : null },
     ...STAGES.map(([label, key]) => ({ key, label: `${label}`, change: "+5 p.p.", next: ok(a[key]) && a[key] < 1 ? { ...a, [key]: Math.min(1, a[key] + PP) } : null })),
-    { key: "cpl", label: "Custo por lead", change: "−10%", next: ok(a.cpl) ? { ...a, cpl: a.cpl * 0.9 } : null },
+    { key: "cpl", label: "Custo por lead", change: "−10%", next: a.channels && a.channels.length > 1 ? { ...a, channels: a.channels.map((c) => ({ ...c, cpl: c.cpl === null ? null : c.cpl * 0.9 })) } : ok(a.cpl) ? { ...a, cpl: a.cpl * 0.9 } : null },
     { key: "avgTicket", label: "Ticket médio", change: "+10%", next: ok(a.avgTicket) ? { ...a, avgTicket: a.avgTicket * 1.1 } : null },
   ];
   const out: Lever[] = [];
@@ -227,14 +256,14 @@ export function computeScenarios(set: ScenarioSet): Record<ScenarioKey, Results>
 
 const NUMERIC_KEYS = [
   "mediaInvestment", "agencyFee", "cpl", "qualificationRate", "schedulingRate", "showRate", "closeRate", "avgTicket", "currentRevenue",
-  "targetRevenue", "contributionMargin", "extraCommercialCosts", "capacitySales", "conversionDays", "realizedShare", "receivedShare",
+  "targetRevenue", "contributionMargin", "conversionRate", "extraCommercialCosts", "capacitySales", "conversionDays", "realizedShare", "receivedShare",
 ] as const;
 
 // Lista exatamente as premissas que diferem entre os cenários.
 export function explainDifferences(set: ScenarioSet): Array<{ key: string; values: Record<ScenarioKey, number | string | null> }> {
   const out: Array<{ key: string; values: Record<ScenarioKey, number | string | null> }> = [];
   for (const key of [...NUMERIC_KEYS, "mode", "targetKind"] as const) {
-    const values = { CONSERVATIVE: set.CONSERVATIVE[key], BASE: set.BASE[key], OPTIMISTIC: set.OPTIMISTIC[key] } as Record<ScenarioKey, number | string | null>;
+    const values = { CONSERVATIVE: set.CONSERVATIVE[key] ?? null, BASE: set.BASE[key] ?? null, OPTIMISTIC: set.OPTIMISTIC[key] ?? null } as Record<ScenarioKey, number | string | null>;
     if (new Set(Object.values(values)).size > 1) out.push({ key, values });
   }
   return out;

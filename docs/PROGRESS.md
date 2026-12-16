@@ -3603,3 +3603,8 @@ Migration `20261226100000_growth_calculator_c2` (+ rollback testado); implantaç
 
 ## C3 — Growth Calculator pública (implementada; NÃO validada na aplicação hospedada)
 Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API pública com cálculo no servidor, referências públicas aprovadas por ADMIN, captura de contato com dedupe/critério de encaminhamento, relatório PDF por token com expiração, agenda nativa, analytics e administração em `/growth/publica`. Migration `20261227100000` + rollback + teste DB. Ver `docs/growth/C3_CALCULADORA_PUBLICA.md`. Sem commit/push/deploy/DNS.
+
+## 2026-12-16 — Market Intelligence (Incremento 1 de 5)
+- Taxonomia, referências versionadas, importação em lote, preenchimento automático e nova calculadora. Ver `docs/growth/C4_MARKET_INTELLIGENCE.md`.
+- Pendente: aplicar `20261228100000_market_intelligence.sql`, deploy e validação na aplicação hospedada.
+- Próximo: Incremento 2 (Performance Monitor).

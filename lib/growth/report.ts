@@ -1,4 +1,4 @@
-import { SCENARIO_KEYS, explainDifferences, type Results, type ScenarioKey, type ScenarioSet } from "@/lib/growth/engine";
+import { SCENARIO_KEYS, blendedCpl, explainDifferences, type Results, type ScenarioKey, type ScenarioSet } from "@/lib/growth/engine";
 import { METRICS, SOURCE_KINDS, type Benchmark } from "@/lib/growth/benchmarks";
 import { CAVEATS } from "@/lib/growth/report-caveats";
 import { brl, num, pct, UNAVAILABLE } from "@/lib/growth/format";
@@ -42,8 +42,8 @@ export function buildReportModel(i: ReportInput): ReportModel {
 
   const fields: Array<[string, (a: typeof base) => string]> = [
     ["Investimento em mídia (mês)", (a) => brl(a.mediaInvestment)], ["Meta de receita (mês)", (a) => brl(a.targetRevenue)], ["Honorários de marketing (mês)", (a) => brl(a.agencyFee)],
-    ["Custo por lead", (a) => brl(a.cpl)], ["Taxa de qualificação", (a) => pct(a.qualificationRate)], ["Taxa de agendamento", (a) => pct(a.schedulingRate)],
-    ["Taxa de comparecimento", (a) => pct(a.showRate)], ["Taxa de fechamento", (a) => pct(a.closeRate)], ["Ticket médio contratado", (a) => brl(a.avgTicket)],
+    ["Custo por entrada (lead, conversa ou visita)", (a) => brl(a.channels?.length ? blendedCpl(a.channels) : a.cpl)], ["Taxa de qualificação", (a) => pct(a.qualificationRate)], ["Taxa de agendamento", (a) => pct(a.schedulingRate)],
+    ["Taxa de comparecimento", (a) => pct(a.showRate)], ["Taxa de fechamento", (a) => pct(a.closeRate)], ["Conversão global em venda", (a) => pct(a.conversionRate ?? null)], ["Ticket médio contratado", (a) => brl(a.avgTicket)],
     ["Receita atual (mês)", (a) => brl(a.currentRevenue)], ["Margem de contribuição", (a) => pct(a.contributionMargin)], ["Capacidade (vendas/mês)", (a) => num(a.capacitySales, 1)],
     ["Prazo médio de conversão (informativo)", (a) => (a.conversionDays === null ? U : `${a.conversionDays} dias`)],
   ];

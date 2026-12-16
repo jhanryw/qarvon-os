@@ -1,7 +1,7 @@
 import { requirePermission } from "@/lib/auth/require-permission";
 import { createClient } from "@/lib/supabase/server";
 import type { ScenarioSet, Results, ScenarioKey } from "@/lib/growth/engine";
-import type { Benchmark } from "@/lib/growth/benchmarks";
+import type { Benchmark, Niche } from "@/lib/growth/benchmarks";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tabelas novas fora de types/database.ts
 const db = async () => (await createClient()) as any;
@@ -15,10 +15,25 @@ export interface RevisionRow { revision: number; name: string; created_at: strin
 
 export async function listBenchmarks(includeArchived = false): Promise<Benchmark[]> {
   await requirePermission("growth");
-  let q = (await db()).from("growth_benchmarks").select("*").order("niche").order("metric").limit(500);
+  let q = (await db()).from("growth_benchmarks").select("*").order("niche").order("metric").limit(1000);
   if (!includeArchived) q = q.is("archived_at", null);
   const { data } = await q;
   return (data ?? []) as Benchmark[];
+}
+
+export async function listNiches(includeInactive = false): Promise<Niche[]> {
+  await requirePermission("growth");
+  let q = (await db()).from("growth_niches").select("id, slug, name, category, synonyms, funnel_model, active").order("name").limit(1000);
+  if (!includeInactive) q = q.eq("active", true);
+  const { data } = await q;
+  return (data ?? []) as Niche[];
+}
+
+export interface BenchmarkRevision { version: number; changed_at: string; data: Benchmark }
+export async function listBenchmarkRevisions(benchmarkId: string): Promise<BenchmarkRevision[]> {
+  await requirePermission("growth");
+  const { data } = await (await db()).from("growth_benchmark_revisions").select("version, changed_at, data").eq("benchmark_id", benchmarkId).order("version", { ascending: false }).limit(50);
+  return (data ?? []) as BenchmarkRevision[];
 }
 
 export async function listSimulations(): Promise<SimulationRow[]> {

@@ -6,8 +6,11 @@ import { requirePermission } from "@/lib/auth/require-permission";
 import { createClient } from "@/lib/supabase/server";
 import { computeScenarios, ENGINE_VERSION } from "@/lib/growth/engine";
 import { simulationInputSchema, type SimulationInput } from "@/lib/growth/schema";
+import { slugify } from "@/lib/growth/niches";
 import { checkCompatibility, type OriginClass } from "@/lib/growth/compat";
 import { benchmarkInputSchema, type BenchmarkInput } from "@/lib/growth/benchmarks";
+import { buildImport, MAX_ROWS, parseImport } from "@/lib/growth/import";
+import { listBenchmarkRevisions, listNiches } from "@/lib/growth/queries";
 
 export interface GrowthResult { status: "success" | "error"; message?: string; id?: string }
 
@@ -71,7 +74,7 @@ export async function duplicateSimulationAction(id: string) {
 export async function saveBenchmarkAction(id: string | null, raw: BenchmarkInput) {
   return run("growth.benchmarks", async () => {
     const b = benchmarkInputSchema.parse(raw);
-    const { data, error } = await (await db()).rpc("upsert_growth_benchmark", { p_id: id ? z.string().uuid().parse(id) : null, p: b });
+    const { data, error } = await (await db()).rpc("save_growth_benchmark_full", { p_id: id ? z.string().uuid().parse(id) : null, p: b });
     return error ? fail(error) : { status: "success", id: data as string };
   });
 }
@@ -125,4 +128,38 @@ export async function setBenchmarkPublicAction(id: string, approved: boolean) {
     const { error } = await (await db()).rpc("set_growth_benchmark_public", { p_id: z.string().uuid().parse(id), p_approved: approved });
     return error ? { status: "error", message: "Não foi possível: referência fictícia, de aquisição B2B da Qarvon, arquivada ou em outra moeda não pode ser pública." } as GrowthResult : { status: "success" } as GrowthResult;
   });
+}
+
+export interface ImportResult extends GrowthResult { total?: number; valid?: number; newNiches?: number; errors?: Array<{ line: number; error: string }> }
+
+// commit=false só valida. Com qualquer linha inválida nada é gravado (importação atômica no banco).
+export async function importBenchmarksAction(text: string, commit: boolean): Promise<ImportResult> {
+  await requirePermission("growth.benchmarks");
+  if (text.length > 900_000) return { status: "error", message: "Arquivo muito grande: divida em partes menores." };
+  let records: Array<Record<string, unknown>>;
+  try { records = parseImport(text); } catch { return { status: "error", message: "JSON inválido." }; }
+  if (!records.length || records.length > MAX_ROWS) return { status: "error", message: `O arquivo deve ter de 1 a ${MAX_ROWS} linhas.` };
+  const rows = buildImport(records, await listNiches(true));
+  const errors = rows.filter((r) => r.error).map((r) => ({ line: r.line, error: r.error! }));
+  const summary = { total: rows.length, valid: rows.length - errors.length, newNiches: new Set(rows.filter((r) => r.newNiche).map((r) => r.payload?.niche)).size, errors: errors.slice(0, 30) };
+  if (!commit) return { status: "success", ...summary };
+  if (errors.length) return { status: "error", message: "Corrija as linhas com erro antes de importar.", ...summary };
+  const { data, error } = await (await db()).rpc("import_growth_benchmarks_batch", { p: rows.map((r) => r.payload) });
+  if (error) return fail(error);
+  revalidatePath("/growth");
+  const d = data as { created: number; updated: number; unchanged: number };
+  return { status: "success", ...summary, message: `${d.created} criada(s), ${d.updated} nova(s) versão(ões), ${d.unchanged} sem alteração. Nenhuma fica pública sem aprovação.` };
+}
+
+const nicheSchema = z.object({ name: z.string().trim().min(1, "Informe o nome do nicho.").max(120), category: z.string().trim().min(1, "Informe a categoria.").max(80), synonyms: z.array(z.string().trim().min(1).max(80)).max(20), funnel_model: z.enum(["GENERIC", "CLINIC", "LEGAL", "RETAIL", "QUOTE", "ECOMMERCE", "MEETING", "REALESTATE"]) });
+export async function createNicheAction(raw: z.input<typeof nicheSchema>) {
+  return run("growth.benchmarks", async () => {
+    const n = nicheSchema.parse(raw);
+    const { error } = await (await db()).rpc("save_growth_niche", { p_id: null, p: { ...n, slug: slugify(n.name) } });
+    return error ? fail(error) : { status: "success" };
+  });
+}
+
+export async function benchmarkHistoryAction(id: string) {
+  return listBenchmarkRevisions(z.string().uuid().parse(id));
 }
