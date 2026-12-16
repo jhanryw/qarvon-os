@@ -10,9 +10,11 @@ import type { BenchmarkRevision } from "@/lib/growth/queries";
 import { importOsBenchmarksAction, previewOsBenchmarksAction, setFormCampaignClassAction } from "@/lib/growth/os-import-actions";
 import type { Candidate } from "@/lib/growth/os-import";
 import { ORIGIN_LABEL } from "@/lib/growth/compat";
-import { CONFIDENCE, CONVERSION_TYPES, METRICS, SOURCE_KINDS, type Benchmark, type BenchmarkMetric, type ConversionType, type Niche } from "@/lib/growth/benchmarks";
+import { CONFIDENCE, CONVERSION_TYPES, isHypothesis, METRICS, SOURCE_KINDS, type Benchmark, type BenchmarkMetric, type ConversionType, type Niche } from "@/lib/growth/benchmarks";
 
-const empty = { niche: "", sub_niche: "", platform: "", region: "", objective: "", period_start: "", period_end: "", metric: "CPL" as BenchmarkMetric, value: "", metric_definition: "", source_kind: "MANUAL_ASSUMPTION" as keyof typeof SOURCE_KINDS, source: "", reference_date: "", sample_size: "", confidence: "LOW" as keyof typeof CONFIDENCE, is_demo: false, origin_class: "MANUAL" as "MANUAL" | "EXTERNAL_MARKET", lead_definition: "", value_low: "", value_high: "", conversion_type: "" as "" | ConversionType, business_model: "", source_url: "", methodology: "", reviewed_at: "", is_approximation: false, is_preferred: false };
+const empty = { niche: "", sub_niche: "", platform: "", region: "", objective: "", period_start: "", period_end: "", metric: "CPL" as BenchmarkMetric, value: "", metric_definition: "", source_kind: "MANUAL_ASSUMPTION" as keyof typeof SOURCE_KINDS, source: "", reference_date: "", sample_size: "", confidence: "LOW" as keyof typeof CONFIDENCE, is_demo: false, origin_class: "MANUAL" as "MANUAL" | "EXTERNAL_MARKET", lead_definition: "", value_low: "", value_high: "", conversion_type: "" as "" | ConversionType, business_model: "", source_url: "", methodology: "", reviewed_at: "", is_approximation: false, is_preferred: false, suggested_target: "" };
+
+const ROWS = 200;
 
 function download(name: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob(["\uFEFF" + content], { type }));
@@ -39,7 +41,7 @@ export function BenchmarkAdmin({ items, niches, forms }: { items: Benchmark[]; n
       metric: b.metric, value: num(b.value, rate), value_low: num(b.value_low, rate), value_high: num(b.value_high, rate), metric_definition: b.metric_definition, source_kind: b.source_kind, source: b.source,
       reference_date: b.reference_date, sample_size: b.sample_size ? String(b.sample_size) : "", confidence: b.confidence, is_demo: b.is_demo, origin_class: b.origin_class === "EXTERNAL_MARKET" ? "EXTERNAL_MARKET" : "MANUAL",
       lead_definition: b.lead_definition ?? "", conversion_type: b.conversion_type ?? "", business_model: b.business_model ?? "", source_url: b.source_url ?? "", methodology: b.methodology ?? "",
-      reviewed_at: b.reviewed_at ?? "", is_approximation: !!b.is_approximation, is_preferred: !!b.is_preferred });
+      reviewed_at: b.reviewed_at ?? "", is_approximation: !!b.is_approximation, is_preferred: !!b.is_preferred, suggested_target: num(b.suggested_target, false) });
     document.getElementById("benchmark-form")?.scrollIntoView({ behavior: "smooth" });
   }
   const [query, setQuery] = useState("");
@@ -68,6 +70,7 @@ export function BenchmarkAdmin({ items, niches, forms }: { items: Benchmark[]; n
         sample_size: f.sample_size ? Number(f.sample_size) : null, confidence: f.confidence, is_demo: f.is_demo, origin_class: f.origin_class, currency: "BRL", lead_definition: f.lead_definition,
         conversion_type: f.conversion_type || null, business_model: f.business_model, source_url: f.source_url, methodology: f.methodology, reviewed_at: f.reviewed_at || null,
         is_approximation: f.is_approximation, is_preferred: f.is_preferred,
+        suggested_target: f.suggested_target.trim() ? Number(f.suggested_target.includes(",") ? f.suggested_target.replace(/\./g, "").replace(",", ".") : f.suggested_target) : null,
       });
       setMsg(res.status === "success" ? (editing ? "Nova versão salva. Reaprove o uso público se o número mudou." : "Referência cadastrada.") : (res.message ?? "Erro."));
       if (res.status === "success") { setF(empty); setEditing(null); router.refresh(); }
@@ -117,6 +120,7 @@ export function BenchmarkAdmin({ items, niches, forms }: { items: Benchmark[]; n
         <input className={input} placeholder="Faixa inferior" value={f.value_low} onChange={(e) => set("value_low", e.target.value)} />
         <input className={input} placeholder="Faixa superior" value={f.value_high} onChange={(e) => set("value_high", e.target.value)} />
         <select className={input} aria-label="Tipo de conversão" value={f.conversion_type} onChange={(e) => set("conversion_type", e.target.value as "" | ConversionType)}><option value="">Tipo de conversão</option>{Object.entries(CONVERSION_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <input className={input} placeholder="Meta operacional sugerida (R$)" value={f.suggested_target} onChange={(e) => set("suggested_target", e.target.value)} />
         <input className={input} placeholder="Modelo de negócio" value={f.business_model} onChange={(e) => set("business_model", e.target.value)} />
         <input className={input} placeholder="URL da fonte" value={f.source_url} onChange={(e) => set("source_url", e.target.value)} />
         <input className={input} placeholder="Metodologia" value={f.methodology} onChange={(e) => set("methodology", e.target.value)} />
@@ -158,9 +162,9 @@ export function BenchmarkAdmin({ items, niches, forms }: { items: Benchmark[]; n
       </section>
       <div className="overflow-x-auto">
         <table className="w-full text-sm"><thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-1">Nicho</th><th>Métrica</th><th>Valor (faixa)</th><th>Plataforma</th><th>Origem / fonte</th><th>Data</th><th>Amostra</th><th>Confiança</th><th>Pública</th><th /></tr></thead>
-          <tbody>{shown.map((b) => { const rate = METRICS[b.metric].kind === "rate", unit = rate ? "%" : ""; return (
-            <tr key={b.id} className="border-b border-border align-top"><td className="py-1">{b.niche}{b.sub_niche ? ` / ${b.sub_niche}` : ""}{b.is_demo && <span className="ml-1 rounded bg-warning/20 px-1 text-xs">FICTÍCIO</span>}{b.is_preferred && <span className="ml-1 text-xs text-accent">vigente</span>}{b.is_approximation && <span className="ml-1 text-xs">aprox.</span>}{isStale(b) && <span className="ml-1 rounded bg-warning/20 px-1 text-xs">vencida</span>}</td>
-              <td title={b.metric_definition}>{METRICS[b.metric].label}</td><td>{num(b.value, rate)}{unit}{b.value_low != null && b.value_high != null ? ` (${num(b.value_low, rate)}–${num(b.value_high, rate)}${unit})` : ""}{b.is_midpoint ? " · ponto médio" : ""}</td><td>{b.platform ?? "—"}</td>
+          <tbody>{shown.slice(0, ROWS).map((b) => { const rate = METRICS[b.metric].kind === "rate", unit = rate ? "%" : ""; return (
+            <tr key={b.id} className="border-b border-border align-top"><td className="py-1">{b.niche}{b.sub_niche ? ` / ${b.sub_niche}` : ""}{b.is_demo && <span className="ml-1 rounded bg-warning/20 px-1 text-xs">FICTÍCIO</span>}{b.is_preferred && <span className="ml-1 text-xs text-accent">vigente</span>}{isHypothesis(b) && <span className="ml-1 rounded bg-warning/20 px-1 text-xs">estimativa</span>}{isStale(b) && <span className="ml-1 rounded bg-warning/20 px-1 text-xs">vencida</span>}</td>
+              <td title={b.metric_definition}>{METRICS[b.metric].label}</td><td>{num(b.value, rate)}{unit}{b.value_low != null && b.value_high != null ? ` (${num(b.value_low, rate)}–${num(b.value_high, rate)}${unit})` : ""}{b.is_midpoint ? " · ponto médio" : ""}{b.suggested_target ? <span className="block text-xs text-foreground-secondary">meta sugerida {num(b.suggested_target, false)}</span> : null}</td><td>{b.platform ?? "—"}</td>
               <td>{ORIGIN_LABEL[b.origin_class]} · {b.source_url ? <a className="underline" href={b.source_url} target="_blank" rel="noreferrer">{b.source}</a> : b.source}</td><td>{b.reference_date}</td><td>{b.sample_size ?? "—"}</td><td>{CONFIDENCE[b.confidence]}</td>
               <td><input type="checkbox" aria-label="Aprovada para uso público" checked={b.public_approved} disabled={pending || !!b.archived_at} onChange={(e) => start(async () => { const r = await setBenchmarkPublicAction(b.id, e.target.checked); setMsg(r.message ?? null); router.refresh(); })} /></td>
               <td className="space-x-2 whitespace-nowrap">
@@ -169,6 +173,7 @@ export function BenchmarkAdmin({ items, niches, forms }: { items: Benchmark[]; n
                 <button className="underline" onClick={() => start(async () => { await archiveBenchmarkAction(b.id, !b.archived_at); router.refresh(); })}>{b.archived_at ? "Restaurar" : "Arquivar"}</button>
                 {history?.id === b.id && <ul className="mt-1 whitespace-normal text-xs text-foreground-secondary">{history.rows.length === 0 && <li>Sem versões anteriores.</li>}{history.rows.map((h) => <li key={h.version}>v{h.version} · {new Date(h.changed_at).toLocaleDateString("pt-BR")} · {num(h.data.value, rate)}{unit} · {h.data.source}</li>)}</ul>}
               </td></tr>); })}</tbody></table>
+        {shown.length > ROWS && <p className="py-2 text-xs text-foreground-secondary">Mostrando {ROWS} de {shown.length}. Pesquise o nicho ou filtre; a exportação inclui todas.</p>}
         {shown.length === 0 && <p className="py-3 text-sm text-foreground-secondary">Nenhuma referência neste filtro.</p>}
       </div>
 

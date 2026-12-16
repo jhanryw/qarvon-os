@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { ActionForm } from "@/components/performance/action-form";
 import { deactivateProfileAction, linkCampaignAction, saveProfileAction } from "@/lib/performance/actions";
-import { METRICS, type BenchmarkMetric } from "@/lib/growth/benchmarks";
-import type { Db } from "@/lib/performance/load";
+import { isHypothesis, METRICS, type BenchmarkMetric } from "@/lib/growth/benchmarks";
+import { all, type Db } from "@/lib/performance/load";
 
 const field = "mt-1 w-full rounded-md border border-border bg-surface px-2 py-1 text-sm";
 const KINDS = { CONVERSATIONS: "WhatsApp / mensagens", LEADS: "Formulários / leads", PURCHASES: "Vendas no site" };
@@ -18,7 +18,8 @@ export async function ProfileConfig({ clientId }: { clientId: string }) {
     q("performance_profiles", "*").eq("client_id", clientId).eq("active", true).order("label"),
     q("ad_accounts", "id, name").eq("client_id", clientId).is("removed_at", null),
     q("growth_niches", "id, name").eq("active", true).order("name"),
-    q("growth_benchmarks", "id, niche, metric, value").is("archived_at", null).eq("is_demo", false).in("metric", ["CPL", "COST_PER_CONVERSATION", "CPA_PURCHASE"]).order("niche").limit(1000),
+    all<any>(() => q("growth_benchmarks", "id, niche, metric, value, platform, source_kind, is_approximation").is("archived_at", null).eq("is_demo", false).in("metric", ["CPL", "COST_PER_CONVERSATION", "CPA_PURCHASE"]).order("niche").order("id"), "referências")
+      .then((data) => ({ data }), () => ({ data: [] as any[] })),
   ]);
   if (profiles.error) return <p className="text-sm text-foreground-muted">Inteligência de performance indisponível (verifique se a migration foi aplicada).</p>;
   const accountIds = (accounts.data ?? []).map((a: any) => a.id);
@@ -39,7 +40,7 @@ export async function ProfileConfig({ clientId }: { clientId: string }) {
       <label className="text-xs">Modelo de negócio<input name="business_model" defaultValue={p?.business_model ?? ""} className={field} /></label>
       <label className="text-xs">Objetivo<input name="objective" defaultValue={p?.objective ?? ""} className={field} /></label>
       <label className="text-xs">Região<input name="region" defaultValue={p?.region ?? ""} className={field} /></label>
-      <label className="text-xs">Referência de mercado<select name="benchmark_id" defaultValue={p?.benchmark_id ?? ""} className={field}><option value="">Automática pelo nicho</option>{(benchmarks.data ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.niche} · {METRICS[b.metric as BenchmarkMetric].label} = {Number(b.value)}</option>)}</select></label>
+      <label className="text-xs">Referência de comparação<select name="benchmark_id" defaultValue={p?.benchmark_id ?? ""} className={field}><option value="">Automática pelo nicho</option>{(benchmarks.data ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.niche} · {METRICS[b.metric as BenchmarkMetric].label} = {Number(b.value)}{b.platform ? ` · ${b.platform}` : ""}{isHypothesis(b) ? " · estimativa" : ""}</option>)}</select></label>
       <label className="text-xs">Meta de custo por resultado<input name="goal_cost" inputMode="decimal" defaultValue={p?.goal_cost ?? ""} className={field} /></label>
       <label className="text-xs">Meta de ROAS (vendas)<input name="goal_roas" inputMode="decimal" defaultValue={p?.goal_roas ?? ""} className={field} /></label>
       <label className="text-xs">Origem da meta<select name="goal_source" defaultValue={p?.goal_source ?? ""} className={field}><option value="">—</option><option value="CONTRACT">Contrato</option><option value="CUSTOM">Personalizada</option></select></label>

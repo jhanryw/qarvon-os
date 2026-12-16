@@ -1,6 +1,6 @@
 // Escolha automática de referências e montagem das premissas/cenários. Puro: usado pela calculadora interna e pública.
 // Nunca mistura definições: a taxa de conversão precisa ter a mesma base (lead, conversa, visita) do custo de entrada.
-import { METRICS, type Benchmark, type BenchmarkMetric, type ConversionType } from "@/lib/growth/benchmarks";
+import { isUntouchedSeed, METRICS, type Benchmark, type BenchmarkMetric, type ConversionType } from "@/lib/growth/benchmarks";
 import { checkCompatibility, type Purpose } from "@/lib/growth/compat";
 import type { Assumptions, EntryUnit, ScenarioSet } from "@/lib/growth/engine";
 import { normalize } from "@/lib/growth/niches";
@@ -11,7 +11,7 @@ export const isStale = (b: Pick<Benchmark, "reference_date" | "reviewed_at">, to
 
 const CONF = { HIGH: 3, MEDIUM: 2, LOW: 1 } as const;
 const rank = (b: Benchmark, platform: string | null) => [
-  b.is_preferred ? 1 : 0, platform && b.platform && samePlatform(b.platform, platform) ? 1 : 0, b.is_approximation ? 0 : 1, CONF[b.confidence], b.sample_size ?? 0, Date.parse(b.reference_date),
+  b.is_demo ? 0 : 1, b.is_preferred ? 1 : 0, isUntouchedSeed(b) ? 0 : 1, platform && b.platform && samePlatform(b.platform, platform) ? 1 : 0, b.is_approximation ? 0 : 1, CONF[b.confidence], b.sample_size ?? 0, Date.parse(b.reference_date),
 ];
 export const samePlatform = (a: string, b: string) => normalize(a).replace(/\s*ads$/, "") === normalize(b).replace(/\s*ads$/, "");
 
@@ -45,9 +45,14 @@ const ORDER: Record<EntryUnit, EntryUnit[]> = {
   LEAD: ["LEAD", "CONVERSATION"], CONVERSATION: ["CONVERSATION", "LEAD"], VISIT: ["VISIT", "PURCHASE"], PURCHASE: ["PURCHASE", "VISIT"],
 };
 
-export function pickFor(nicheRefs: Benchmark[], platform: string | null, preferred: EntryUnit): Picked {
+// Canais com custo de entrada cadastrado (WhatsApp, formulário, site) na plataforma.
+export const availableEntries = (refs: Benchmark[], platform: string | null): EntryUnit[] =>
+  (["CONVERSATION", "LEAD", "VISIT"] as const).filter((e) => best(refs, ENTRY[e].metric, platform, ENTRY[e].types));
+
+// strict: canal escolhido pela pessoa; sem referência, não troca por outro.
+export function pickFor(nicheRefs: Benchmark[], platform: string | null, preferred: EntryUnit, strict = false): Picked {
   let entry = preferred, cost: Benchmark | null = null;
-  for (const e of ORDER[preferred]) {
+  for (const e of strict ? [preferred] : ORDER[preferred]) {
     cost = best(nicheRefs, ENTRY[e].metric, platform, ENTRY[e].types);
     if (cost) { entry = e; break; }
   }

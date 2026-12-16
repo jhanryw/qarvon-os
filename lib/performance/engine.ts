@@ -3,6 +3,7 @@
 import { consolidateResultKind, resolveAdSetResult, RESULT_LABEL, type ResultKind, type ResultUnit } from "@/lib/meta-marketing/results";
 import { addDays, dateInTimezone } from "@/lib/meta-marketing/dates";
 import { best, isStale } from "@/lib/growth/select";
+import { isHypothesis } from "@/lib/growth/benchmarks";
 import { checkCompatibility } from "@/lib/growth/compat";
 import { normalize } from "@/lib/growth/niches";
 import type { Benchmark, BenchmarkMetric, ConversionType } from "@/lib/growth/benchmarks";
@@ -68,7 +69,7 @@ export function isFresh(a: Account, now: Date, maxAgeHours: number): boolean {
 
 export interface Stats { spend: number; results: number | null; cost: number | null; roas: number | null; revenue: number | null; partial: boolean }
 export interface Comparison { reference: number; variationPct: number; classification: "ABOVE" | "WITHIN" | "BELOW" | "CRITICAL" }
-export interface BenchmarkRef { id: string; value: number; source: string; referenceDate: string; confidence: string; stale: boolean; approximation: boolean }
+export interface BenchmarkRef { id: string; value: number; source: string; referenceDate: string; confidence: string; stale: boolean; approximation: boolean; hypothesis?: boolean; suggestedTarget?: number | null }
 export interface Group {
   key: string; clientId: string; clientName: string; profileId: string | null; label: string; kind: ResultKind; currency: string;
   niche: string | null; region: string | null; accountIds: string[]; campaigns: Array<{ id: string; name: string }>;
@@ -100,7 +101,8 @@ export function marketBenchmark(all: Benchmark[], p: Pick<Profile, "benchmarkId"
   const chosen = p.benchmarkId
     ? usable.find((b) => b.id === p.benchmarkId && b.metric === wanted.metric) ?? null
     : p.nicheName ? best(usable.filter((b) => normalize(b.niche) === normalize(p.nicheName!)), wanted.metric, "Meta", wanted.types) : null;
-  return chosen && { id: chosen.id, value: Number(chosen.value), source: chosen.source, referenceDate: chosen.reference_date, confidence: chosen.confidence, stale: isStale(chosen, now), approximation: !!chosen.is_approximation };
+  return chosen && { id: chosen.id, value: Number(chosen.value), source: chosen.source, referenceDate: chosen.reference_date, confidence: chosen.confidence, stale: isStale(chosen, now), approximation: !!chosen.is_approximation,
+    hypothesis: isHypothesis(chosen), suggestedTarget: chosen.suggested_target ? Number(chosen.suggested_target) : null };
 }
 
 function profileFor(input: Input, campaign: CampaignInfo, clientId: string, kind: ResultKind): Profile | null {
@@ -211,7 +213,9 @@ export function evaluate(input: Input, settings: Settings, now: Date): Evaluatio
     const benchmark = marketBenchmark(input.benchmarks, p, b.currency, now);
     const d7 = windows.d7.current;
     const enough = d7.results !== null && d7.results >= minimum;
-    const vsBenchmark = enough ? compareCost(d7.cost, benchmark?.value ?? null, tolerance, critical) : null;
+    let vsBenchmark = enough ? compareCost(d7.cost, benchmark?.value ?? null, tolerance, critical) : null;
+    // hipótese não validada nunca classifica como crítico (nem gera alerta); crítico exige meta confirmada ou referência validada
+    if (vsBenchmark?.classification === "CRITICAL" && benchmark?.hypothesis) vsBenchmark = { ...vsBenchmark, classification: "BELOW" };
     let vsGoal = enough ? compareCost(d7.cost, p?.goalCost ?? null, tolerance, critical) : null;
     if (enough && !vsGoal && p?.goalRoas && d7.roas !== null) {
       const badness = 1 - d7.roas / p.goalRoas;
@@ -228,7 +232,14 @@ export function evaluate(input: Input, settings: Settings, now: Date): Evaluatio
     else if (d7.spend === 0 && !active) [classification, reason] = ["NO_CAMPAIGN", "Sem investimento em 7 dias e nenhuma campanha ativa."];
     else if (!enough) [classification, reason] = ["INSUFFICIENT", d7.results === null ? "Sem resultado disponível em 7 dias." : `${d7.results} resultado(s) em 7 dias; mínimo ${minimum}.`];
     else if (!main) [classification, reason] = ["INSUFFICIENT", "Sem meta nem referência de mercado para comparar."];
-    else [classification, reason] = [main.classification, `7 dias: ${vsGoal ? "meta do cliente" : "referência de mercado"} (${main.variationPct > 0 ? "+" : ""}${main.variationPct}%).`];
+    else {
+      const target = vsGoal ? "meta do cliente" : benchmark?.hypothesis ? "referência inicial de planejamento (meta provisória)" : "referência de mercado";
+      const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: b.currency });
+      // meta por ROAS não é um custo
+      const values = vsGoal && !p?.goalCost ? "" : `custo ${brl(d7.cost!)} vs `;
+      const reference = vsGoal && !p?.goalCost ? "" : ` ${brl(main.reference)}`;
+      [classification, reason] = [main.classification, `7 dias: ${values}${target}${reference} (${main.variationPct > 0 ? "+" : ""}${main.variationPct}%).`];
+    }
 
     const yResults = windows.yesterday.current.results;
     return {

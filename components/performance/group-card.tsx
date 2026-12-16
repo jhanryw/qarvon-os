@@ -40,7 +40,7 @@ export function GroupCard({ group: g, showClient }: { group: Group; showClient?:
         </table>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        {compare("Mercado (7 dias)", g.vsBenchmark, b ? `${money(b.value, g.currency)} · ${b.source} · ${b.referenceDate}${b.stale ? " · VENCIDA" : ""}${b.approximation ? " · segmento relacionado" : ""}` : "sem referência validada")}
+        {compare(b?.hypothesis ? "Meta provisória (7 dias)" : "Mercado (7 dias)", g.vsBenchmark, b ? `${money(b.value, g.currency)} · ${b.source} · ${b.referenceDate}${b.stale ? " · VENCIDA" : ""}${b.hypothesis ? " · referência inicial de planejamento, não é média de mercado" : b.approximation ? " · segmento relacionado" : ""}${b.suggestedTarget ? ` · meta operacional sugerida ${money(b.suggestedTarget, g.currency)} (não aplicada)` : ""}` : "sem referência validada")}
         {compare(g.goalSource === "CONTRACT" ? "Meta contratual (7 dias)" : "Meta do cliente (7 dias)", g.vsGoal, g.goalCost ? money(g.goalCost, g.currency) : g.goalRoas ? `ROAS ${num(g.goalRoas, 2)}x` : "sem meta definida")}
         {compare("Histórico do cliente (7 dias)", g.windows.d7.vsHistory, g.windows.d7.previous?.cost != null ? `7 dias anteriores: ${money(g.windows.d7.previous.cost, g.currency)}` : "sem base comparável")}
       </div>

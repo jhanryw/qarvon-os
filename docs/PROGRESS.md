@@ -7,6 +7,11 @@ tarefa recomendada.
 
 ---
 
+## Incremento 6 — Carga inicial de referências (16/12/2026)
+
+- Commitado e enviado após teste do código novo sem a migration. Migration `20270101100000` ainda não aplicada em produção; aplicar somente depois do deploy.
+- Detalhes: `docs/growth/BENCHMARK_SEED.md`. Incremento 5 publicado (`5544681`).
+
 ## Incremento 5 — Validação integrada (16/12/2026)
 
 - Correções locais, **não commitadas**: conta com falha não é repetida antes do intervalo (permite cron de 15 min); resumo informa gasto sem resultado; Cockpit usa a mesma idade máxima de dado; referência de mercado valida a moeda pela regra comum; cabeçalho da calculadora no celular.

@@ -1,5 +1,5 @@
 import { SCENARIO_KEYS, blendedCpl, explainDifferences, type Results, type ScenarioKey, type ScenarioSet } from "@/lib/growth/engine";
-import { METRICS, SOURCE_KINDS, type Benchmark } from "@/lib/growth/benchmarks";
+import { isHypothesis, METRICS, PLANNING_LABEL, SOURCE_KINDS, type Benchmark } from "@/lib/growth/benchmarks";
 import { CAVEATS } from "@/lib/growth/report-caveats";
 import { brl, num, pct, UNAVAILABLE } from "@/lib/growth/format";
 import { ORIGIN_LABEL } from "@/lib/growth/compat";
@@ -61,7 +61,7 @@ export function buildReportModel(i: ReportInput): ReportModel {
     const os = b.origin_class === "OS_CLIENT_DEMAND";
     const who = os ? "Dados operacionais agregados da Qarvon" : `${SOURCE_KINDS[b.source_kind]}: ${b.source}`;
     const per = b.period_start && b.period_end ? `período ${b.period_start} a ${b.period_end}` : `data ${b.reference_date}`;
-    return `${METRICS[b.metric].label} — ${who} (${ORIGIN_LABEL[b.origin_class]}); ${per}; amostra ${b.sample_size ?? "não informada"}; confiança ${b.confidence === "HIGH" ? "alta" : b.confidence === "MEDIUM" ? "média" : "baixa"}; ${b.metric_definition}${b.is_demo ? " [DADO FICTÍCIO]" : ""}`;
+    return `${METRICS[b.metric].label} — ${who} (${ORIGIN_LABEL[b.origin_class]}); ${per}; amostra ${b.sample_size ?? "não informada"}; confiança ${b.confidence === "HIGH" ? "alta" : b.confidence === "MEDIUM" ? "média" : "baixa"}; ${b.metric_definition}${isHypothesis(b) ? ` [${PLANNING_LABEL}: estimativa, não é média de mercado]` : ""}${b.is_demo ? " [DADO FICTÍCIO]" : ""}`;
   });
   if (sources.length === 0) sources.push("Nenhuma referência de benchmark foi vinculada: todas as premissas foram informadas manualmente.");
 

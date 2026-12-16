@@ -1,4 +1,5 @@
 import { requirePermission } from "@/lib/auth/require-permission";
+import { all } from "@/lib/performance/load";
 import { createClient } from "@/lib/supabase/server";
 import type { ScenarioSet, Results, ScenarioKey } from "@/lib/growth/engine";
 import type { Benchmark, Niche } from "@/lib/growth/benchmarks";
@@ -15,10 +16,12 @@ export interface RevisionRow { revision: number; name: string; created_at: strin
 
 export async function listBenchmarks(includeArchived = false): Promise<Benchmark[]> {
   await requirePermission("growth");
-  let q = (await db()).from("growth_benchmarks").select("*").order("niche").order("metric").limit(1000);
-  if (!includeArchived) q = q.is("archived_at", null);
-  const { data } = await q;
-  return (data ?? []) as Benchmark[];
+  const client = await db();
+  // em páginas: a API devolve no máximo 1000 linhas por consulta
+  return all<Benchmark>(() => {
+    const q = client.from("growth_benchmarks").select("*").order("niche").order("metric").order("id");
+    return includeArchived ? q : q.is("archived_at", null);
+  }, "referências");
 }
 
 export async function listNiches(includeInactive = false): Promise<Niche[]> {

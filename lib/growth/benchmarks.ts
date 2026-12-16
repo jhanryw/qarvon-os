@@ -44,6 +44,8 @@ export const benchmarkInputSchema = z.object({
   metric: z.enum(metricKeys),
   value: z.number().finite().min(0),
   value_low: num, value_high: num,
+  // ausente = não alterar; null = limpar
+  suggested_target: z.number().finite().positive().nullable().optional(),
   is_midpoint: z.boolean().default(false), is_approximation: z.boolean().default(false), is_preferred: z.boolean().default(false),
   business_model: opt(80),
   conversion_type: z.enum(Object.keys(CONVERSION_TYPES) as [ConversionType, ...ConversionType[]]).nullable().optional().transform((v) => v || null),
@@ -76,7 +78,13 @@ export interface Benchmark {
   is_demo: boolean; archived_at: string | null;
   origin_class: OriginClass; currency: string; lead_definition: string | null; import_ref: Record<string, unknown> | null; public_approved: boolean;
   value_low?: string | null; value_high?: string | null; is_midpoint?: boolean; is_approximation?: boolean; is_preferred?: boolean;
-  business_model?: string | null; conversion_type?: ConversionType | null; source_url?: string | null; methodology?: string | null; reviewed_at?: string | null; version?: number;
+  business_model?: string | null; suggested_target?: string | null; import_key?: string | null; conversion_type?: ConversionType | null; source_url?: string | null; methodology?: string | null; reviewed_at?: string | null; version?: number;
 }
+
+// Premissa sem validação: nunca é apresentada como média de mercado nem sustenta alerta crítico sozinha.
+export const PLANNING_LABEL = "Referência inicial de planejamento";
+export const isHypothesis = (b: Pick<Benchmark, "source_kind" | "is_approximation">) => b.source_kind === "MANUAL_ASSUMPTION" || !!b.is_approximation;
+// Carga inicial intocada: perde para qualquer referência cadastrada ou revisada por alguém.
+export const isUntouchedSeed = (b: Pick<Benchmark, "import_key" | "version">) => !!b.import_key?.startsWith("seed|") && (b.version ?? 1) === 1;
 
 export interface Niche { id: string; slug: string; name: string; category: string; synonyms: string[]; funnel_model: string; active: boolean }

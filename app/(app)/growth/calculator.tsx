@@ -2,13 +2,13 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { computeScenarios, emptyAssumptions, explainDifferences, SCENARIO_KEYS, type Assumptions, type Mode, type ScenarioKey, type ScenarioSet } from "@/lib/growth/engine";
-import { CONFIDENCE, METRICS, type Benchmark, type Niche } from "@/lib/growth/benchmarks";
+import { computeScenarios, emptyAssumptions, explainDifferences, SCENARIO_KEYS, type Assumptions, type Mode, type ScenarioKey, type ScenarioSet, type EntryUnit } from "@/lib/growth/engine";
+import { CONFIDENCE, isHypothesis, METRICS, PLANNING_LABEL, type Benchmark, type Niche } from "@/lib/growth/benchmarks";
 import { checkCompatibility, ORIGIN_LABEL, PURPOSE_LABEL, type Purpose } from "@/lib/growth/compat";
 import { brl, num } from "@/lib/growth/format";
 import { duplicateSimulationAction, saveSimulationAction } from "@/lib/growth/actions";
 import { ENTRY_LABEL, FUNNELS, normalize, searchNiches } from "@/lib/growth/niches";
-import { assumptionsFrom, forNiche, isStale, pickedList, pickFor, scenariosFrom, type Picked } from "@/lib/growth/select";
+import { assumptionsFrom, availableEntries, forNiche, isStale, pickedList, pickFor, scenariosFrom, type Picked } from "@/lib/growth/select";
 
 const LABEL: Record<ScenarioKey, string> = { CONSERVATIVE: "Conservador", BASE: "Base", OPTIMISTIC: "Otimista" };
 type NumKey = Exclude<keyof Assumptions, "mode" | "niche" | "subNiche" | "targetKind" | "entryUnit" | "channels">;
@@ -53,6 +53,8 @@ function NumberInput({ value, rate, onChange, className, placeholder }: { value:
 const field = "mt-1 w-full rounded-md border border-border bg-surface px-2 py-1 text-sm";
 const big = "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-base";
 
+const CHANNEL_LABEL: Record<EntryUnit, string> = { CONVERSATION: "WhatsApp (conversas)", LEAD: "Formulário (leads)", VISIT: "Site (visitas → compras)", PURCHASE: "Compra direta" };
+
 export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks: Benchmark[]; niches: Niche[]; leads: Array<{ id: string; name: string }>; initial: SavedSim | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -62,6 +64,7 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<Platform>((saved?.BASE.channels?.length ?? 0) > 1 ? "BOTH" : "Meta");
   const [metaShare, setMetaShare] = useState(saved?.BASE.channels?.find((c) => c.platform === "Meta")?.share ?? 0.5);
+  const [channel, setChannel] = useState<EntryUnit | "">(""); // "" = automático pelo nicho
   const [mode, setMode] = useState<Mode>(saved?.BASE.mode ?? "INVESTMENT");
   // o que a pessoa digitou (ou o que veio salvo) sempre prevalece sobre a referência
   const [typed, setTyped] = useState<Partial<Assumptions>>(saved?.BASE ?? {});
@@ -88,11 +91,11 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
     let filled: Partial<Assumptions> = {};
     const found: Picked[] = [];
     if (auto && nicheName) {
-      const first = pickFor(refs, platform === "Google" ? "Google" : "Meta", funnelModel.entry);
+      const first = pickFor(refs, platform === "Google" ? "Google" : "Meta", channel || funnelModel.entry, !!channel);
       found.push(first);
       filled = assumptionsFrom(first);
       if (platform === "BOTH") {
-        const second = pickFor(refs, "Google", first.entry);
+        const second = pickFor(refs, "Google", first.entry, !!channel);
         found.push(second);
         filled.channels = [{ platform: "Meta", share: metaShare, cpl: first.cost ? Number(first.cost.value) : null },
           { platform: "Google", share: 1 - metaShare, cpl: second.cost && second.entry === first.entry ? Number(second.cost.value) : null }];
@@ -104,7 +107,7 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
     // custo informado para um canal sem referência não altera o outro canal
     if (result.channels) result.channels = result.channels.map((c) => (channelCost[c.platform] !== undefined ? { ...c, cpl: channelCost[c.platform] } : c));
     return { base: result, picks: found };
-  }, [auto, nicheName, refs, platform, metaShare, funnelModel.entry, mode, typed, channelCost]);
+  }, [auto, nicheName, refs, platform, metaShare, channel, funnelModel.entry, mode, typed, channelCost]);
 
   const candidates = useMemo(() => [...picks.flatMap(pickedList), ...refs.filter((b) => manual.includes(b.id))], [picks, refs, manual]);
   // só entram no snapshot as referências cujo valor está de fato na premissa
@@ -129,6 +132,8 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
   const a = set[active];
   const r = results[active];
   const entry = ENTRY_LABEL[base.entryUnit ?? funnelModel.entry];
+  // inclui o canal escolhido mesmo que a outra plataforma não o tenha
+  const channels = [...new Set([...availableEntries(refs, platform === "Google" ? "Google" : "Meta"), ...(channel ? [channel] : [])])];
 
   function patch(p: Partial<Assumptions>) {
     if (active === "BASE") setTyped((t) => ({ ...t, ...p }));
@@ -140,7 +145,7 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
     setEdits((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, { ...v, ...p }])));
   }
   function refill() { setAuto(true); setTyped((t) => strip(t)); setEdits({}); setManual([]); setChannelCost({}); setAsked({}); }
-  function chooseNiche(n: string) { setNicheName(n); setQuery(n); setOpen(false); refill(); }
+  function chooseNiche(n: string) { setNicheName(n); setQuery(n); setOpen(false); setChannel(""); refill(); }
   function applyBenchmark(b: Benchmark) {
     const f = METRICS[b.metric].field;
     if (!f) return;
@@ -158,7 +163,7 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
   const source = (metricField: string, value: number | null | undefined) => {
     const b = candidates.find((c) => METRICS[c.metric].field === metricField && Number(c.value) === value);
     if (!b) return value == null ? null : auto ? "informado por você" : "premissa salva";
-    return `referência: ${b.source} · confiança ${CONFIDENCE[b.confidence].toLowerCase()}${b.is_midpoint ? " · ponto médio da faixa (hipótese)" : ""}${b.is_approximation ? " · segmento relacionado" : ""}${isStale(b) ? " · VENCIDA" : ""}`;
+    return `${isHypothesis(b) ? `${PLANNING_LABEL.toLowerCase()} (estimativa)` : "referência"}: ${b.source} · confiança ${CONFIDENCE[b.confidence].toLowerCase()}${b.is_midpoint ? " · ponto médio da faixa (hipótese)" : ""}${b.is_approximation ? " · segmento relacionado" : ""}${isStale(b) ? " · VENCIDA" : ""}`;
   };
   // com dois canais, pede o custo de cada canal sem referência
   const byChannel = base.channels && base.channels.length > 1 ? base.channels : null;
@@ -200,6 +205,14 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
           <label className="text-xs">Plataforma
             <select value={platform} onChange={(e) => { setPlatform(e.target.value as Platform); refill(); }} className={big}><option value="Meta">Meta Ads</option><option value="Google">Google Ads</option><option value="BOTH">Meta + Google</option></select>
           </label>
+          {channels.length > 1 && (
+            <label className="text-xs">Canal de conversão
+              <select value={channel} onChange={(e) => { setChannel(e.target.value as EntryUnit | ""); refill(); }} className={big}>
+                <option value="">Automático pelo nicho</option>
+                {channels.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}
+              </select>
+            </label>
+          )}
           {mode === "INVESTMENT"
             ? <label className="text-xs">Investimento mensal (R$)<NumberInput className={big} value={base.mediaInvestment} onChange={(v) => patchAll({ mediaInvestment: v })} /></label>
             : <label className="text-xs">Meta de faturamento mensal (R$)<NumberInput className={big} value={base.targetRevenue} onChange={(v) => patchAll({ targetRevenue: v })} /></label>}
@@ -269,7 +282,8 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
               {refs.length === 0 && <p className="text-foreground-secondary">Nenhuma referência cadastrada para este nicho.</p>}
               {refs.map((b) => { const compat = checkCompatibility(purpose, b); return (
                 <div key={b.id} className="rounded-md border border-border p-2">
-                  <p>{METRICS[b.metric].label}: <b>{METRICS[b.metric].kind === "rate" ? rate(Number(b.value)) : num(Number(b.value), 2)}</b>{b.platform ? ` · ${b.platform}` : ""}{b.is_demo && <span className="ml-1 rounded bg-warning/20 px-1">FICTÍCIO</span>}{isStale(b) && <span className="ml-1 rounded bg-warning/20 px-1">VENCIDA</span>}</p>
+                  <p>{METRICS[b.metric].label}: <b>{METRICS[b.metric].kind === "rate" ? rate(Number(b.value)) : num(Number(b.value), 2)}</b>{b.platform ? ` · ${b.platform}` : ""}{b.is_demo && <span className="ml-1 rounded bg-warning/20 px-1">FICTÍCIO</span>}{isStale(b) && <span className="ml-1 rounded bg-warning/20 px-1">VENCIDA</span>}{isHypothesis(b) && <span className="ml-1 rounded bg-warning/20 px-1">ESTIMATIVA</span>}</p>
+                  {b.suggested_target && <p className="text-foreground-secondary">Meta operacional sugerida (não aplicada): {brl(Number(b.suggested_target))}</p>}
                   <p className="text-foreground-secondary">{ORIGIN_LABEL[b.origin_class]} · {b.source} · {b.reference_date} · confiança {CONFIDENCE[b.confidence].toLowerCase()}{b.sample_size ? ` · amostra ${b.sample_size}` : ""}</p>
                   <p className="text-foreground-secondary">{b.metric_definition}</p>
                   {compat.ok && METRICS[b.metric].field && <button onClick={() => applyBenchmark(b)} className="mt-1 underline">Usar no cenário {LABEL[active]}</button>}
