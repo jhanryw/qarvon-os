@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { listClients } from "@/lib/clients/queries";
@@ -236,6 +237,7 @@ export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageP
           Espelho só leitura da Meta Marketing API — gestão de campanhas
           continua no Meta Ads Manager.
         </p>
+        <Link href="/trafego-pago/performance" className="text-sm text-accent hover:underline">Relatório diário de performance →</Link>
       </div>
 
       <AlertsBanner alerts={alerts} />

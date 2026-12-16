@@ -15,6 +15,7 @@ import { LifecyclePanel } from "@/app/(app)/clientes/[id]/lifecycle-panel";
 import { InternalAccountToggle } from "@/app/(app)/clientes/[id]/internal-account-toggle";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
+import { ProfileConfig } from "@/components/performance/profile-config";
 import { ClientRelationshipPanel } from "@/app/(app)/clientes/[id]/client-relationship-panel";
 import type { Client } from "@/lib/clients/queries";
 import type { ContractStatus } from "@/lib/contracts/queries";
@@ -253,6 +254,9 @@ export default async function ClientPage({ params }: ClientPageProps) {
             ),
           } satisfies ClientHubTab,
         ]
+      : []),
+    ...(showTraffic && can(profile.role, "traffic.write")
+      ? [{ key: "performance", label: "Inteligência de Performance", content: <ProfileConfig clientId={client.id} /> } satisfies ClientHubTab]
       : []),
     {
       key: "agenda",

@@ -22,6 +22,8 @@ vi.mock("@/lib/jobs/run", () => ({
 }));
 vi.mock("@/lib/meta-marketing/alert-evaluation", () => ({ evaluateAlertsForAllOrganizations: async () => [] }));
 
+vi.mock("@/lib/performance/job", () => ({ runPerformanceForAllOrganizations: async () => [] }));
+
 const { POST } = await import("@/app/api/jobs/meta-marketing-sync/route");
 
 const SECRET = "test-sync-secret";

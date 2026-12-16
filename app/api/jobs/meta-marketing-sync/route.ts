@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { correlationIdFrom, runJob } from "@/lib/jobs/run";
 import { evaluateAlertsForAllOrganizations } from "@/lib/meta-marketing/alert-evaluation";
 import { extractBearerToken } from "@/lib/integrations/leads/auth";
+import { runPerformanceForAllOrganizations } from "@/lib/performance/job";
 import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import { mapWithConcurrency } from "@/lib/concurrency";
 
@@ -146,6 +147,16 @@ async function syncAndEvaluate(intervalMinutes: number) {
     alertsEvaluated = false;
   }
 
+  // Performance Monitor: depois dos alertas de verba; falha isolada.
+  let performance: Awaited<ReturnType<typeof runPerformanceForAllOrganizations>> = [];
+  let performanceEvaluated = true;
+  try {
+    performance = await runPerformanceForAllOrganizations();
+  } catch (error) {
+    console.error("meta-marketing-sync: falha ao avaliar performance", error);
+    performanceEvaluated = false;
+  }
+
   const organizationIds = [...new Set([...results.map((r) => r.organizationId), ...alerts.map((a) => a.organizationId)])];
   const outcomes = organizationIds.map((organizationId) => {
     const own = results.filter((r) => r.organizationId === organizationId);
@@ -153,7 +164,8 @@ async function syncAndEvaluate(intervalMinutes: number) {
     return {
       organizationId,
       processed: own.filter((r) => r.status === "SUCCESS").length,
-      errorCode: own.some((r) => r.status === "FAILED") ? "SYNC_FAILED" : alertFailed ? "ALERT_EVALUATION_FAILED" : null,
+      errorCode: own.some((r) => r.status === "FAILED") ? "SYNC_FAILED" : alertFailed ? "ALERT_EVALUATION_FAILED"
+        : !performanceEvaluated || performance.some((p) => p.organizationId === organizationId && p.errorCode) ? "PERFORMANCE_FAILED" : null,
     };
   });
 

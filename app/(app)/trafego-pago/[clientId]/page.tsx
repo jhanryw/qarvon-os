@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { can } from "@/lib/auth/permissions";
+import { ClientPerformance } from "@/components/performance/client-performance";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { getClientById, type Client } from "@/lib/clients/queries";
@@ -164,7 +166,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do
   // servidor — ver lib/meta-marketing/dates.ts. Afeta a janela padrão do
   // filtro e quantos dias de um período de verba já "decorreram".
-  const { organization } = await getTenantContext();
+  const { organization, profile } = await getTenantContext();
   const today = dateInTimezone(organization.timezone);
   const until = query.until ?? today;
   const since = query.since ?? addDays(until, -27);
@@ -402,6 +404,8 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
       </div>
 
       <AlertsBanner alerts={alerts} />
+
+      {adAccounts.length > 0 && can(profile.role, "traffic.write") && <ClientPerformance clientId={clientId} />}
 
       {adAccounts.length === 0 ? (
         <Card>

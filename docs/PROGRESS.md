@@ -3608,3 +3608,9 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Taxonomia, referências versionadas, importação em lote, preenchimento automático e nova calculadora. Ver `docs/growth/C4_MARKET_INTELLIGENCE.md`.
 - Pendente: aplicar `20261228100000_market_intelligence.sql`, deploy e validação na aplicação hospedada.
 - Próximo: Incremento 2 (Performance Monitor).
+
+## 2026-12-16 — Growth, Incremento 2: Performance Monitor (não publicado)
+
+- `lib/performance/`, telas em cliente, `/trafego-pago/[clientId]`, `/trafego-pago/performance` e Cockpit; etapa no job `meta-marketing-sync`.
+- Migration `20261229100000_performance_monitor.sql` ainda não aplicada em produção. Regras em `docs/growth/PERFORMANCE_MONITOR.md`.
+- Pendente: validação hospedada. Próximo: Incremento 3 (verba da conta).

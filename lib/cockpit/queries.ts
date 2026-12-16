@@ -1,5 +1,6 @@
 // Coleta do Cockpit. NÃO calcula métricas próprias: chama as funções dos
 // módulos de origem e só anota definição, fonte, período e disponibilidade.
+import type { ReportData } from "@/lib/performance/report";
 import { requireExecutive } from "@/lib/cockpit/access";
 import { can, type UserRole } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -398,6 +399,10 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
       eq("meta_marketing_alerts", "type, severity, message, client_id, last_seen_at").is("resolved_at", null),
     ),
   );
+  // último relatório diário de performance (snapshot; o cockpit não recalcula)
+  const performance = await attempt("performance de tráfego", () =>
+    rows<{ report_date: string; data: ReportData }>(eq("performance_reports", "report_date, data").order("report_date", { ascending: false }).order("revision", { ascending: false }).limit(1)),
+  );
   const staleAccounts = adAccounts.ok
     ? adAccounts.value.filter((a) => !a.last_synced_at || now.getTime() - Date.parse(a.last_synced_at) > TRAFFIC_MAX_AGE_HOURS * 3_600_000)
     : [];
@@ -405,7 +410,7 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
     indicator(count("accounts", "Contas monitoradas", "Contas vinculadas a clientes.", "Meta", "/trafego-pago", asOf), map(adAccounts, (a) => a.length), nowIso),
     indicator(count("staleAccounts", "Contas desatualizadas", `Sem coleta há mais de ${TRAFFIC_MAX_AGE_HOURS} h.`, "Meta", "/trafego-pago", asOf, false), adAccounts.ok ? { ok: true, value: staleAccounts.length } : adAccounts, nowIso),
     indicator(count("criticalAlerts", "Alertas críticos", "Alertas ativos de severidade crítica.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => x.severity === "CRITICAL").length), nowIso),
-    indicator(count("budgetAlerts", "Desvios de orçamento", "Alertas ativos de verba ou ritmo.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => x.type !== "SYNC_FAILED" && x.type !== "COST_PER_RESULT_OVER_GOAL").length), nowIso),
+    indicator(count("budgetAlerts", "Desvios de orçamento", "Alertas ativos de verba ou ritmo.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => !["SYNC_FAILED", "COST_PER_RESULT_OVER_GOAL", "PERFORMANCE_CRITICAL", "SPEND_WITHOUT_RESULT"].includes(x.type)).length), nowIso),
   ];
   // Investimento e conversões: uma linha por moeda, tipos nunca somados.
   if (adAccounts.ok && adAccounts.value.length) {
@@ -439,6 +444,23 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
         indicator(meta("purchases", "Compras", "count"), sum("purchases"), nowIso, { ...state, updatedAt }),
       );
     }
+  }
+
+  // Carteira de tráfego segundo o último relatório; sem relatório, nada é exibido.
+  const report = performance.ok ? performance.value[0] : undefined;
+  if (report?.data?.summary) {
+    const { summary, groups } = report.data;
+    const at = `relatório de ${formatDay(report.report_date)}`;
+    const item = (key: string, label: string, definition: string, value: number, higherIsBetter: boolean) =>
+      indicator(count(key, label, definition, "Performance", "/trafego-pago/performance", at, higherIsBetter), { ok: true, value }, nowIso);
+    traffic.push(
+      item("perfMonitored", "Clientes monitorados", "Clientes com conta vinculada no relatório.", summary.monitored, true),
+      item("perfAbove", "Acima do esperado", "Pior situação do cliente: acima.", summary.counts.ABOVE, true),
+      item("perfWithin", "Dentro do esperado", "Pior situação do cliente: dentro.", summary.counts.WITHIN, true),
+      item("perfBelow", "Abaixo do esperado", "Pior situação do cliente: abaixo.", summary.counts.BELOW, false),
+      item("perfCritical", "Críticos", "Pior situação do cliente: crítico.", summary.counts.CRITICAL, false),
+      item("perfNoResult", "Gasto sem resultado", "Modelos com investimento em 7 dias e zero resultado.", groups.filter((g) => g.spendWithoutResult).length, false),
+    );
   }
 
   // ---------------- rotinas

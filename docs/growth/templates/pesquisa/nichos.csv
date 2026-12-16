@@ -1,0 +1,209 @@
+﻿slug;niche;category;funnel_model;synonyms
+moda-feminina;Moda feminina;Moda e varejo especializado;RETAIL;roupa feminina|boutique
+moda-masculina;Moda masculina;Moda e varejo especializado;RETAIL;roupa masculina
+moda-infantil;Moda infantil;Moda e varejo especializado;RETAIL;roupa infantil|kids
+moda-intima;Moda íntima;Moda e varejo especializado;RETAIL;lingerie|calcinha|sutiã
+moda-praia;Moda praia;Moda e varejo especializado;RETAIL;biquíni|maiô
+moda-fitness;Moda fitness;Moda e varejo especializado;RETAIL;roupa de academia
+moda-plus-size;Moda plus size;Moda e varejo especializado;RETAIL;plus size
+calcados-masculinos;Calçados masculinos;Moda e varejo especializado;RETAIL;sapato masculino
+calcados-femininos;Calçados femininos;Moda e varejo especializado;RETAIL;sapato feminino|sandália
+calcados-infantis;Calçados infantis;Moda e varejo especializado;RETAIL;sapato infantil
+bolsas;Bolsas;Moda e varejo especializado;RETAIL;bolsa feminina
+acessorios-de-moda;Acessórios de moda;Moda e varejo especializado;RETAIL;cintos|óculos de sol
+semijoias;Semijoias;Moda e varejo especializado;RETAIL;bijuteria|folheados
+joalherias;Joalherias;Moda e varejo especializado;RETAIL;joias|alianças
+relojoarias;Relojoarias;Moda e varejo especializado;RETAIL;relógios
+oticas;Óticas;Moda e varejo especializado;RETAIL;óculos de grau|lentes
+cosmeticos;Cosméticos;Moda e varejo especializado;RETAIL;maquiagem|skincare
+perfumaria;Perfumaria;Moda e varejo especializado;RETAIL;perfumes
+moveis;Móveis;Moda e varejo especializado;RETAIL;loja de móveis
+colchoes;Colchões;Moda e varejo especializado;RETAIL;colchão
+decoracao;Decoração;Moda e varejo especializado;RETAIL;artigos de decoração
+eletronicos;Eletrônicos;Moda e varejo especializado;RETAIL;celulares|informática
+eletrodomesticos;Eletrodomésticos;Moda e varejo especializado;RETAIL;linha branca
+atacado-de-roupas;Atacado de roupas;Moda e varejo especializado;RETAIL;revenda|atacadista de roupas
+atacado-de-lingerie;Atacado de lingerie;Moda e varejo especializado;RETAIL;revendedora de lingerie|sacoleira
+cama-mesa-e-banho;Cama mesa e banho;Moda e varejo especializado;RETAIL;enxoval
+pet-shop;Pet shop;Moda e varejo especializado;RETAIL;animais|ração
+suplementos;Suplementos;Moda e varejo especializado;RETAIL;whey|nutrição esportiva
+floriculturas;Floriculturas;Moda e varejo especializado;RETAIL;flores
+papelaria-e-presentes;Papelaria e presentes;Moda e varejo especializado;RETAIL;presentes
+brinquedos;Brinquedos;Moda e varejo especializado;RETAIL;loja de brinquedos
+artigos-esportivos;Artigos esportivos;Moda e varejo especializado;RETAIL;esportes
+bebidas-e-adegas;Bebidas e adegas;Moda e varejo especializado;RETAIL;adega|vinhos
+alimentos-artesanais-e-gourmet;Alimentos artesanais e gourmet;Moda e varejo especializado;RETAIL;doces|cestas
+e-commerce-de-moda;E-commerce de moda;E-commerce;ECOMMERCE;loja virtual de roupas
+e-commerce-de-cosmeticos;E-commerce de cosméticos;E-commerce;ECOMMERCE;loja virtual de beleza
+e-commerce-de-eletronicos;E-commerce de eletrônicos;E-commerce;ECOMMERCE;loja virtual de eletrônicos
+e-commerce-de-casa-e-decoracao;E-commerce de casa e decoração;E-commerce;ECOMMERCE;loja virtual de decoração
+e-commerce-de-suplementos;E-commerce de suplementos;E-commerce;ECOMMERCE;loja virtual de suplementos
+infoprodutos;Infoprodutos;E-commerce;ECOMMERCE;curso online|produto digital
+cirurgia-plastica;Cirurgia plástica;Medicina;CLINIC;cirurgião plástico|plástica
+mamoplastia;Mamoplastia;Medicina;CLINIC;silicone|prótese de mama|mamoplastia redutora
+mastopexia;Mastopexia;Medicina;CLINIC;levantamento de mama
+lipoaspiracao;Lipoaspiração;Medicina;CLINIC;lipo
+lipo-hd;Lipo HD;Medicina;CLINIC;lipo de alta definição
+abdominoplastia;Abdominoplastia;Medicina;CLINIC;cirurgia de abdômen
+blefaroplastia;Blefaroplastia;Medicina;CLINIC;cirurgia de pálpebras
+rinoplastia;Rinoplastia;Medicina;CLINIC;cirurgia de nariz
+ginecomastia;Ginecomastia;Medicina;CLINIC;mama masculina
+tratamento-de-lipedema;Tratamento de lipedema;Medicina;CLINIC;lipedema
+cirurgia-refrativa;Cirurgia refrativa;Medicina;CLINIC;miopia|laser nos olhos
+cirurgia-de-catarata;Cirurgia de catarata;Medicina;CLINIC;catarata
+oftalmologia;Oftalmologia;Medicina;CLINIC;oftalmologista
+dermatologia;Dermatologia;Medicina;CLINIC;dermatologista
+transplante-capilar;Transplante capilar;Medicina;CLINIC;calvície|implante capilar
+cardiologia;Cardiologia;Medicina;CLINIC;cardiologista
+ortopedia;Ortopedia;Medicina;CLINIC;ortopedista
+cirurgia-de-joelho;Cirurgia de joelho;Medicina;CLINIC;joelho
+cirurgia-de-coluna;Cirurgia de coluna;Medicina;CLINIC;coluna|hérnia de disco
+endocrinologia;Endocrinologia;Medicina;CLINIC;endocrinologista
+emagrecimento-medico;Emagrecimento médico;Medicina;CLINIC;obesidade|emagrecer
+cirurgia-bariatrica;Cirurgia bariátrica;Medicina;CLINIC;bariátrica
+urologia;Urologia;Medicina;CLINIC;urologista
+fertilidade;Fertilidade;Medicina;CLINIC;reprodução assistida|FIV
+ginecologia;Ginecologia;Medicina;CLINIC;ginecologista|obstetrícia
+pediatria;Pediatria;Medicina;CLINIC;pediatra
+psicologia;Psicologia;Medicina;CLINIC;psicólogo|terapia
+psiquiatria;Psiquiatria;Medicina;CLINIC;psiquiatra
+neurologia;Neurologia;Medicina;CLINIC;neurologista
+gastroenterologia;Gastroenterologia;Medicina;CLINIC;gastro
+proctologia;Proctologia;Medicina;CLINIC;proctologista
+angiologia-e-varizes;Angiologia e varizes;Medicina;CLINIC;varizes|vascular
+otorrinolaringologia;Otorrinolaringologia;Medicina;CLINIC;otorrino
+pneumologia;Pneumologia;Medicina;CLINIC;pneumologista
+reumatologia;Reumatologia;Medicina;CLINIC;reumatologista
+geriatria;Geriatria;Medicina;CLINIC;geriatra
+nutrologia;Nutrologia;Medicina;CLINIC;nutrólogo
+nutricao;Nutrição;Medicina;CLINIC;nutricionista
+fisioterapia;Fisioterapia;Medicina;CLINIC;fisioterapeuta|pilates clínico
+fonoaudiologia;Fonoaudiologia;Medicina;CLINIC;fonoaudiólogo
+medicina-do-sono;Medicina do sono;Medicina;CLINIC;apneia|ronco
+saude-masculina;Saúde masculina;Medicina;CLINIC;disfunção erétil
+menopausa-e-reposicao-hormonal;Menopausa e reposição hormonal;Medicina;CLINIC;hormônios
+clinica-geral-e-check-up;Clínica geral e check-up;Medicina;CLINIC;check-up
+diagnostico-por-imagem;Diagnóstico por imagem;Medicina;CLINIC;ultrassom|ressonância
+laboratorios-de-analises;Laboratórios de análises;Medicina;CLINIC;exames
+medicina-veterinaria;Medicina veterinária;Medicina;CLINIC;veterinário|clínica veterinária
+direito-trabalhista;Direito trabalhista;Advocacia;LEGAL;advogado trabalhista
+direito-tributario;Direito tributário;Advocacia;LEGAL;advogado tributarista|impostos
+direito-previdenciario;Direito previdenciário;Advocacia;LEGAL;INSS|aposentadoria
+direito-bancario;Direito bancário;Advocacia;LEGAL;juros abusivos|revisional
+direito-empresarial;Direito empresarial;Advocacia;LEGAL;societário
+direito-imobiliario;Direito imobiliário;Advocacia;LEGAL;usucapião|distrato
+direito-criminal;Direito criminal;Advocacia;LEGAL;advogado criminalista|penal
+direito-do-consumidor;Direito do consumidor;Advocacia;LEGAL;consumidor
+direito-de-familia;Direito de família;Advocacia;LEGAL;divórcio|pensão|guarda
+direito-medico;Direito médico;Advocacia;LEGAL;erro médico
+direito-sucessorio;Direito sucessório;Advocacia;LEGAL;inventário|herança
+recuperacao-de-icms-st;Recuperação de ICMS-ST;Advocacia;LEGAL;ICMS|recuperação tributária
+negativa-de-tratamento;Negativa de tratamento;Advocacia;LEGAL;plano de saúde negou
+negativa-de-medicamento-de-alto-custo;Negativa de medicamento de alto custo;Advocacia;LEGAL;remédio alto custo
+bpc-loas;BPC/LOAS;Advocacia;LEGAL;LOAS|benefício assistencial
+auxilio-acidente;Auxílio-acidente;Advocacia;LEGAL;acidente de trabalho
+direito-aereo;Direito aéreo;Advocacia;LEGAL;voo cancelado
+direito-de-transito;Direito de trânsito;Advocacia;LEGAL;CNH suspensa|multas
+imigracao-e-cidadania;Imigração e cidadania;Advocacia;LEGAL;cidadania italiana|visto
+implantes-dentarios;Implantes dentários;Odontologia e estética;CLINIC;implante
+facetas-de-resina;Facetas de resina;Odontologia e estética;CLINIC;facetas
+lentes-de-porcelana;Lentes de porcelana;Odontologia e estética;CLINIC;lentes de contato dental
+ortodontia;Ortodontia;Odontologia e estética;CLINIC;aparelho
+alinhadores-invisiveis;Alinhadores invisíveis;Odontologia e estética;CLINIC;invisalign
+proteses-dentarias;Próteses dentárias;Odontologia e estética;CLINIC;dentadura|prótese
+clareamento-dental;Clareamento dental;Odontologia e estética;CLINIC;clareamento
+odontopediatria;Odontopediatria;Odontologia e estética;CLINIC;dentista infantil
+clinica-odontologica-geral;Clínica odontológica geral;Odontologia e estética;CLINIC;dentista
+harmonizacao-facial;Harmonização facial;Odontologia e estética;CLINIC;botox|preenchimento
+estetica-corporal;Estética corporal;Odontologia e estética;CLINIC;criolipólise|drenagem
+estetica-facial;Estética facial;Odontologia e estética;CLINIC;limpeza de pele|peeling
+depilacao-a-laser;Depilação a laser;Odontologia e estética;CLINIC;depilação
+micropigmentacao-e-sobrancelhas;Micropigmentação e sobrancelhas;Odontologia e estética;CLINIC;sobrancelha
+saloes-de-beleza;Salões de beleza;Odontologia e estética;CLINIC;cabeleireiro
+barbearias;Barbearias;Odontologia e estética;CLINIC;barbeiro
+spas-e-massagem;Spas e massagem;Odontologia e estética;CLINIC;massagem
+esquadrias-de-aluminio;Esquadrias de alumínio;Construção e mercado imobiliário;QUOTE;esquadrias|janelas
+moveis-planejados;Móveis planejados;Construção e mercado imobiliário;QUOTE;marcenaria|cozinha planejada
+arquitetura;Arquitetura;Construção e mercado imobiliário;QUOTE;arquiteto
+design-de-interiores;Design de interiores;Construção e mercado imobiliário;QUOTE;interiores
+marmorarias;Marmorarias;Construção e mercado imobiliário;QUOTE;mármore|granito
+vidracarias;Vidraçarias;Construção e mercado imobiliário;QUOTE;box|vidros
+porcelanatos;Porcelanatos;Construção e mercado imobiliário;QUOTE;pisos|revestimentos
+energia-solar-residencial;Energia solar residencial;Construção e mercado imobiliário;QUOTE;placa solar casa
+energia-solar-empresarial;Energia solar empresarial;Construção e mercado imobiliário;QUOTE;placa solar empresa
+piscinas;Piscinas;Construção e mercado imobiliário;QUOTE;piscina
+reformas;Reformas;Construção e mercado imobiliário;QUOTE;reforma
+materiais-de-construcao;Materiais de construção;Construção e mercado imobiliário;QUOTE;depósito de construção
+imoveis-de-alto-padrao;Imóveis de alto padrão;Construção e mercado imobiliário;REALESTATE;imóvel de luxo
+imoveis-populares;Imóveis populares;Construção e mercado imobiliário;REALESTATE;minha casa minha vida
+loteamentos;Loteamentos;Construção e mercado imobiliário;REALESTATE;lotes|terrenos
+construtoras;Construtoras;Construção e mercado imobiliário;REALESTATE;construtora
+imobiliarias;Imobiliárias;Construção e mercado imobiliário;REALESTATE;imobiliária|corretor
+locacao-por-temporada;Locação por temporada;Construção e mercado imobiliário;REALESTATE;aluguel de temporada
+gesso-e-drywall;Gesso e drywall;Construção e mercado imobiliário;QUOTE;gesso
+pintura-predial-e-residencial;Pintura predial e residencial;Construção e mercado imobiliário;QUOTE;pintor
+impermeabilizacao;Impermeabilização;Construção e mercado imobiliário;QUOTE;infiltração
+cortinas-e-persianas;Cortinas e persianas;Construção e mercado imobiliário;QUOTE;persianas
+toldos-e-coberturas;Toldos e coberturas;Construção e mercado imobiliário;QUOTE;coberturas|pergolado
+climatizacao-e-ar-condicionado;Climatização e ar-condicionado;Construção e mercado imobiliário;QUOTE;ar condicionado
+seguranca-eletronica;Segurança eletrônica;Construção e mercado imobiliário;QUOTE;alarme|câmeras
+automacao-residencial;Automação residencial;Construção e mercado imobiliário;QUOTE;casa inteligente
+paisagismo;Paisagismo;Construção e mercado imobiliário;QUOTE;jardim
+portoes-e-automatizadores;Portões e automatizadores;Construção e mercado imobiliário;QUOTE;portão eletrônico
+estruturas-metalicas;Estruturas metálicas;Construção e mercado imobiliário;QUOTE;galpão|serralheria
+projetos-de-engenharia;Projetos de engenharia;Construção e mercado imobiliário;QUOTE;engenharia
+consorcio-imobiliario;Consórcio imobiliário;Serviços financeiros;MEETING;consórcio de imóvel
+consorcio-automotivo;Consórcio automotivo;Serviços financeiros;MEETING;consórcio de carro
+seguros;Seguros;Serviços financeiros;MEETING;corretora de seguros
+seguro-de-vida;Seguro de vida;Serviços financeiros;MEETING;vida
+seguro-auto;Seguro auto;Serviços financeiros;MEETING;seguro de carro
+planos-de-saude;Planos de saúde;Serviços financeiros;MEETING;convênio médico
+planos-odontologicos;Planos odontológicos;Serviços financeiros;MEETING;convênio odontológico
+contabilidade;Contabilidade;Serviços financeiros;MEETING;contador
+credito-empresarial;Crédito empresarial;Serviços financeiros;MEETING;capital de giro
+credito-consignado;Crédito consignado;Serviços financeiros;MEETING;consignado
+financiamento-imobiliario;Financiamento imobiliário;Serviços financeiros;MEETING;financiamento
+investimentos-e-assessoria;Investimentos e assessoria;Serviços financeiros;MEETING;assessor de investimentos
+energia-por-assinatura;Energia por assinatura;Serviços financeiros;MEETING;desconto na conta de luz
+consultoria-empresarial;Consultoria empresarial;Serviços empresariais;MEETING;consultoria
+consultoria-de-marketing;Consultoria de marketing;Serviços empresariais;MEETING;agência de marketing|tráfego pago
+franquias;Franquias;Serviços empresariais;MEETING;franchising|franqueados
+software-b2b;Software B2B;Serviços empresariais;MEETING;SaaS|sistema
+recursos-humanos-e-recrutamento;Recursos humanos e recrutamento;Serviços empresariais;MEETING;RH
+seguranca-do-trabalho;Segurança do trabalho;Serviços empresariais;MEETING;medicina ocupacional
+logistica-e-transportes;Logística e transportes;Serviços empresariais;MEETING;transportadora
+industria-b2b;Indústria B2B;Serviços empresariais;MEETING;fabricante
+distribuidoras;Distribuidoras;Serviços empresariais;MEETING;distribuidor
+limpeza-e-facilities;Limpeza e facilities;Serviços empresariais;MEETING;terceirização
+eventos-corporativos;Eventos corporativos;Serviços empresariais;MEETING;eventos
+comunicacao-visual-e-grafica;Comunicação visual e gráfica;Serviços empresariais;MEETING;gráfica|fachadas
+registro-de-marcas;Registro de marcas;Serviços empresariais;MEETING;INPI|patente
+concessionarias-de-veiculos;Concessionárias de veículos;Automotivo;QUOTE;carros novos
+lojas-de-veiculos-seminovos;Lojas de veículos seminovos;Automotivo;QUOTE;carros usados|revenda
+motos;Motos;Automotivo;QUOTE;concessionária de motos
+oficinas-mecanicas;Oficinas mecânicas;Automotivo;QUOTE;mecânico
+funilaria-e-pintura;Funilaria e pintura;Automotivo;QUOTE;martelinho
+estetica-automotiva;Estética automotiva;Automotivo;QUOTE;polimento|vitrificação
+pneus-e-rodas;Pneus e rodas;Automotivo;QUOTE;pneus
+blindagem;Blindagem;Automotivo;QUOTE;blindados
+locadoras-de-veiculos;Locadoras de veículos;Automotivo;QUOTE;aluguel de carro
+protecao-veicular;Proteção veicular;Automotivo;QUOTE;rastreador
+escolas-particulares;Escolas particulares;Educação;MEETING;colégio|matrícula
+educacao-infantil;Educação infantil;Educação;MEETING;creche|berçário
+cursos-profissionalizantes;Cursos profissionalizantes;Educação;MEETING;curso técnico
+cursos-de-idiomas;Cursos de idiomas;Educação;MEETING;inglês
+faculdades-e-pos-graduacao;Faculdades e pós-graduação;Educação;MEETING;graduação|EAD
+cursos-preparatorios;Cursos preparatórios;Educação;MEETING;concurso|vestibular
+autoescolas;Autoescolas;Educação;MEETING;CNH
+cursos-livres;Cursos livres;Educação;MEETING;workshop
+hoteis;Hotéis;Turismo, lazer e alimentação;RETAIL;hotelaria
+pousadas;Pousadas;Turismo, lazer e alimentação;RETAIL;pousada
+agencias-de-turismo;Agências de turismo;Turismo, lazer e alimentação;RETAIL;viagens|turismo
+parques-e-atracoes;Parques e atrações;Turismo, lazer e alimentação;RETAIL;parque
+buffets-e-casas-de-festa;Buffets e casas de festa;Turismo, lazer e alimentação;RETAIL;casamento|aniversário
+fotografia-e-filmagem;Fotografia e filmagem;Turismo, lazer e alimentação;RETAIL;fotógrafo
+restaurantes;Restaurantes;Turismo, lazer e alimentação;RETAIL;restaurante
+delivery-de-alimentacao;Delivery de alimentação;Turismo, lazer e alimentação;RETAIL;delivery|pizzaria|hamburgueria
+academias;Academias;Turismo, lazer e alimentação;RETAIL;academia|crossfit
+estudios-de-pilates-e-danca;Estúdios de pilates e dança;Turismo, lazer e alimentação;RETAIL;pilates
+organizacao-de-casamentos;Organização de casamentos;Turismo, lazer e alimentação;RETAIL;cerimonial

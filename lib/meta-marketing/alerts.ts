@@ -17,7 +17,9 @@ export type AlertType =
   | "BUDGET_NEAR_EXHAUSTION"
   | "SYNC_FAILED"
   | "COST_PER_RESULT_OVER_GOAL"
-  | "LOW_BALANCE";
+  | "LOW_BALANCE"
+  | "PERFORMANCE_CRITICAL" // lib/performance
+  | "SPEND_WITHOUT_RESULT";
 
 export type AlertSeverity = "INFO" | "WARNING" | "CRITICAL";
 

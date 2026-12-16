@@ -16,6 +16,7 @@ const MATRIX = {
   growth: ["ADMIN", "SALES"],
   "growth.benchmarks": ["ADMIN"],
   "traffic.write": ["ADMIN", "SALES"],
+  "performance.manage": ["ADMIN"], // parâmetros globais e reavaliação de relatórios
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof MATRIX;
