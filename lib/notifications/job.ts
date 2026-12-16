@@ -40,7 +40,7 @@ async function candidates(db: Db, organizationId: string, timezone: string, now:
   const report = reports[0];
   if (report) {
     const d = report.data as ReportData;
-    list.push(fromReport({ date: report.report_date, monitored: d.summary.monitored, critical: d.summary.counts.CRITICAL, below: d.summary.counts.BELOW, insufficient: d.summary.counts.INSUFFICIENT + d.summary.counts.STALE, budgetAccounts: d.budget?.length ?? null }));
+    list.push(fromReport({ date: report.report_date, monitored: d.summary.monitored, critical: d.summary.counts.CRITICAL, noResult: d.groups.filter((g) => g.spendWithoutResult).length, below: d.summary.counts.BELOW, insufficient: d.summary.counts.INSUFFICIENT + d.summary.counts.STALE, budgetAccounts: d.budget?.length ?? null }));
   }
   return list;
 }

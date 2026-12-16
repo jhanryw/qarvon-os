@@ -32,6 +32,7 @@ function fakeSupabase(responses: FakeResponse[]) {
     select: () => chain,
     eq: () => chain,
     lt: () => chain,
+    gte: () => chain,
     not: () => chain,
     is: () => chain,
     or: () => chain,
@@ -356,6 +357,18 @@ describe("listAllAdAccountsDueForSync", () => {
 
     const result = await listAllAdAccountsDueForSync(60);
     expect(result).toEqual([]);
+  });
+
+  it("não repete, antes do intervalo, uma conta que acabou de tentar (mesmo com falha)", async () => {
+    createAdminClient.mockReturnValue(
+      fakeSupabase([
+        { data: [{ id: "a", organization_id: "o" }, { id: "b", organization_id: "o" }], error: null },
+        { data: [{ id: "o", timezone: "America/Sao_Paulo" }], error: null },
+        { data: [{ ad_account_id: "a" }], error: null },
+      ]),
+    );
+
+    expect((await listAllAdAccountsDueForSync(60)).map((d) => d.adAccount.id)).toEqual(["b"]);
   });
 
   it("junta cada conta pendente ao fuso horário da própria organização", async () => {

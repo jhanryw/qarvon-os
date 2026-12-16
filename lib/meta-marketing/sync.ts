@@ -692,7 +692,19 @@ export async function listAllAdAccountsDueForSync(intervalMinutes: number): Prom
   }
   const timezoneByOrganizationId = new Map((organizations ?? []).map((org) => [org.id, org.timezone]));
 
-  return accounts.map((account) => ({
+  // Quem tentou há pouco (inclusive com falha, que não avança last_synced_at) espera o
+  // intervalo: o job pode rodar a cada 15 min sem repetir chamadas à Meta.
+  const { data: recent, error: recentError } = await supabase
+    .from("sync_log")
+    .select("ad_account_id")
+    .in("ad_account_id", accounts.map((account) => account.id))
+    .gte("started_at", threshold);
+  if (recentError) {
+    throw new AppError("DATABASE_ERROR", "Falha ao consultar sincronizações recentes.", recentError);
+  }
+  const attempted = new Set((recent ?? []).map((row) => row.ad_account_id));
+
+  return accounts.filter((account) => !attempted.has(account.id)).map((account) => ({
     adAccount: account,
     organizationTimezone: timezoneByOrganizationId.get(account.organization_id) ?? "America/Sao_Paulo",
   }));

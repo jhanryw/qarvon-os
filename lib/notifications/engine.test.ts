@@ -55,3 +55,11 @@ describe("service worker", () => {
     expect(sw).toContain('const OFFLINE = "/offline.html"');
   });
 });
+
+describe("resumo diário", () => {
+  it("não esconde gasto sem resultado atrás de zero críticos", async () => {
+    const { fromReport } = await import("@/lib/notifications/engine");
+    const body = fromReport({ date: "2026-12-16", monitored: 2, critical: 0, noResult: 1, below: 0, insufficient: 2, budgetAccounts: null }).body;
+    expect(body).toContain("0 crítico(s) · 1 modelo(s) com gasto sem resultado");
+  });
+});

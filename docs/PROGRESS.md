@@ -7,9 +7,15 @@ tarefa recomendada.
 
 ---
 
+## Incremento 5 — Validação integrada (16/12/2026)
+
+- Correções locais, **não commitadas**: conta com falha não é repetida antes do intervalo (permite cron de 15 min); resumo informa gasto sem resultado; Cockpit usa a mesma idade máxima de dado; referência de mercado valida a moeda pela regra comum; cabeçalho da calculadora no celular.
+- Checklist de produção: `docs/PRODUCTION_CHECKLIST.md`. Sem migrations novas.
+- Conhecido: alguns pgTAP antigos falham por usar `throws_ok` com descrição no lugar da mensagem (falhas iguais sem as entregas de Growth).
+
 ## Incremento 4 — PWA e push (16/12/2026)
 
-- Implementado e validado localmente; **não commitado, não publicado**. Migration `20261231100000` não aplicada em produção; faltam as variáveis VAPID e o teste em iPhone/Android reais.
+- Publicado (`735e9f8`); migration aplicada e VAPID configurado pelo proprietário. Falta o teste em iPhone/Android reais.
 - Detalhes: `docs/growth/PWA_PUSH.md`.
 - Incremento 3 publicado (`31b992d`), migration aplicada pelo proprietário.
 

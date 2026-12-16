@@ -25,8 +25,8 @@ export function fromAlert(a: { type: string; contextKey: string; message: string
   };
 }
 
-export function fromReport(r: { date: string; monitored: number; critical: number; below: number; insufficient: number; budgetAccounts: number | null }): Candidate {
-  const parts = [`${r.monitored} cliente(s)`, `${r.critical} crítico(s)`, `${r.below} abaixo`, `${r.insufficient} sem dados suficientes`];
+export function fromReport(r: { date: string; monitored: number; critical: number; noResult: number; below: number; insufficient: number; budgetAccounts: number | null }): Candidate {
+  const parts = [`${r.monitored} cliente(s)`, `${r.critical} crítico(s)`, `${r.noResult} modelo(s) com gasto sem resultado`, `${r.below} abaixo`, `${r.insufficient} sem dados suficientes`];
   if (r.budgetAccounts !== null) parts.push(`${r.budgetAccounts} conta(s) pedindo atenção na verba`);
   return { topic: "SUMMARY", severity: "INFO", title: "Resumo diário de performance", body: parts.join(" · "), url: "/trafego-pago/performance", dedupeKey: `summary:${r.date}` };
 }

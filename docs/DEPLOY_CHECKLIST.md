@@ -151,7 +151,7 @@ npm run build
    - O endpoint existe, mas não agenda nada sozinho.
    - Quando a integração Meta Marketing API estiver configurada e validada:
      - Criar um serviço do tipo **Cron Job** no EasyPanel no mesmo projeto.
-     - Schedule: `0 * * * *` (a cada 1 hora, alinhado a `META_MARKETING_SYNC_INTERVAL_MINUTES=60`).
+     - Schedule: `*/15 * * * *` com `META_MARKETING_SYNC_INTERVAL_MINUTES=55` (ver `PRODUCTION_CHECKLIST.md`).
      - Comando:
        ```bash
        curl -sf -X POST \

@@ -95,7 +95,7 @@ const METRIC: Record<ResultKind, { metric: BenchmarkMetric; types: Array<Convers
 };
 export function marketBenchmark(all: Benchmark[], p: Pick<Profile, "benchmarkId" | "nicheName" | "resultKind"> | null, currency: string, now: Date): BenchmarkRef | null {
   if (!p) return null;
-  const usable = all.filter((b) => !b.is_demo && !b.archived_at && b.currency === currency && checkCompatibility("CLIENT_DEMAND", b).ok);
+  const usable = all.filter((b) => !b.is_demo && !b.archived_at && checkCompatibility("CLIENT_DEMAND", b, currency).ok);
   const wanted = METRIC[p.resultKind];
   const chosen = p.benchmarkId
     ? usable.find((b) => b.id === p.benchmarkId && b.metric === wanted.metric) ?? null
@@ -273,7 +273,7 @@ export function summarize(e: Evaluation) {
 export interface PerformanceAlert { type: "PERFORMANCE_CRITICAL" | "SPEND_WITHOUT_RESULT"; context_key: string; severity: "CRITICAL" | "WARNING"; message: string }
 export function alertsFor(groups: Group[]): PerformanceAlert[] {
   return groups.flatMap((g): PerformanceAlert[] => {
-    if (g.spendWithoutResult) return [{ type: "SPEND_WITHOUT_RESULT", context_key: g.key, severity: "CRITICAL", message: `${g.clientName} · ${g.label}: investimento de ${g.windows.d7.current.spend.toFixed(2)} ${g.currency} em 7 dias sem resultado.` }];
+    if (g.spendWithoutResult) return [{ type: "SPEND_WITHOUT_RESULT", context_key: g.key, severity: "CRITICAL", message: `${g.clientName} · ${g.label}: investimento de ${g.windows.d7.current.spend.toLocaleString("pt-BR", { style: "currency", currency: g.currency })} em 7 dias sem resultado.` }];
     if (g.classification === "CRITICAL") return [{ type: "PERFORMANCE_CRITICAL", context_key: g.key, severity: "CRITICAL", message: `${g.clientName} · ${g.label}: desempenho crítico. ${g.reason}` }];
     return [];
   });

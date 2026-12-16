@@ -19,9 +19,9 @@ export default async function GrowthPage({ searchParams }: { searchParams: Promi
   const showArchived = arquivadas === "1";
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-lg font-semibold">Growth Calculator</h1>
-        <div className="flex gap-3 text-sm"><Link href="/growth" className="underline">Nova simulação</Link>{can(profile.role as UserRole, "growth.benchmarks") && <><Link href="/growth/benchmarks" className="underline">Biblioteca de referências</Link><Link href="/growth/publica" className="underline">Calculadora pública</Link></>}</div>
+        <div className="flex flex-wrap gap-3 text-sm"><Link href="/growth" className="underline">Nova simulação</Link>{can(profile.role as UserRole, "growth.benchmarks") && <><Link href="/growth/benchmarks" className="underline">Biblioteca de referências</Link><Link href="/growth/publica" className="underline">Calculadora pública</Link></>}</div>
       </div>
       <p className="text-xs text-foreground-secondary">Projeções são expectativas matemáticas a partir das premissas informadas — não resultados garantidos. Nada aqui gera contratos, cobranças ou lançamentos financeiros.</p>
       {chosen && <p className="rounded-md border border-border px-3 py-1.5 text-xs">Premissas da revisão {chosen.revision} carregadas como rascunho. Salvar cria uma nova revisão; as anteriores permanecem intactas.</p>}

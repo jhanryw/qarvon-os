@@ -2,6 +2,7 @@
 // módulos de origem e só anota definição, fonte, período e disponibilidade.
 import { portfolio as budgetPortfolio } from "@/lib/ad-budget/engine";
 import { loadPositions } from "@/lib/ad-budget/load";
+import { loadSettings } from "@/lib/performance/load";
 import type { ReportData } from "@/lib/performance/report";
 import { requireExecutive } from "@/lib/cockpit/access";
 import { can, type UserRole } from "@/lib/auth/permissions";
@@ -405,12 +406,15 @@ export async function getCockpitSnapshot(periodKey?: string, now: Date = new Dat
   const performance = await attempt("performance de tráfego", () =>
     rows<{ report_date: string; data: ReportData }>(eq("performance_reports", "report_date, data").order("report_date", { ascending: false }).order("revision", { ascending: false }).limit(1)),
   );
+  // mesmo prazo usado por performance e verba (parâmetro da organização)
+  const trafficSettings = await attempt("parâmetros de tráfego", async () => loadSettings(await createClient(), organizationId));
+  const maxAgeHours = trafficSettings.ok ? trafficSettings.value.maxDataAgeHours : TRAFFIC_MAX_AGE_HOURS;
   const staleAccounts = adAccounts.ok
-    ? adAccounts.value.filter((a) => !a.last_synced_at || now.getTime() - Date.parse(a.last_synced_at) > TRAFFIC_MAX_AGE_HOURS * 3_600_000)
+    ? adAccounts.value.filter((a) => !a.last_synced_at || now.getTime() - Date.parse(a.last_synced_at) > maxAgeHours * 3_600_000)
     : [];
   const traffic: Indicator[] = [
     indicator(count("accounts", "Contas monitoradas", "Contas vinculadas a clientes.", "Meta", "/trafego-pago", asOf), map(adAccounts, (a) => a.length), nowIso),
-    indicator(count("staleAccounts", "Contas desatualizadas", `Sem coleta há mais de ${TRAFFIC_MAX_AGE_HOURS} h.`, "Meta", "/trafego-pago", asOf, false), adAccounts.ok ? { ok: true, value: staleAccounts.length } : adAccounts, nowIso),
+    indicator(count("staleAccounts", "Contas desatualizadas", `Sem coleta há mais de ${maxAgeHours} h.`, "Meta", "/trafego-pago", asOf, false), adAccounts.ok ? { ok: true, value: staleAccounts.length } : adAccounts, nowIso),
     indicator(count("criticalAlerts", "Alertas críticos", "Alertas ativos de severidade crítica.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => x.severity === "CRITICAL").length), nowIso),
     indicator(count("budgetAlerts", "Desvios de orçamento", "Alertas ativos de verba ou ritmo.", "Alertas", "/trafego-pago", asOf, false), map(alerts, (a) => a.filter((x) => !["SYNC_FAILED", "COST_PER_RESULT_OVER_GOAL", "PERFORMANCE_CRITICAL", "SPEND_WITHOUT_RESULT", "LOW_BALANCE"].includes(x.type)).length), nowIso),
   ];
