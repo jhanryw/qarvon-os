@@ -3647,3 +3647,14 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Forms: pixel por formulário (`tracking.metaPixelId`), sem pixel global; guia de domínio em `docs/stabilization-2027/07-forms-deployment.md`.
 - QA: `06_qa_cleanup_preview.sql` (leitura) e `07_qa_cleanup_approved.sql` (simulação por padrão, aborta em tabela protegida; testado em Postgres local descartável).
 - Proteção: `lib/env/test-data-guard.ts` bloqueia clientes/leads "QA Test" em produção (liberar só com `ALLOW_TEST_DATA=true` em banco de testes).
+
+### Rodada 3 (17/12/2026) — implementado localmente, sem push
+- Meta: timeout com diagnóstico (fase/duração/código de rede) e 1 retry; sem causa raiz comprovada.
+- `/api/health/ready` (config + banco; 503 se degradado).
+- Ficha do cliente: 3 abas (Visão geral com serviços/acompanhamento, Tráfego pago com o painel completo embutido, Documentos); contratos/financeiro/agenda/produção por links filtrados por cliente.
+- Tráfego pago: `/trafego-pago?clientId=` abre o mesmo painel da ficha.
+- Financeiro: navegação reduzida (Visão geral, Lançamentos, Fluxo); Configurações agrupadas (inclui Contas e categorias e Forms).
+- Calculadora: seletor incremental/total removido (meta = faturamento gerado pelo investimento) e memória de cálculo.
+- Agenda: avisa quando o evento não foi para o Google. Docs: `docs/stabilization-2027/08,10,12`.
+- Verificado no código (não alterado): inadimplência usa vencimento `<` hoje e saldo líquido de pagamentos; contas inativas compõem o saldo.
+- Pendente: catálogo (serviços × categorias financeiras), gerenciamento de serviços com aditivos, fluxo de contratos órfãos, comercial/CAPI por evento, produção×agenda unificadas, cockpit (confiabilidade), jobs/observabilidade, Santtorini (código).
