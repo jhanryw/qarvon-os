@@ -14,6 +14,7 @@ import { EditClientButton } from "@/app/(app)/clientes/[id]/edit-client-button";
 import { LifecyclePanel } from "@/app/(app)/clientes/[id]/lifecycle-panel";
 import { InternalAccountToggle } from "@/app/(app)/clientes/[id]/internal-account-toggle";
 import { ClientServicesSection } from "@/app/(app)/clientes/[id]/client-services-section";
+import ClientTrafficDashboardPage from "@/app/(app)/trafego-pago/[clientId]/page";
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
 import { AccountBudget } from "@/components/ad-budget/account-budget";
 import { ProfileConfig } from "@/components/performance/profile-config";
@@ -36,7 +37,7 @@ const STATUS_LABEL: Record<Client["status"], string> = {
 
 interface ClientPageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ aba?: string }>;
+  searchParams: Promise<{ aba?: string; accountId?: string; since?: string; until?: string; cfg?: string }>;
 }
 
 function formatDate(value: string | null): string {
@@ -47,7 +48,7 @@ function formatDate(value: string | null): string {
 
 export default async function ClientPage({ params, searchParams }: ClientPageProps) {
   const { id } = await params;
-  const { aba } = await searchParams;
+  const { aba, ...trafficQuery } = await searchParams;
 
   const { profile, organization } = await getTenantContext();
   const canFinance = can(profile.role, "finance");
@@ -367,7 +368,7 @@ export default async function ClientPage({ params, searchParams }: ClientPagePro
           label: "Tráfego pago",
           content: (
             <div className="space-y-6">
-              {byKey.get("trafego")?.content}
+              <ClientTrafficDashboardPage embedded params={Promise.resolve({ clientId: client.id })} searchParams={Promise.resolve(trafficQuery)} />
               {byKey.get("verba")?.content}
               {byKey.get("performance")?.content}
             </div>

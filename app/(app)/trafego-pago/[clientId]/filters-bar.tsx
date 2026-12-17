@@ -8,14 +8,16 @@ interface FiltersBarProps {
   selectedAccountId: string;
   since: string;
   until: string;
+  hidden?: Record<string, string>;
 }
 
 // Filtros via <form method="get"> simples — navega a própria rota com
 // query params, sem JavaScript no cliente (CLAUDE.md §17: menos
 // complexidade sempre que uma solução mais simples resolve igual).
-export function FiltersBar({ adAccounts, selectedAccountId, since, until }: FiltersBarProps) {
+export function FiltersBar({ adAccounts, selectedAccountId, since, until, hidden }: FiltersBarProps) {
   return (
     <form method="get" className="flex flex-wrap items-end gap-3">
+      {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <div>
         <Label htmlFor="filter-account">Conta de anúncio</Label>
         <Select id="filter-account" name="accountId" defaultValue={selectedAccountId} className="w-56">

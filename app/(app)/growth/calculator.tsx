@@ -227,8 +227,8 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
         <button onClick={() => setPresent((p) => !p)} className="rounded-md border border-border px-3 py-1">{present ? "Editar" : "Modo apresentação"}</button>
         {platform === "BOTH" && !present && <label className="flex items-center gap-2 text-xs">Meta {Math.round(metaShare * 100)}% · Google {Math.round((1 - metaShare) * 100)}%<input type="range" min={0} max={100} step={5} value={Math.round(metaShare * 100)} onChange={(e) => { setMetaShare(Number(e.target.value) / 100); setAuto(true); setTyped((t) => ({ ...t, channels: undefined })); }} /></label>}
         {mode === "TARGET" && !present && <>
-          <select value={base.targetKind} onChange={(e) => patchAll({ targetKind: e.target.value as Assumptions["targetKind"] })} className="rounded-md border border-border bg-surface px-2 py-1"><option value="INCREMENTAL">Meta incremental</option><option value="TOTAL">Meta total (desconta a atual)</option></select>
-          <label className="flex items-center gap-1 text-xs">Faturamento atual<NumberInput className="w-32 rounded-md border border-border bg-surface px-2 py-1 text-sm" value={base.currentRevenue} onChange={(v) => patchAll({ currentRevenue: v })} /></label>
+          <span className="text-xs text-foreground-secondary">A meta é o faturamento que o investimento deve gerar (não inclui o faturamento atual).</span>
+          {base.targetKind === "TOTAL" && <label className="flex items-center gap-1 text-xs">Faturamento atual (simulação antiga: meta total)<NumberInput className="w-32 rounded-md border border-border bg-surface px-2 py-1 text-sm" value={base.currentRevenue} onChange={(v) => patchAll({ currentRevenue: v })} /></label>}
         </>}
       </div>
 
@@ -249,6 +249,24 @@ export function Calculator({ benchmarks, niches, leads, initial }: { benchmarks:
         {cards.map(([k, v]) => <div key={k} className="rounded-lg border border-border p-3"><dt className="text-xs text-foreground-secondary">{k}</dt><dd className={v.includes("indisponível") || v.includes("faltam") ? "text-sm text-foreground-muted" : "text-2xl font-semibold"}>{v}</dd></div>)}
       </dl>
       {r.channels && r.channels.length > 0 && <p className="text-xs">{r.channels.map((c) => `${c.platform}: ${brl(c.media)} → ${num(c.leads, 0)} ${entry.plural.toLowerCase()}`).join(" · ")}</p>}
+
+      <details className="rounded-md border border-border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Memória de cálculo</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-foreground-secondary">
+          {mode === "TARGET" ? (<>
+            <li>Vendas necessárias = meta {brl(base.targetRevenue)} ÷ ticket médio {brl(base.avgTicket)} = {num(r.sales, 2)}</li>
+            <li>{entry.plural} necessários = vendas ÷ conversão acumulada ({conversion == null ? "indisponível" : `${num(conversion * 100, 2)}%`}) = {num(r.leads, 1)}</li>
+            <li>Investimento necessário = {entry.plural.toLowerCase()} × {entry.cost.toLowerCase()} {brl(base.cpl)} = {brl(r.mediaInvestment)}</li>
+          </>) : (<>
+            <li>{entry.plural} = investimento {brl(base.mediaInvestment)} ÷ {entry.cost.toLowerCase()} {brl(base.cpl)} = {num(r.leads, 1)}</li>
+            <li>Conversão acumulada = {hasStages ? [base.qualificationRate, base.schedulingRate, base.showRate, base.closeRate].map(rate).join(" × ") : "taxa global informada"} = {conversion == null ? "indisponível" : `${num(conversion * 100, 2)}%`}</li>
+            <li>Vendas esperadas = {entry.plural.toLowerCase()} × conversão = {num(r.sales, 2)} (expectativa estatística, não garantia)</li>
+            <li>Faturamento = vendas × ticket {brl(base.avgTicket)} = {brl(r.contractedRevenue)}</li>
+            <li>ROAS = faturamento ÷ investimento = {r.roas == null ? "indisponível" : `${num(r.roas, 2)}x`} · CAC de mídia = investimento ÷ vendas = {brl(r.cacMedia)}</li>
+          </>)}
+        </ol>
+        <p className="mt-2 text-xs text-foreground-secondary">Taxas e custos são referências editáveis; alterar aqui não muda a biblioteca de referências.</p>
+      </details>
 
       <section>
         <h2 className="mb-2 text-sm font-semibold">Cenários</h2>

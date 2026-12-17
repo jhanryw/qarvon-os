@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ClientTrafficDashboardPage from "@/app/(app)/trafego-pago/[clientId]/page";
 import { Card } from "@/components/ui/card";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { listClients } from "@/lib/clients/queries";
@@ -27,7 +28,7 @@ import type { AdAccount, AggregatedMetrics, BudgetPeriod } from "@/lib/meta-mark
 const EMPTY_RESULT_METRICS = { spend: 0, conversationsStarted: null, leads: null, purchases: null };
 
 interface TrafegoPagoPageProps {
-  searchParams: Promise<{ since?: string; until?: string; accountId?: string }>;
+  searchParams: Promise<{ since?: string; until?: string; accountId?: string; clientId?: string }>;
 }
 
 // Soma as séries diárias de várias contas em uma só (por data) — nunca
@@ -77,6 +78,26 @@ function daysBetween(sinceIso: string, untilIso: string): number {
 // cliques a partir da sidebar).
 export default async function TrafegoPagoPage({ searchParams }: TrafegoPagoPageProps) {
   const query = await searchParams;
+
+  // Painel único: escolher um cliente abre o MESMO painel completo da ficha do cliente.
+  if (query.clientId) {
+    const { clients } = await listClients({ pageSize: 100 });
+    const { clientId, ...rest } = query;
+    return (
+      <div className="space-y-6">
+        <form method="get" className="flex flex-wrap items-end gap-3">
+          <label className="text-sm text-foreground-secondary">Cliente
+            <select name="clientId" defaultValue={clientId} className="ml-2 rounded-md border border-border bg-surface px-2 py-1 text-sm">
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.trade_name}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="rounded-md border border-border px-3 py-1 text-sm">Abrir</button>
+          <Link href="/trafego-pago" className="text-sm text-accent hover:underline">← Todas as contas</Link>
+        </form>
+        <ClientTrafficDashboardPage embedded filterHidden={{ clientId }} params={Promise.resolve({ clientId })} searchParams={Promise.resolve(rest)} />
+      </div>
+    );
+  }
 
   let adAccounts: AdAccount[] | null = null;
   let budgetPeriods: BudgetPeriod[] | null = null;

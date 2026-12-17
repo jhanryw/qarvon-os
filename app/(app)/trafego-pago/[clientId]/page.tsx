@@ -42,6 +42,10 @@ import { buildReport } from "@/lib/meta-marketing/report-builder/builder";
 interface ClientTrafficDashboardPageProps {
   params: Promise<{ clientId: string }>;
   searchParams: Promise<{ accountId?: string; since?: string; until?: string; cfg?: string }>;
+  /** Dentro da ficha do cliente: sem cabeçalho próprio e filtros voltam para a aba de tráfego. */
+  embedded?: boolean;
+  /** Parâmetros que os filtros devem preservar ao reenviar (padrão: aba da ficha). */
+  filterHidden?: Record<string, string>;
 }
 
 async function loadHierarchyWithMetrics(
@@ -147,7 +151,7 @@ const EMPTY_METRICS: AggregatedMetrics = {
 // Rota chaveada por cliente (não por conta): um cliente pode ter mais de
 // uma conta de anúncio vinculada, e verba/relatórios/alertas são sempre
 // por cliente — a conta é só um filtro dentro desta tela.
-export default async function ClientTrafficDashboardPage({ params, searchParams }: ClientTrafficDashboardPageProps) {
+export default async function ClientTrafficDashboardPage({ params, searchParams, embedded = false, filterHidden = { aba: "trafego" } }: ClientTrafficDashboardPageProps) {
   const { clientId } = await params;
   const query = await searchParams;
 
@@ -396,7 +400,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>
+        {embedded ? null : <h1 className="text-xl font-semibold text-foreground">{client.trade_name}</h1>}
         <p className="text-sm text-foreground-secondary">
           Espelho só leitura da Meta Marketing API — gestão de campanhas
           continua no Meta Ads Manager.
@@ -422,6 +426,7 @@ export default async function ClientTrafficDashboardPage({ params, searchParams 
               selectedAccountId={selectedAccount?.id ?? ""}
               since={since}
               until={until}
+              hidden={embedded ? filterHidden : undefined}
             />
           </Card>
 
