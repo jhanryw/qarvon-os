@@ -9,6 +9,7 @@ import {
   updateClient,
   createClientService,
   setServiceTypeDefaultCategory,
+  setServiceTypePricing,
   setClientInternal,
 } from "@/lib/clients/mutations";
 import {
@@ -144,6 +145,18 @@ export async function setServiceTypeDefaultCategoryAction(
     }
     console.error("setServiceTypeDefaultCategoryAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível salvar a categoria padrão." };
+  }
+}
+
+export async function setServiceTypePricingAction(input: unknown): Promise<SetServiceTypeDefaultCategoryResult> {
+  try {
+    await requirePermission("finance");
+    const serviceType = await setServiceTypePricing(input);
+    return { status: "success", serviceType };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: error.message };
+    console.error("setServiceTypePricingAction: erro inesperado", error);
+    return { status: "error", message: "Não foi possível salvar o catálogo." };
   }
 }
 

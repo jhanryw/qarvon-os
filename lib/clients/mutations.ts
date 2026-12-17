@@ -251,6 +251,30 @@ export async function setServiceTypeDefaultCategory(
   return data;
 }
 
+const serviceTypePricingSchema = z.object({
+  serviceTypeId: z.string().uuid(),
+  defaultPrice: z.number().min(0).max(99_999_999).nullable(),
+  billingType: z.enum(["RECURRING", "ONE_TIME"]),
+  description: z.string().trim().max(500).nullable(),
+}).strict();
+
+// Preço padrão do catálogo = referência inicial. NUNCA altera contratos/serviços
+// já contratados (client_services guarda o valor negociado).
+export async function setServiceTypePricing(input: unknown): Promise<ServiceType> {
+  const parsed = serviceTypePricingSchema.parse(input);
+  const { organizationId } = await getTenantContext();
+  const supabase = await createSupabaseClient();
+  const { data, error } = await supabase
+    .from("service_types")
+    .update({ default_price: parsed.defaultPrice, billing_type: parsed.billingType, description: parsed.description || null })
+    .eq("id", parsed.serviceTypeId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .single();
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao salvar o catálogo (a migration 20270102100000 foi aplicada?).", error);
+  return data;
+}
+
 const setClientInternalSchema = z.object({ clientId: z.string().uuid(), isInternal: z.boolean() }).strict();
 
 // B21 — a regra (só ADMIN, sem histórico comercial, auditoria) vive no banco.

@@ -56,7 +56,20 @@ export function NewClientServiceForm({
 
       <div>
         <Label htmlFor="serviceTypeId">Serviço</Label>
-        <Select id="serviceTypeId" name="serviceTypeId" required autoFocus>
+        <Select
+          id="serviceTypeId"
+          name="serviceTypeId"
+          required
+          autoFocus
+          onChange={(e) => {
+            // Sugestão inicial do catálogo; o valor negociado continua editável e não altera o catálogo.
+            const type = serviceTypes.find((t) => t.id === e.target.value);
+            const amount = document.getElementById("amount") as HTMLInputElement | null;
+            const billing = document.getElementById("billingType") as HTMLSelectElement | null;
+            if (type?.default_price != null && amount) amount.value = String(type.default_price);
+            if (type?.billing_type && billing) billing.value = type.billing_type;
+          }}
+        >
           <option value="">Selecione</option>
           {serviceTypes.map((type) => (
             <option key={type.id} value={type.id}>

@@ -655,6 +655,9 @@ export type Database = {
           active: boolean
           created_at: string
           default_financial_category_id: string | null
+          billing_type: string
+          default_price: number | null
+          description: string | null
           id: string
           name: string
           organization_id: string
@@ -664,6 +667,9 @@ export type Database = {
           active?: boolean
           created_at?: string
           default_financial_category_id?: string | null
+          billing_type?: string
+          default_price?: number | null
+          description?: string | null
           id?: string
           name: string
           organization_id: string
@@ -673,6 +679,9 @@ export type Database = {
           active?: boolean
           created_at?: string
           default_financial_category_id?: string | null
+          billing_type?: string
+          default_price?: number | null
+          description?: string | null
           id?: string
           name?: string
           organization_id?: string

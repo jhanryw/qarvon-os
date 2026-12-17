@@ -13,7 +13,7 @@ export default async function ServiceCategorySettingsPage() {
     <div>
       <SettingsSubnav active="servicos" />
       <div className="mb-6">
-        <h1 className="text-xl font-semibold text-foreground">Categoria financeira por serviço</h1>
+        <h1 className="text-xl font-semibold text-foreground">Catálogo de serviços e produtos</h1>
         <p className="text-sm text-foreground-muted">
           Cada tipo de serviço tem uma categoria financeira padrão, usada para classificar a receita gerada
           por contrato na DRE. Nunca inferida pelo nome do serviço — defina aqui. Um contrato específico
