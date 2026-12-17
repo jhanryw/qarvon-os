@@ -3667,3 +3667,12 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Segurança de testes: `vitest.setup.ts` aborta se `NEXT_PUBLIC_SUPABASE_URL` não for local; guarda de dados "QA Test" em produção.
 - Já existiam e foram reaproveitados (não reimplementados): registro de jobs com correlation id (`job_runs`), modelo de confiabilidade dos indicadores do cockpit, estorno/cancelamento de recebíveis, saldo inicial de contas, alertas de tráfego via job.
 - Não feito: validação mobile em navegador (sem Supabase de teste local), aditivos de contrato, envio de eventos Lead/Qualified/Schedule da Meta, histórico/snapshots do cockpit, reforma visual dos Lançamentos.
+
+### Rodada 5 (17/12/2026) — local, sem push
+- Aditivos de contrato (numerados, valor/encerramento/inclusão/prorrogação, histórico preservado) — `20270107100000`; função `security definer` com checagem de organização e ADMIN; teste de banco `contract_amendments.sql`.
+- Meta CAPI por formulário: Lead / QualifiedLead / Schedule com configuração individual (por formulário), `event_id` igual ao do navegador, idempotência em `form_meta_events` e isolamento (só envia se o pixel do formulário for o da integração da organização) — `20270108100000`.
+- Cockpit: fotografia diária de cada indicador (valor nulo ≠ zero, estado, fonte, definição) e painel de histórico — `20270109100000`. O briefing (origem/evidência/severidade) já existia e foi mantido.
+- Lançamentos: cartões no celular (mesmas ações da tabela); tabelas sem rolagem horizontal ganharam wrapper (8 telas).
+- Validação em Postgres descartável com todas as migrations: suítes de estorno/correções, conciliação de caixa, lançamentos, cockpit, jobs/alertas, forms públicos, RLS e pagamentos de inativos — 0 falhas; limpeza de QA validada (simulação e aplicação).
+- Revisados e não alterados por já atenderem: estorno, saldo inicial, correlation_id (`job_runs`), confiabilidade dos indicadores, cliente/contrato sem órfãos (FK composta NOT NULL), detecção de cliente duplicado na conversão.
+- Limite: validação responsiva feita por análise estática (sem Supabase de teste não há páginas autenticadas para renderizar no navegador).

@@ -60,7 +60,8 @@ export async function ClientFinancePanel({ clientId, relationshipStartedAt }: { 
         {data.months.length === 0 ? (
           <p className="text-foreground-secondary">Nenhum lançamento.</p>
         ) : (
-          <table className="w-full">
+          <div className="overflow-x-auto">
+<table className="w-full">
             <thead>
               <tr className="text-right text-xs text-foreground-muted">
                 <th className="text-left">Mês</th>
@@ -78,6 +79,7 @@ export async function ClientFinancePanel({ clientId, relationshipStartedAt }: { 
               ))}
             </tbody>
           </table>
+</div>
         )}
         <Link href={`/financeiro/lancamentos?clientId=${clientId}&from=&to=`} className="mt-3 inline-block text-accent hover:underline">
           Ver lançamentos →

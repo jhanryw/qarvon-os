@@ -124,7 +124,8 @@ export function FinanceDashboard() {
             <h2 className="mb-3 text-sm font-semibold text-foreground">
               DRE gerencial (regime de competência, período selecionado)
             </h2>
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+<table className="w-full text-sm">
               <tbody>
                 <DreRow label="Receita Bruta" value={data.dre.grossRevenue} />
                 <DreRow label="(-) Deduções" value={-data.dre.deductions} />
@@ -135,6 +136,7 @@ export function FinanceDashboard() {
                 <DreRow label="= Resultado Operacional" value={data.dre.operatingResult} bold />
               </tbody>
             </table>
+</div>
             <p className="mt-2 text-xs text-foreground-muted">
               Só entram nos grupos acima lançamentos com categoria financeira resolvida.
             </p>
@@ -156,7 +158,8 @@ export function FinanceDashboard() {
           {revenueByCategory.length > 0 && (
             <div className="mt-6 rounded-md border border-neutral-200 p-4">
               <h2 className="mb-3 text-sm font-semibold text-foreground">Receita por categoria de serviço</h2>
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+<table className="w-full text-sm">
                 <tbody>
                   {revenueByCategory.map((row) => (
                     <tr key={row.categoryId}>
@@ -166,6 +169,7 @@ export function FinanceDashboard() {
                   ))}
                 </tbody>
               </table>
+</div>
             </div>
           )}
 
@@ -174,7 +178,8 @@ export function FinanceDashboard() {
             {data.clientProfitability.length === 0 ? (
               <p className="text-xs text-foreground-muted">Sem dados no período.</p>
             ) : (
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+<table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-foreground-muted">
                     <th className="pb-1">Cliente</th>
@@ -198,6 +203,7 @@ export function FinanceDashboard() {
                   ))}
                 </tbody>
               </table>
+</div>
             )}
             <p className="mt-2 text-xs text-foreground-muted">
               Considera só custos atribuídos diretamente ao cliente (contas a pagar com cliente vinculado) — custos

@@ -182,9 +182,11 @@ export function PublicCalculator({ config }: { config: PublicConfig }) {
           </dl>
           {r.overCapacity && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">Atenção: a meta exige mais vendas por mês do que a sua capacidade informada ({num(r.capacitySales, 0)}). O limite equivale a {brl(r.maxRevenueWithinCapacity)} de faturamento contratado.</p>}
           <div><h3 className="mb-1 text-sm font-bold">Cenários</h3>
-            <table className="w-full text-xs"><thead><tr className="text-left text-neutral-500"><th></th>{(Object.keys(LABEL) as ScenarioKey[]).map((k) => <th key={k}>{LABEL[k]}</th>)}</tr></thead>
+            <div className="overflow-x-auto">
+<table className="w-full text-xs"><thead><tr className="text-left text-neutral-500"><th></th>{(Object.keys(LABEL) as ScenarioKey[]).map((k) => <th key={k}>{LABEL[k]}</th>)}</tr></thead>
               <tbody>{[["Vendas", (x: Results) => num(target ? x.salesWholeNeeded : x.sales, target ? 0 : 2)], ["Leads", (x: Results) => num(x.leads, 0)], ["Mídia", (x: Results) => brl(x.mediaInvestment)], ["Contratado", (x: Results) => brl(x.contractedRevenue)]].map(([l, f]) => (
-                <tr key={l as string} className="border-t"><td className="py-1">{l as string}</td>{(Object.keys(LABEL) as ScenarioKey[]).map((k) => <td key={k}>{(f as (x: Results) => string)(sim.results[k])}</td>)}</tr>))}</tbody></table></div>
+                <tr key={l as string} className="border-t"><td className="py-1">{l as string}</td>{(Object.keys(LABEL) as ScenarioKey[]).map((k) => <td key={k}>{(f as (x: Results) => string)(sim.results[k])}</td>)}</tr>))}</tbody></table>
+</div></div>
           <div><h3 className="mb-1 text-sm font-bold">Onde está o maior ganho</h3>
             {r.levers.length === 0 ? <p className="text-xs text-neutral-500">Indisponível com os dados informados.</p> : <ul className="list-disc pl-5 text-xs">{r.levers.slice(0, 3).map((l) => <li key={l.key}>{l.label} ({l.change}): {l.metric === "mediaInvestment" ? "reduz a mídia necessária em" : "melhora o resultado em"} {brl(l.benefit)}/mês</li>)}</ul>}
             <p className="mt-1 text-[11px] text-neutral-500">Comparação padronizada, não previsão.</p></div>

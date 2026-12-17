@@ -63,7 +63,8 @@ export default async function RespostasPage({ searchParams }: { searchParams: Pr
         <button className="rounded-md border border-border px-3 py-1">Filtrar</button>
       </form>
       {error && <p className="text-sm text-danger">Não foi possível carregar as respostas.</p>}
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+<table className="w-full text-sm">
         <thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-2">Contato</th><th>Formulário</th><th>Situação</th><th>Etapa</th><th>Origem</th><th>CRM</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => {
@@ -84,6 +85,7 @@ export default async function RespostasPage({ searchParams }: { searchParams: Pr
           {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-foreground-secondary">Nenhuma resposta para os filtros.</td></tr>}
         </tbody>
       </table>
+</div>
       <div className="mt-3 flex items-center gap-3 text-xs text-foreground-secondary">
         <span>{count ?? 0} registro(s)</span>
         {f.page > 1 && <a className="underline" href={`?${qs({ page: String(f.page - 1) })}`}>Anterior</a>}

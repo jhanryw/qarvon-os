@@ -18,3 +18,27 @@ Configurações novas (EasyPanel): Santtorini: `SANTTORINI_KPI_URL` (https), `SA
 9. **Limpeza de QA** (só com backup): `06_qa_cleanup_preview.sql` (blocos A–D) → você aprova IDs → `07_qa_cleanup_approved.sql` em simulação → aplicar (`v_apply := true`) → conferir indicadores.
 10. **Saldo inicial 2027** e lançamentos reais pelo Financeiro (após a limpeza).
 Rollback de código: redeploy do commit anterior no EasyPanel (nenhuma migration envolvida).
+
+
+---
+
+# ROTEIRO ÚNICO DE IMPLANTAÇÃO (versão definitiva — substitui as listas anteriores)
+
+Ordem; nada aqui exige push antes do passo 3. Todos os passos externos estão consolidados neste bloco.
+
+**1. Banco (você, SQL Editor, uma migration por vez)** — SQL completo, pré/pós-validação e rollback em `13-migrations-final.md`:
+`20270103100000` → `20270104100000` → `20270105100000` (sozinha) → `20270106100000` → `20270107100000` → `20270108100000` → `20270109100000`; depois `notify pgrst, 'reload schema';`.
+
+**2. EasyPanel (variáveis)** — `APP_BASE_URL` (https do host administrativo) · `PUBLIC_FORMS_HOST=form.qarvon.com` · `META_TOKEN_ENCRYPTION_KEY` (já existente) · `FORMS_META_EVENTS_ENABLED=true` **somente** quando for homologar Lead/QualifiedLead/Schedule · Santtorini (quando o ERP expuser o endpoint): `SANTTORINI_KPI_URL`, `SANTTORINI_KPI_TOKEN`, `SANTTORINI_ORGANIZATION_ID`, `SANTTORINI_JOBS_SECRET` + cron horário `POST /api/jobs/santtorini-kpis` com `Authorization: Bearer $SANTTORINI_JOBS_SECRET`. **Não definir** `ALLOW_TEST_DATA` em produção.
+
+**3. Push e deploy** — só com a sua autorização; o EasyPanel faz o build. Conferir `/api/health/ready`.
+
+**4. DNS/SSL** — `form.qarvon.com` apontando para a mesma aplicação (EasyPanel → domínio + certificado).
+
+**5. Configuração na interface** — Integrações → Meta: valor da conversão = "Primeiro pagamento confirmado". Forms → cada formulário: Pixel ID do dono; marcar (opcional) os eventos de servidor; republicar. Pixel do formulário precisa ser o da integração Meta da organização para o envio de servidor.
+
+**6. Validação em produção (você)** — erros "Falha ao consultar…" (agora identificam a fonte), timeout da Meta (logs `[meta-marketing]`), agendamento de gravação (cria na Agenda e no calendário editorial), aditivo em contrato ativo, cockpit com histórico a partir do 2º dia, Lançamentos no celular.
+
+**7. Limpeza de QA (você decide)** — `06_qa_cleanup_preview.sql` (somente leitura) → aprovar a lista → `07_qa_cleanup_approved.sql` (simulação por padrão). Testada neste ciclo em Postgres descartável com o schema completo (constraints e triggers reais): simulação não apaga; aplicação remove só o cliente indicado e suas dependências; o cliente real e seus recebíveis permanecem.
+
+**8. Santtorini** — finalizada separadamente no projeto do ERP (contrato em `10-santtorini-integration.md`). Nada a fazer no ERP a partir deste repositório.

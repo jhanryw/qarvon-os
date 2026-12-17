@@ -29,8 +29,10 @@ export default async function PublicCalcAdminPage({ searchParams }: { searchPara
             ["Cliques em agendar", a.schedule_clicks], ["Reuniões confirmadas", a.meetings_confirmed, "Agendamento criado na agenda (não o clique)"], ["Contratos conquistados", a.contracts_won, "Negócios ganhos de leads desta origem"],
           ] as Array<[string, number, string?]>).map(([k, v, n]) => <div key={k} className="rounded-md border border-border p-3"><p className="text-xs text-foreground-secondary">{k}</p><p className="text-lg font-semibold">{v}</p>{n && <p className="text-[11px] text-foreground-secondary">{n}</p>}</div>)}</div>
           <p className="mt-2 text-xs text-foreground-secondary">Etapas concluídas (sessões que chegaram a cada etapa): {Object.entries(a.steps).map(([k, v]) => `${k}: ${v}`).join(" · ") || "—"}. Sessões, contatos e oportunidades são contagens distintas; gasto, CAC e receita ficam nos módulos financeiros e de aquisição.</p>
-          {a.by_source.length > 0 && <table className="mt-2 w-full text-sm"><thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-1">Origem (utm_source)</th><th>Sessões</th><th>Completas</th><th>Contatos</th><th>Reuniões</th><th>Contratos</th></tr></thead>
-            <tbody>{a.by_source.map((s) => <tr key={s.source} className="border-b border-border"><td className="py-1">{s.source}</td><td>{s.sessions}</td><td>{s.completed}</td><td>{s.contacts}</td><td>{s.meetings}</td><td>{s.won}</td></tr>)}</tbody></table>}
+          {a.by_source.length > 0 && <div className="overflow-x-auto">
+<table className="mt-2 w-full text-sm"><thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-1">Origem (utm_source)</th><th>Sessões</th><th>Completas</th><th>Contatos</th><th>Reuniões</th><th>Contratos</th></tr></thead>
+            <tbody>{a.by_source.map((s) => <tr key={s.source} className="border-b border-border"><td className="py-1">{s.source}</td><td>{s.sessions}</td><td>{s.completed}</td><td>{s.contacts}</td><td>{s.meetings}</td><td>{s.won}</td></tr>)}</tbody></table>
+</div>}
         </>)}
       </section>
     </div>

@@ -35,7 +35,8 @@ export function FormsTable({ rows, publicHost }: { rows: FormRow[]; publicHost: 
         <Button variant="secondary" disabled={pending} onClick={() => start(async () => { const r = await importFormsAction(); setMsg(r.status === "success" ? (r.results ?? []).map((x) => `${x.slug}: ${x.result}`).join(" · ") : (r.message ?? "Erro")); router.refresh(); })}>Importar formulários do código</Button>
       </div>
       {msg && <p role="status" className="text-sm text-foreground-secondary">{msg}</p>}
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+<table className="w-full text-sm">
         <thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-2">Nome</th><th>Slug</th><th>Estado</th><th>Sessões</th><th /></tr></thead>
         <tbody>
           {rows.map((f) => (
@@ -55,6 +56,7 @@ export function FormsTable({ rows, publicHost }: { rows: FormRow[]; publicHost: 
           {rows.length === 0 && <tr><td colSpan={5} className="py-6 text-foreground-secondary">Nenhum formulário. Crie um ou importe os existentes.</td></tr>}
         </tbody>
       </table>
+</div>
     </div>
   );
 }

@@ -84,7 +84,8 @@ export default async function DiagnosticsPage() {
         {snapshot.recentSyncs.length === 0 ? (
           <p className="text-sm text-foreground-muted">Nenhuma sincronização registrada ainda.</p>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+<table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-foreground-muted">
                 <th className="px-2 py-1">Conta</th>
@@ -106,6 +107,7 @@ export default async function DiagnosticsPage() {
               ))}
             </tbody>
           </table>
+</div>
         )}
       </Card>
     </div>
