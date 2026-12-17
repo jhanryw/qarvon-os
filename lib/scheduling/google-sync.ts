@@ -48,8 +48,17 @@ async function resolveAttendeeEmails(leadId: string | null): Promise<string[]> {
 // compromisso continua válido sem google_event_id, reconciliável depois
 // (docs/specs/06-scheduling.md: "garanta idempotência e tratamento de
 // falhas parciais entre o Supabase e a API do Google").
-export async function syncAppointmentToGoogle(appointment: Appointment): Promise<void> {
-  if (!appointment.owner_profile_id) return;
+// Resultado explícito (antes tudo era silencioso): permite avisar o usuário quando o
+// evento NÃO foi para o Google. Sincronização é só OS → Google, pela conexão do
+// RESPONSÁVEL do compromisso (owner_profile_id); sem responsável ou sem conexão do
+// responsável, nada é enviado.
+export type GoogleSyncOutcome = { status: "SYNCED" | "NO_OWNER" | "NO_CONNECTION" | "ERROR" | "NOT_APPLICABLE"; notice?: string };
+const NO_OWNER: GoogleSyncOutcome = { status: "NO_OWNER", notice: "Compromisso salvo, mas não enviado ao Google Calendar: defina um responsável que tenha conectado o Google." };
+const NO_CONN: GoogleSyncOutcome = { status: "NO_CONNECTION", notice: "Compromisso salvo, mas o responsável não tem Google Calendar conectado (ou a conexão foi revogada)." };
+const FAILED: GoogleSyncOutcome = { status: "ERROR", notice: "Compromisso salvo, mas o envio ao Google Calendar falhou. Reconecte o Google em Configurações → Agenda e tente novamente." };
+
+export async function syncAppointmentToGoogle(appointment: Appointment): Promise<GoogleSyncOutcome> {
+  if (!appointment.owner_profile_id) return NO_OWNER;
 
   const admin = createAdminClient() as unknown as GoogleSyncRpcClient;
 
@@ -59,7 +68,7 @@ export async function syncAppointmentToGoogle(appointment: Appointment): Promise
     .eq("profile_id", appointment.owner_profile_id)
     .maybeSingle();
 
-  if (!connection || connection.revoked_at) return;
+  if (!connection || connection.revoked_at) return NO_CONN;
 
   try {
     const accessToken = await getValidGoogleAccessToken(appointment.owner_profile_id);
@@ -80,16 +89,18 @@ export async function syncAppointmentToGoogle(appointment: Appointment): Promise
       p_google_event_id: result.googleEventId,
       p_meet_link: result.meetLink,
     });
+    return { status: "SYNCED" };
   } catch (error) {
     console.error("syncAppointmentToGoogle: falha ao criar evento no Google", {
       appointmentId: appointment.id,
       error: error instanceof Error ? error.message : error,
     });
+    return FAILED;
   }
 }
 
-export async function updateAppointmentOnGoogle(appointment: Appointment): Promise<void> {
-  if (!appointment.owner_profile_id || !appointment.google_event_id) return;
+export async function updateAppointmentOnGoogle(appointment: Appointment): Promise<GoogleSyncOutcome> {
+  if (!appointment.owner_profile_id || !appointment.google_event_id) return { status: "NOT_APPLICABLE" };
 
   const admin = createAdminClient() as unknown as GoogleSyncRpcClient;
   const { data: connection } = await admin
@@ -97,7 +108,7 @@ export async function updateAppointmentOnGoogle(appointment: Appointment): Promi
     .select("calendar_id, revoked_at")
     .eq("profile_id", appointment.owner_profile_id)
     .maybeSingle();
-  if (!connection || connection.revoked_at) return;
+  if (!connection || connection.revoked_at) return NO_CONN;
 
   try {
     const accessToken = await getValidGoogleAccessToken(appointment.owner_profile_id);
@@ -106,16 +117,18 @@ export async function updateAppointmentOnGoogle(appointment: Appointment): Promi
       endsAt: appointment.ends_at,
       timezone: "America/Sao_Paulo",
     });
+    return { status: "SYNCED" };
   } catch (error) {
     console.error("updateAppointmentOnGoogle: falha ao atualizar evento no Google", {
       appointmentId: appointment.id,
       error: error instanceof Error ? error.message : error,
     });
+    return FAILED;
   }
 }
 
-export async function cancelAppointmentOnGoogle(appointment: Appointment): Promise<void> {
-  if (!appointment.owner_profile_id || !appointment.google_event_id) return;
+export async function cancelAppointmentOnGoogle(appointment: Appointment): Promise<GoogleSyncOutcome> {
+  if (!appointment.owner_profile_id || !appointment.google_event_id) return { status: "NOT_APPLICABLE" };
 
   const admin = createAdminClient() as unknown as GoogleSyncRpcClient;
   const { data: connection } = await admin
@@ -123,15 +136,17 @@ export async function cancelAppointmentOnGoogle(appointment: Appointment): Promi
     .select("calendar_id, revoked_at")
     .eq("profile_id", appointment.owner_profile_id)
     .maybeSingle();
-  if (!connection || connection.revoked_at) return;
+  if (!connection || connection.revoked_at) return NO_CONN;
 
   try {
     const accessToken = await getValidGoogleAccessToken(appointment.owner_profile_id);
     await deleteGoogleEvent(accessToken, connection.calendar_id, appointment.google_event_id);
+    return { status: "SYNCED" };
   } catch (error) {
     console.error("cancelAppointmentOnGoogle: falha ao apagar evento no Google", {
       appointmentId: appointment.id,
       error: error instanceof Error ? error.message : error,
     });
+    return FAILED;
   }
 }

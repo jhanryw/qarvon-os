@@ -51,6 +51,7 @@ export function NewAppointmentButton({ profiles, clients }: NewAppointmentButton
         setError(result.message ?? "Erro ao criar o compromisso.");
         return;
       }
+      if (result.notice) window.alert(result.notice);
       setOpen(false);
       router.refresh();
     });

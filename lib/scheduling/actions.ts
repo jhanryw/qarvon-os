@@ -23,6 +23,8 @@ import type { AgendaRangeData } from "@/lib/scheduling/queries";
 export interface SchedulingActionResult {
   status: "success" | "error";
   message?: string;
+  /** Aviso não-bloqueante (ex.: compromisso salvo mas não enviado ao Google). */
+  notice?: string;
 }
 
 function friendlyMessage(error: AppError): string {
@@ -58,8 +60,8 @@ export async function createAppointmentAction(input: unknown): Promise<Appointme
   try {
     const parsed = createAppointmentSchema.parse(input);
     const appointment = await createInternalAppointment(parsed);
-    await syncAppointmentToGoogle(appointment);
-    return { status: "success", appointment };
+    const sync = await syncAppointmentToGoogle(appointment);
+    return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
@@ -74,8 +76,8 @@ export async function updateAppointmentAction(input: unknown): Promise<Appointme
   try {
     const parsed = updateAppointmentSchema.parse(input);
     const appointment = await updateInternalAppointment(parsed);
-    await updateAppointmentOnGoogle(appointment);
-    return { status: "success", appointment };
+    const sync = await updateAppointmentOnGoogle(appointment);
+    return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
@@ -90,8 +92,8 @@ export async function cancelAppointmentAction(input: unknown): Promise<Appointme
   try {
     const parsed = cancelAppointmentSchema.parse(input);
     const appointment = await cancelAppointmentMutation(parsed.appointmentId, parsed.reason);
-    await cancelAppointmentOnGoogle(appointment);
-    return { status: "success", appointment };
+    const sync = await cancelAppointmentOnGoogle(appointment);
+    return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
