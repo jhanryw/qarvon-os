@@ -4,7 +4,7 @@ import { AppError, mapQarvonError } from "@/lib/errors";
 
 export interface MetaIntegrationSettings {
   pixelId: string | null;
-  conversionValueMode: "MRR" | "TCV";
+  conversionValueMode: "MRR" | "TCV" | "FIRST_PAYMENT";
   active: boolean;
   hasAccessToken: boolean;
 }

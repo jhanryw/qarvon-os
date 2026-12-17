@@ -32,6 +32,8 @@ import { sendMetaPurchaseEvent } from "@/lib/integrations/meta/capi";
 export async function dispatchWonConversion(params: {
   organizationId: string;
   dealId: string;
+  // Presente só quando chamado a partir de um recebimento confirmado (modo FIRST_PAYMENT).
+  firstPayment?: { amount: number; paidAt: string };
 }): Promise<void> {
   const supabase = createAdminClient();
 
@@ -49,6 +51,11 @@ export async function dispatchWonConversion(params: {
   if (!integration?.active || !integration.pixel_id) {
     return;
   }
+
+  // FIRST_PAYMENT: negócio fechado NÃO dispara Purchase (valor contratado não é dinheiro
+  // recebido); só o primeiro recebimento confirmado dispara, com o valor efetivamente pago.
+  const firstPaymentMode = integration.conversion_value_mode === "FIRST_PAYMENT";
+  if (firstPaymentMode !== Boolean(params.firstPayment)) return;
 
   const encryptionKey = process.env.META_TOKEN_ENCRYPTION_KEY;
   if (!encryptionKey) {
@@ -74,7 +81,7 @@ export async function dispatchWonConversion(params: {
     .maybeSingle();
   if (!deal) return;
 
-  const value = integration.conversion_value_mode === "MRR" ? deal.mrr : deal.tcv;
+  const value = params.firstPayment ? params.firstPayment.amount : integration.conversion_value_mode === "MRR" ? deal.mrr : deal.tcv;
   if (value == null) {
     await supabase
       .from("conversion_events")
@@ -134,7 +141,7 @@ export async function dispatchWonConversion(params: {
     pixelId: integration.pixel_id,
     accessToken,
     eventId: event.id,
-    eventTime: Math.floor(new Date(deal.closed_at).getTime() / 1000),
+    eventTime: Math.floor(new Date(params.firstPayment?.paidAt ?? deal.closed_at).getTime() / 1000),
     value,
     currency: "BRL",
     phoneE164: lead?.whatsapp_normalized ?? null,
@@ -162,5 +169,28 @@ export async function dispatchWonConversion(params: {
         last_error: result.error,
       })
       .eq("id", event.id);
+  }
+}
+
+// Chamado depois de um recebimento confirmado: se o cliente veio de um negócio ganho cujo
+// Purchase ainda não foi ENVIADO, este é o primeiro pagamento — envia uma única vez
+// (conversion_events.status SENT impede reenvio; mensalidades seguintes não repetem).
+export async function dispatchFirstPaymentConversion(params: {
+  organizationId: string;
+  clientId: string;
+  amount: number;
+  paidAt: string;
+}): Promise<void> {
+  // types/database.ts ainda não expõe deals.client_id (coluna existe no banco).
+  const supabase = createAdminClient() as unknown as {
+    from(t: string): { select(c: string): { eq(c: string, v: string): { eq(c: string, v: string): PromiseLike<{ data: Array<{ id: string }> | null }> } } };
+  };
+  const { data: deals } = await supabase
+    .from("deals")
+    .select("id")
+    .eq("organization_id", params.organizationId)
+    .eq("client_id", params.clientId);
+  for (const deal of deals ?? []) {
+    await dispatchWonConversion({ organizationId: params.organizationId, dealId: deal.id, firstPayment: { amount: params.amount, paidAt: params.paidAt } });
   }
 }

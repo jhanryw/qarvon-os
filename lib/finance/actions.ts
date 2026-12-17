@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { AppError } from "@/lib/errors";
+import { dispatchFirstPaymentConversion } from "@/lib/integrations/meta/dispatch";
+import { registerReceivablePaymentSchema } from "@/lib/finance/schemas";
 import {
   createFinancialAccount,
   createFinancialCategory,
@@ -221,7 +223,18 @@ export async function createReceivableAction(input: unknown): Promise<MutateRece
 export async function registerReceivablePaymentAction(input: unknown): Promise<MutateReceivableResult> {
   try {
     await requirePermission("finance");
-    return { status: "success", receivable: await registerReceivablePayment(input) };
+    const receivable = await registerReceivablePayment(input);
+    // Meta: primeiro pagamento confirmado (modo FIRST_PAYMENT). Nunca falha o recebimento.
+    try {
+      const { organizationId } = await getTenantContext();
+      const parsed = registerReceivablePaymentSchema.parse(input);
+      if (receivable.client_id) {
+        await dispatchFirstPaymentConversion({ organizationId, clientId: receivable.client_id, amount: parsed.amount, paidAt: new Date(`${parsed.paidAt.slice(0, 10)}T12:00:00-03:00`).toISOString() });
+      }
+    } catch (dispatchError) {
+      console.error("registerReceivablePaymentAction: dispatch Meta falhou", dispatchError);
+    }
+    return { status: "success", receivable };
   } catch (error) {
     return wrapError(error, "Não foi possível registrar o recebimento.", "registerReceivablePaymentAction");
   }

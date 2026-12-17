@@ -1919,7 +1919,7 @@ export type Database = {
       lead_temperature: "COLD" | "WARM" | "HOT"
       user_role: "ADMIN" | "SALES" | "PRODUCTION"
       pipeline_stage_type: "OPEN" | "WON" | "LOST"
-      meta_conversion_value_mode: "MRR" | "TCV"
+      meta_conversion_value_mode: "MRR" | "TCV" | "FIRST_PAYMENT"
       conversion_event_status: "PENDING" | "SENT" | "FAILED"
       client_status: "ACTIVE" | "PAUSED" | "CHURNED"
       client_service_billing_type: "ONE_TIME" | "RECURRING"

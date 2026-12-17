@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const conversionValueModeSchema = z.enum(["MRR", "TCV"]);
+export const conversionValueModeSchema = z.enum(["MRR", "TCV", "FIRST_PAYMENT"]);
 
 // accessToken nulo/omitido = "não alterar o token atual" (ver
 // upsert_meta_integration) — nunca reenviamos o token real de volta para o

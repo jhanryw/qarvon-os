@@ -22,7 +22,7 @@ export function MetaSettingsForm({ initialSettings }: MetaSettingsFormProps) {
   const [settings, setSettings] = useState(initialSettings);
   const [pixelId, setPixelId] = useState(initialSettings.pixelId ?? "");
   const [accessToken, setAccessToken] = useState("");
-  const [mode, setMode] = useState<"MRR" | "TCV">(initialSettings.conversionValueMode);
+  const [mode, setMode] = useState<"MRR" | "TCV" | "FIRST_PAYMENT">(initialSettings.conversionValueMode);
   const [active, setActive] = useState(initialSettings.active);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -103,8 +103,9 @@ export function MetaSettingsForm({ initialSettings }: MetaSettingsFormProps) {
         <Select
           id="meta-value-mode"
           value={mode}
-          onChange={(event) => setMode(event.target.value as "MRR" | "TCV")}
+          onChange={(event) => setMode(event.target.value as "MRR" | "TCV" | "FIRST_PAYMENT")}
         >
+          <option value="FIRST_PAYMENT">Primeiro pagamento confirmado (recomendado)</option>
           <option value="TCV">TCV — valor total do contrato</option>
           <option value="MRR">MRR — recorrência mensal</option>
         </Select>
