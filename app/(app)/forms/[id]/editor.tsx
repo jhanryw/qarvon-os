@@ -143,6 +143,11 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
           <p className="text-xs text-foreground-secondary">Ao mudar o texto, altere a versão do aviso. Nenhuma mensagem é disparada automaticamente.</p>
         </Section>
 
+        <Section title="Rastreamento (Meta Pixel)">
+          <Field label="Pixel ID do dono deste formulário (só dígitos; vazio = nenhum pixel)"><Input inputMode="numeric" value={cfg.tracking?.metaPixelId ?? ""} onChange={(e) => edit((c) => { c.tracking = e.target.value.trim() ? { metaPixelId: e.target.value.trim() } : undefined; return c; })} /></Field>
+          <p className="text-xs text-foreground-secondary">Use o pixel da Qarvon só em formulários da Qarvon; formulários de cliente usam o pixel do cliente. Republique para valer.</p>
+        </Section>
+
         <Section title="Telas finais e agendamento">
           <Field label="Desqualificado — título"><Input value={cfg.disqualifiedScreen.title} onChange={(e) => edit((c) => { c.disqualifiedScreen.title = e.target.value; return c; })} /></Field>
           <Field label="Desqualificado — texto"><Textarea value={cfg.disqualifiedScreen.body} onChange={(e) => edit((c) => { c.disqualifiedScreen.body = e.target.value; return c; })} /></Field>

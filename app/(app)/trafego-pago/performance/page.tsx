@@ -21,7 +21,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   const db = (await createClient()) as Db;
   const history = await db.from("performance_reports").select("id, report_date, revision, status, reevaluation, generated_at").eq("organization_id", organization.id)
     .order("report_date", { ascending: false }).order("revision", { ascending: false }).limit(60);
-  if (history.error) return <p className="text-sm text-foreground-muted">Relatórios indisponíveis (verifique se a migration foi aplicada).</p>;
+  if (history.error) return <p className="text-sm text-foreground-muted">Relatórios indisponíveis: erro de consulta ({history.error.code ?? "sem código"}). Se for PGRST205/42501, rode supabase/maintenance/09_diagnostico_cache_e_grants.sql.</p>;
   const list = history.data as Array<{ id: string; report_date: string; revision: number; status: string; reevaluation: boolean; generated_at: string }>;
   const selected = list.find((r) => r.id === id) ?? list[0];
   const report = selected ? ((await db.from("performance_reports").select("data").eq("organization_id", organization.id).eq("id", selected.id).single()).data?.data as ReportData | undefined) : undefined;

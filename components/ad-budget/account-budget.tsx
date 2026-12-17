@@ -23,7 +23,7 @@ export async function AccountBudget({ clientId }: { clientId: string }) {
     events = (await db.from("ad_budget_events").select("id, ad_account_id, message, occurred_at").eq("organization_id", organizationId).in("ad_account_id", positions.map((p) => p.accountId)).order("occurred_at", { ascending: false }).limit(30)).data ?? [];
   } catch (error) {
     console.error("verba: falha ao carregar", error);
-    return <p className="text-sm text-foreground-muted">Verba da conta indisponível no momento (verifique se a migration foi aplicada).</p>;
+    return <p className="text-sm text-foreground-muted">Verba da conta indisponível: erro de consulta ({(error as { code?: string })?.code ?? "sem código"}). Se for PGRST205/42501, rode supabase/maintenance/09_diagnostico_cache_e_grants.sql.</p>;
   }
   if (!positions.length) return <p className="text-sm text-foreground-muted">Nenhuma conta de anúncios vinculada a este cliente.</p>;
   const tz = organization.timezone;

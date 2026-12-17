@@ -3638,3 +3638,12 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - `lib/performance/`, telas em cliente, `/trafego-pago/[clientId]`, `/trafego-pago/performance` e Cockpit; etapa no job `meta-marketing-sync`.
 - Migration `20261229100000_performance_monitor.sql` ainda não aplicada em produção. Regras em `docs/growth/PERFORMANCE_MONITOR.md`.
 - Pendente: validação hospedada. Próximo: Incremento 3 (verba da conta).
+
+
+## Estabilização 2027 — rodada 2 (17/12/2026)
+- Notificações push: resolvidas e validadas em produção pelo proprietário. Frente concluída.
+- Causa provável de "Falha ao consultar clientes": o primeiro diagnóstico só cobria migrations ≥ 20261213; `follow_up_frequency_days` vem de `20261207130000`. Novo diagnóstico completo: `supabase/maintenance/10_diagnostico_todas_migrations.sql` (aguardando resultado).
+- Dashboard gerencial: cada consulta agora identifica a fonte na mensagem de erro (`[fonte: ...]`).
+- Forms: pixel por formulário (`tracking.metaPixelId`), sem pixel global; guia de domínio em `docs/stabilization-2027/07-forms-deployment.md`.
+- QA: `06_qa_cleanup_preview.sql` (leitura) e `07_qa_cleanup_approved.sql` (simulação por padrão, aborta em tabela protegida; testado em Postgres local descartável).
+- Proteção: `lib/env/test-data-guard.ts` bloqueia clientes/leads "QA Test" em produção (liberar só com `ALLOW_TEST_DATA=true` em banco de testes).

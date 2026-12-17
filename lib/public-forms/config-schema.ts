@@ -28,6 +28,7 @@ export const formConfigSchema = z.object({
   questions: z.array(question).min(1).max(30),
   disqualifiedScreen: z.object({ title: z.string(), body: z.string(), ctaText: z.string().optional() }),
   privacy: z.object({ noticeVersion: z.string().min(1).max(40), noticeText: z.string().min(1).max(1500), promotionalOption: z.boolean() }).optional(),
+  tracking: z.object({ metaPixelId: z.string().regex(/^\d{8,20}$/, "Pixel ID deve ter só dígitos (8 a 20)").optional() }).optional(),
   scheduling: z.object({ mode: z.enum(["external", "native", "none"]), url: z.string().url().max(500).optional() }).optional(),
   qualifiedScreen: z.object({ title: z.string(), body: z.string(), buttonText: z.string() }),
 });

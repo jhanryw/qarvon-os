@@ -1,3 +1,4 @@
+import { AppError } from "@/lib/errors";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import {
   getReceivedRevenue,
@@ -34,6 +35,17 @@ import { listClientsOverdueForFollowUp, type OverdueFollowUpClient } from "@/lib
 // Contratos, Tráfego pago). Não cria nenhuma consulta paralela às já
 // existentes (instrução explícita do usuário): cada indicador aqui é um
 // resultado de uma função já usada por sua própria página.
+
+// Identifica QUAL consulta falhou (a mensagem de "Falha ao consultar clientes"
+// sozinha não diz se veio de alinhamentos, financeiro, produção etc.).
+function tag<T>(source: string, promise: Promise<T>): Promise<T> {
+  return promise.catch((error: unknown) => {
+    if (error instanceof AppError) {
+      throw new AppError(error.code, `${error.message} [fonte: ${source}]`, error.cause, error.correlationId);
+    }
+    throw error;
+  });
+}
 
 export interface ManagerialFinancialIndicators {
   mrr: number;
@@ -114,24 +126,24 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
     contractsNeedingAttention,
     clientsOverdueForFollowUp,
   ] = await Promise.all([
-    getReceivedRevenue(period),
-    getCompetenceRevenue(period),
-    getCompetenceExpenses(period),
-    getOverdueReceivables(today),
-    getCashBalance(today),
-    getDre(period),
-    getMrr(),
-    getNonContractMrr(),
-    getReceivedRecurringRevenue(period),
-    getCashForecast(),
-    getPortfolio(),
-    getClientProfitability(period),
-    getCrmDashboardData(period),
-    getDashboardOverview(),
-    listProductionTasks(),
-    getAgendaRangeData(period.from, period.to),
-    listContractsNeedingAttention(),
-    listClientsOverdueForFollowUp(),
+    tag("getReceivedRevenue", getReceivedRevenue(period)),
+    tag("getCompetenceRevenue", getCompetenceRevenue(period)),
+    tag("getCompetenceExpenses", getCompetenceExpenses(period)),
+    tag("getOverdueReceivables", getOverdueReceivables(today)),
+    tag("getCashBalance", getCashBalance(today)),
+    tag("getDre", getDre(period)),
+    tag("getMrr", getMrr()),
+    tag("getNonContractMrr", getNonContractMrr()),
+    tag("getReceivedRecurringRevenue", getReceivedRecurringRevenue(period)),
+    tag("getCashForecast", getCashForecast()),
+    tag("getPortfolio", getPortfolio()),
+    tag("getClientProfitability", getClientProfitability(period)),
+    tag("getCrmDashboardData", getCrmDashboardData(period)),
+    tag("getDashboardOverview", getDashboardOverview()),
+    tag("listProductionTasks", listProductionTasks()),
+    tag("getAgendaRangeData", getAgendaRangeData(period.from, period.to)),
+    tag("listContractsNeedingAttention", listContractsNeedingAttention()),
+    tag("listClientsOverdueForFollowUp", listClientsOverdueForFollowUp()),
   ]);
 
   const taskIndicators = computeProductionTaskIndicators(
