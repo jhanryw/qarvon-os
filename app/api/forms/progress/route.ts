@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { webhookPayloadSchema } from "@/lib/public-forms/validation/webhookPayload";
 import { checkRateLimit } from "@/lib/public-forms/rateLimit";
+import { dispatchFormMetaEvent } from "@/lib/public-forms/meta-capi";
 import { FormNotAvailableError, getFormEventSink } from "@/lib/public-forms/sink";
 
 const MAX_BODY_BYTES = 20_000;
@@ -24,7 +25,12 @@ export async function POST(request: NextRequest) {
   if (!result.success) return NextResponse.json({ success: false, error: "invalid_payload" }, { status: 400 });
 
   try {
-    const { leadId } = await (await getFormEventSink()).accept(result.data);
+    const { leadId, qualification } = await (await getFormEventSink()).accept(result.data);
+    // CAPI por evento (desligada por padrão; nunca bloqueia a resposta nem lança).
+    if (leadId) {
+      await dispatchFormMetaEvent({ leadId, milestone: "IDENTIFIED" });
+      if (qualification === "qualified") await dispatchFormMetaEvent({ leadId, milestone: "QUALIFIED" });
+    }
     return NextResponse.json({ success: true, lead_id: leadId, session_id: result.data.session_id });
   } catch (error) {
     if (error instanceof FormNotAvailableError) {

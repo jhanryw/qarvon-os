@@ -144,7 +144,16 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
         </Section>
 
         <Section title="Rastreamento (Meta Pixel)">
-          <Field label="Pixel ID do dono deste formulário (só dígitos; vazio = nenhum pixel)"><Input inputMode="numeric" value={cfg.tracking?.metaPixelId ?? ""} onChange={(e) => edit((c) => { c.tracking = e.target.value.trim() ? { metaPixelId: e.target.value.trim() } : undefined; return c; })} /></Field>
+          <Field label="Pixel ID do dono deste formulário (só dígitos; vazio = nenhum pixel)"><Input inputMode="numeric" value={cfg.tracking?.metaPixelId ?? ""} onChange={(e) => edit((c) => { c.tracking = e.target.value.trim() ? { ...c.tracking, metaPixelId: e.target.value.trim() } : undefined; return c; })} /></Field>
+          {cfg.tracking?.metaPixelId && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium">Enviar também pelo servidor (Conversions API) — cada evento é opcional</p>
+              {([["lead", "Lead — contato identificado (WhatsApp válido)"], ["qualified", "QualifiedLead — sessão qualificada"], ["schedule", "Schedule — agendamento confirmado"]] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.tracking?.capiEvents?.[key] === true} onChange={(ev) => edit((c) => { if (c.tracking) c.tracking = { ...c.tracking, capiEvents: { ...c.tracking.capiEvents, [key]: ev.target.checked } }; return c; })} />{label}</label>
+              ))}
+              <p className="text-xs text-foreground-secondary">Só envia se o Pixel acima for o mesmo da integração Meta da organização e o servidor tiver FORMS_META_EVENTS_ENABLED=true. Mesmo ID de evento no navegador e no servidor (sem duplicar).</p>
+            </div>
+          )}
           <p className="text-xs text-foreground-secondary">Use o pixel da Qarvon só em formulários da Qarvon; formulários de cliente usam o pixel do cliente. Republique para valer.</p>
         </Section>
 

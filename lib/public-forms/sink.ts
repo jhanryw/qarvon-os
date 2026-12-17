@@ -6,7 +6,7 @@ import { resolveFormVersion, type RpcClient } from "@/lib/public-forms/repositor
 import { evaluateAnswers, eventContentHash } from "@/lib/public-forms/evaluate";
 
 export type FormEventPayload = z.infer<typeof webhookPayloadSchema>;
-export interface SinkResult { leadId: string | null; duplicate: boolean }
+export interface SinkResult { leadId: string | null; duplicate: boolean; qualification?: "pending" | "qualified" | "disqualified" }
 export interface FormEventSink {
   accept(payload: FormEventPayload): Promise<SinkResult>;
 }
@@ -76,7 +76,7 @@ export function createSupabaseSink(client: RpcClient, now: () => number = Date.n
         if (consentError) throw new FormPersistenceError("consent");
       }
       const r = data as { lead_id: string | null; duplicate: boolean };
-      return { leadId: r.lead_id, duplicate: r.duplicate };
+      return { leadId: r.lead_id, duplicate: r.duplicate, qualification: ev.status as SinkResult["qualification"] };
     },
   };
 }

@@ -80,7 +80,7 @@ describe("sink nativo", () => {
   it("envia ao banco o status recalculado e a versão fixada da sessão", async () => {
     const rpc = vi.fn(async (fn: string, ...rest: unknown[]) => (void rest,  fn === "resolve_form_version" ? { data: resolvedRow, error: null } : { data: { lead_id: "L1", duplicate: false }, error: null }));
     const r = await createSupabaseSink({ rpc }, () => Date.parse("2026-01-01T01:00:00Z")).accept(payloadFor(sofa, {}, "pending"));
-    expect(r).toEqual({ leadId: "L1", duplicate: false });
+    expect(r).toMatchObject({ leadId: "L1", duplicate: false });
     const call = rpc.mock.calls.find((c) => c[0] === "ingest_form_event")!;
     expect(call[1]).toMatchObject({ p_version_id: "v1", p_session_key: "s1" });
     const ev = (call[1] as { p_event: Record<string, unknown> }).p_event;

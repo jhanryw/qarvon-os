@@ -80,7 +80,7 @@ export interface FormConfig {
   /** Agendamento após qualificação. Ausente = redirecionamento externo legado (Cal.com padrão). */
   /** Aviso de privacidade exibido na capa e preferência de contato promocional. */
   /** Rastreamento do PROPRIETÁRIO deste formulário. Sem Pixel ID, nenhum pixel é carregado (nunca usa o pixel de outra empresa). */
-  tracking?: { metaPixelId?: string };
+  tracking?: { metaPixelId?: string; capiEvents?: { lead?: boolean; qualified?: boolean; schedule?: boolean } };
   privacy?: { noticeVersion: string; noticeText: string; promotionalOption: boolean };
   scheduling?: {
     mode: "external" | "native" | "none";

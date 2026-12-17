@@ -1,3 +1,4 @@
+import { dispatchFormMetaEvent } from "@/lib/public-forms/meta-capi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { generateBookingToken, hashBookingToken } from "@/lib/scheduling/tokens";
@@ -217,6 +218,7 @@ export async function bookPublicAppointment(
   if (!appointment) throw new AppError("DATABASE_ERROR", "Falha ao confirmar o agendamento.");
 
   await syncAppointmentToGoogle(appointment);
+  if (appointment.lead_id) await dispatchFormMetaEvent({ leadId: appointment.lead_id, milestone: "SCHEDULED" });
 
   const { token: cancelToken } = generateBookingToken();
   const { token: rescheduleToken } = generateBookingToken();

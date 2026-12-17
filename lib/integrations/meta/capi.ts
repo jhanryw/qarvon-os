@@ -129,6 +129,28 @@ function extractFbtraceId(payload: unknown): string | null {
 export async function sendMetaPurchaseEvent(
   input: MetaPurchaseEventInput,
 ): Promise<MetaPurchaseEventResult> {
+  return sendMetaEvent({ ...input, eventName: "Purchase", customData: { value: input.value, currency: input.currency } });
+}
+
+export interface MetaEventInput {
+  pixelId: string;
+  accessToken: string;
+  eventName: string;
+  eventId: string;
+  eventTime: number;
+  customData: Record<string, unknown>;
+  phoneE164: string | null;
+  email: string | null;
+  fbc: string | null;
+  fbp: string | null;
+  testEventCode?: string;
+}
+
+// Evento genérico server-side (Lead, QualifiedLead, Schedule, Purchase). Só envia identificadores
+// técnicos hasheados (ph/em) e fbc/fbp; nunca respostas de formulário nem UTMs.
+export async function sendMetaEvent(
+  input: MetaEventInput,
+): Promise<MetaPurchaseEventResult> {
   const userData: Record<string, unknown> = {};
   if (input.phoneE164) {
     userData.ph = [hashPhoneForMeta(input.phoneE164)];
@@ -142,15 +164,12 @@ export async function sendMetaPurchaseEvent(
   const body: Record<string, unknown> = {
     data: [
       {
-        event_name: "Purchase",
+        event_name: input.eventName,
         event_time: input.eventTime,
         event_id: input.eventId,
         action_source: "system_generated",
         user_data: userData,
-        custom_data: {
-          value: input.value,
-          currency: input.currency,
-        },
+        custom_data: input.customData,
       },
     ],
   };
