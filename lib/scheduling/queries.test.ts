@@ -54,7 +54,7 @@ describe("getAgendaRangeData", () => {
         }),
     };
     createClient.mockResolvedValue({
-      from: (table: string) => (table === "production_tasks" ? productionTasksChain : appointmentsChain),
+      from: (table: string) => (table === "production_tasks" ? productionTasksChain : table === "production_task_recordings" ? { select: () => ({ in: async () => ({ data: [], error: null }) }) } : appointmentsChain),
     });
 
     const result = await getAgendaRangeData("2026-01-01", "2026-01-31");
