@@ -3,6 +3,7 @@ import { getCockpitSnapshot } from "@/lib/cockpit/queries";
 import { resolvePeriod } from "@/lib/cockpit/logic";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { createClient } from "@/lib/supabase/server";
+import { SanttoriniPanel } from "./santtorini-panel";
 import { CockpitView } from "./cockpit-view";
 import { ArchiveGoalButton, GoalForm } from "./goal-forms";
 
@@ -17,6 +18,7 @@ export default async function CockpitPage({ searchParams }: { searchParams: Prom
   ]);
 
   return (
+    <>
     <CockpitView
       snapshot={snapshot}
       period={period}
@@ -24,5 +26,7 @@ export default async function CockpitPage({ searchParams }: { searchParams: Prom
       goalActions={(id) => <ArchiveGoalButton id={id} />}
       goalForm={<GoalForm owners={owners.data ?? []} />}
     />
+    <SanttoriniPanel />
+    </>
   );
 }
