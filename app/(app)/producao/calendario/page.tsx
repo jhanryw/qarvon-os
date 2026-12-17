@@ -27,10 +27,15 @@ export default async function CalendarioEditorialPage({
   let profiles: Awaited<ReturnType<typeof listOrganizationProfiles>> = [];
 
   try {
-    [tasks, profiles] = await Promise.all([
+    const [published, captured, orgProfiles] = await Promise.all([
       listProductionTasks({ publishDateFrom: from, publishDateTo: to }),
+      listProductionTasks({ captureDateFrom: from, captureDateTo: to }),
       listOrganizationProfiles(),
     ]);
+    // união sem duplicar: a mesma tarefa pode ter publicação e gravação no mês
+    const byId = new Map([...published, ...captured].map((t) => [t.id, t]));
+    tasks = [...byId.values()];
+    profiles = orgProfiles;
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     errorMessage = "Não foi possível carregar o calendário agora. Tente novamente em instantes.";

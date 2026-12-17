@@ -113,9 +113,18 @@ export async function getAgendaRangeData(from: string, to: string): Promise<Agen
     throw new AppError("DATABASE_ERROR", "Falha ao consultar tarefas de produção.", tasksError);
   }
 
+  // Gravação com compromisso vinculado já aparece como compromisso: não duplicar na sobreposição.
+  const linkedTaskIds = new Set<string>();
+  if ((tasks ?? []).length > 0) {
+    const links = await (supabase as unknown as { from(t: string): { select(c: string): { in(c: string, v: string[]): PromiseLike<{ data: Array<{ production_task_id: string }> | null; error: unknown }> } } })
+      .from("production_task_recordings").select("production_task_id").in("production_task_id", (tasks ?? []).map((t) => t.id));
+    // sem a tabela (migration pendente) a sobreposição continua como antes
+    if (!links.error) for (const l of links.data ?? []) linkedTaskIds.add(l.production_task_id);
+  }
+
   const productionOverlay: ProductionOverlayItem[] = [];
   for (const task of tasks ?? []) {
-    if (task.capture_date && task.capture_date >= fromDate && task.capture_date <= toDate) {
+    if (task.capture_date && !linkedTaskIds.has(task.id) && task.capture_date >= fromDate && task.capture_date <= toDate) {
       productionOverlay.push({
         id: task.id,
         title: task.title,

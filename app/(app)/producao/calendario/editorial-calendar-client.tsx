@@ -61,12 +61,14 @@ function DayCell({
   inMonth,
   isToday,
   tasks,
+  recordings,
   onOpenTask,
 }: {
   date: string;
   inMonth: boolean;
   isToday: boolean;
   tasks: ProductionTaskListItem[];
+  recordings: ProductionTaskListItem[];
   onOpenTask: (taskId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: date });
@@ -85,6 +87,12 @@ function DayCell({
         {dayNumber}
       </p>
       <div className="space-y-1">
+        {recordings.map((task) => (
+          // Gravação = a mesma captação da Agenda (data de captação da tarefa); editar pela Agenda/Gravações.
+          <button key={`rec-${task.id}`} type="button" onClick={() => onOpenTask(task.id)} className="block w-full truncate rounded border border-dashed border-accent px-1 py-0.5 text-left text-[11px] text-accent">
+            🎥 {task.title}
+          </button>
+        ))}
         {tasks.map((task) => (
           <TaskChip key={task.id} task={task} onOpen={() => onOpenTask(task.id)} />
         ))}
@@ -111,6 +119,14 @@ export function EditorialCalendarClient({ year, month, tasks, profiles }: Editor
     const list = tasksByDate.get(task.publishDate) ?? [];
     list.push(task);
     tasksByDate.set(task.publishDate, list);
+  }
+
+  const recordingsByDate = new Map<string, ProductionTaskListItem[]>();
+  for (const task of tasks) {
+    if (!task.captureDate) continue;
+    const list = recordingsByDate.get(task.captureDate) ?? [];
+    list.push(task);
+    recordingsByDate.set(task.captureDate, list);
   }
 
   function handleDragEnd(event: DragEndEvent) {
@@ -173,6 +189,7 @@ export function EditorialCalendarClient({ year, month, tasks, profiles }: Editor
               inMonth={day.inMonth}
               isToday={day.isToday}
               tasks={tasksByDate.get(day.date) ?? []}
+              recordings={recordingsByDate.get(day.date) ?? []}
               onOpenTask={setOpenTaskId}
             />
           ))}

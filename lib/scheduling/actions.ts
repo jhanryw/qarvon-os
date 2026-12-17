@@ -16,6 +16,7 @@ import {
 import { getAgendaRangeData, listGoogleCalendarConnections, getCommercialAvailabilityRules } from "@/lib/scheduling/queries";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { syncAppointmentToGoogle, updateAppointmentOnGoogle, cancelAppointmentOnGoogle } from "@/lib/scheduling/google-sync";
+import { scheduleRecording, syncRecordingFromAppointment } from "@/lib/scheduling/recordings";
 import { AppError } from "@/lib/errors";
 import type { Appointment, GoogleCalendarConnection, CommercialAvailabilityRules } from "@/lib/scheduling/types";
 import type { AgendaRangeData } from "@/lib/scheduling/queries";
@@ -76,6 +77,7 @@ export async function updateAppointmentAction(input: unknown): Promise<Appointme
   try {
     const parsed = updateAppointmentSchema.parse(input);
     const appointment = await updateInternalAppointment(parsed);
+    await syncRecordingFromAppointment(appointment, "UPDATED");
     const sync = await updateAppointmentOnGoogle(appointment);
     return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
@@ -92,6 +94,7 @@ export async function cancelAppointmentAction(input: unknown): Promise<Appointme
   try {
     const parsed = cancelAppointmentSchema.parse(input);
     const appointment = await cancelAppointmentMutation(parsed.appointmentId, parsed.reason);
+    await syncRecordingFromAppointment(appointment, "CANCELLED");
     const sync = await cancelAppointmentOnGoogle(appointment);
     return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
@@ -163,5 +166,31 @@ export async function disconnectGoogleCalendarAction(): Promise<SchedulingAction
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("disconnectGoogleCalendarAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível desconectar o Google Calendar." };
+  }
+}
+
+const scheduleRecordingSchema = z.object({
+  productionTaskId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  location: z.string().trim().max(300).optional().nullable(),
+  ownerProfileId: z.string().uuid().optional().nullable(),
+  attendeeProfileIds: z.array(z.string().uuid()).optional(),
+  notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+// Agenda uma gravação (ou reagenda a existente): cria/atualiza o compromisso da Agenda,
+// vincula à tarefa e acompanha a data de captação (calendário editorial).
+export async function scheduleRecordingAction(input: unknown): Promise<AppointmentActionResult> {
+  try {
+    const parsed = scheduleRecordingSchema.parse(input);
+    const appointment = await scheduleRecording(parsed);
+    const sync = appointment.google_event_id ? await updateAppointmentOnGoogle(appointment) : await syncAppointmentToGoogle(appointment);
+    return { status: "success", appointment, notice: sync.notice };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
+    throw error;
   }
 }
