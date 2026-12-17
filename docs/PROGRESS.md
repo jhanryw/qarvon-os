@@ -3658,3 +3658,12 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Agenda: avisa quando o evento não foi para o Google. Docs: `docs/stabilization-2027/08,10,12`.
 - Verificado no código (não alterado): inadimplência usa vencimento `<` hoje e saldo líquido de pagamentos; contas inativas compõem o saldo.
 - Pendente: catálogo (serviços × categorias financeiras), gerenciamento de serviços com aditivos, fluxo de contratos órfãos, comercial/CAPI por evento, produção×agenda unificadas, cockpit (confiabilidade), jobs/observabilidade, Santtorini (código).
+
+### Rodada 4 (17/12/2026) — implementado localmente, sem push
+- Santtorini: tabelas `external_kpi_*`, contrato estrito (zod), coleta `/api/jobs/santtorini-kpis`, painel no cockpit (OK/desatualizado/nunca/erro). Falta o endpoint no ERP (fora deste repositório).
+- Gravações: compromisso da Agenda vinculado à tarefa (`production_task_recordings`); formulário em Produção → Gravações (data/hora/local/participantes sem e-mail), sincroniza `capture_date`, aparece no calendário editorial e na Agenda sem duplicar; edição/cancelamento na Agenda atualiza a tarefa.
+- Meta CAPI: modo `FIRST_PAYMENT` — Purchase só no primeiro recebimento confirmado, com o valor pago; idempotente (`conversion_events` SENT). Lead/QualifiedLead/Schedule por formulário seguem preparados e desligados (`FORMS_META_EVENTS_ENABLED`).
+- Clientes: encerrar serviço e alterar valor com histórico (`client_service_events`, nova linha de vigência).
+- Segurança de testes: `vitest.setup.ts` aborta se `NEXT_PUBLIC_SUPABASE_URL` não for local; guarda de dados "QA Test" em produção.
+- Já existiam e foram reaproveitados (não reimplementados): registro de jobs com correlation id (`job_runs`), modelo de confiabilidade dos indicadores do cockpit, estorno/cancelamento de recebíveis, saldo inicial de contas, alertas de tráfego via job.
+- Não feito: validação mobile em navegador (sem Supabase de teste local), aditivos de contrato, envio de eventos Lead/Qualified/Schedule da Meta, histórico/snapshots do cockpit, reforma visual dos Lançamentos.

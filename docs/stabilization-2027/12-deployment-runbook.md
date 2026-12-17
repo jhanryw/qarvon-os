@@ -1,5 +1,12 @@
 # Roteiro único de implantação (ordem técnica)
-Pré-requisito já confirmado: as migrations do repositório existem no banco (SQL 10 sem pendências). **Nenhuma migration nova é necessária para este conjunto de commits.**
+Pré-requisito já confirmado: as migrations do repositório existem no banco (SQL 10 sem pendências). Migrations novas, nesta ordem (cada uma em execução própria no SQL Editor; todas têm pré-validação, pós-validação e rollback em `supabase/maintenance/`):
+1. `20270102100000_service_catalog_pricing.sql` (JÁ APLICADA por você)
+2. `20270103100000_external_kpi_snapshots.sql` — cockpit/Santtorini (sem ela o painel mostra aviso; nada quebra)
+3. `20270104100000_production_task_recordings.sql` — gravações na Agenda (sem ela o agendamento de gravação falha com mensagem; a sobreposição segue como antes)
+4. `20270105100000_meta_value_mode_first_payment.sql` — rode SOZINHA (ALTER TYPE ... ADD VALUE)
+5. `20270106100000_client_service_changes.sql` — encerrar/alterar valor de serviço
+Todas são aditivas: o código antigo continua funcionando sem elas, e o novo degrada com mensagem. Aplique 2–5 ANTES do push para ter tudo ativo no primeiro deploy.
+Configurações novas (EasyPanel): Santtorini: `SANTTORINI_KPI_URL` (https), `SANTTORINI_KPI_TOKEN`, `SANTTORINI_ORGANIZATION_ID`, `SANTTORINI_JOBS_SECRET` + cron externo horário `POST /api/jobs/santtorini-kpis` com `Authorization: Bearer $SANTTORINI_JOBS_SECRET` (só depois de o ERP expor o endpoint do contrato). Meta Conversions: em Configurações → Integrações → Meta, escolher "Primeiro pagamento confirmado" no valor da conversão.
 1. **Backup** do banco (antes de qualquer SQL destrutivo).
 2. **Push** (somente com seu OK) → o EasyPanel faz o build. Confirme no log: build verde e container iniciado.
 3. **Variáveis (EasyPanel, serviço do OS)**: `PUBLIC_FORMS_HOST=form.qarvon.com`, `APP_BASE_URL=https://<domínio do OS>`; remova a dependência de `NEXT_PUBLIC_META_PIXEL_ID` (não é mais lida). `ALLOW_TEST_DATA` NÃO deve existir em produção.
