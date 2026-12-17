@@ -1,3 +1,4 @@
+import { assertNotTestData } from "@/lib/env/test-data-guard";
 import { z } from "zod";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
@@ -57,6 +58,7 @@ async function assertServiceTypeUsable(
 // padrão simples de lead_sources (docs/DECISIONS.md).
 export async function createClient(input: unknown): Promise<Client> {
   const parsed = createClientSchema.parse(input);
+  assertNotTestData("O cliente", [parsed.tradeName, parsed.legalName]);
   const { organizationId } = await getTenantContext();
   const supabase = await createSupabaseClient();
 

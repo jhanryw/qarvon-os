@@ -1,3 +1,4 @@
+import { assertNotTestData } from "@/lib/env/test-data-guard";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError, mapQarvonError } from "@/lib/errors";
@@ -141,6 +142,7 @@ function mapInsertError(error: { code?: string; message: string }): AppError {
 // colapsariam no mesmo QARVON_NO_ACCESS genérico da RPC.
 export async function createLead(input: unknown): Promise<Lead> {
   const parsed = createLeadSchema.parse(input);
+  assertNotTestData("O lead", [parsed.name, parsed.company]);
   await getTenantContext();
   const supabase = await createClient();
 
