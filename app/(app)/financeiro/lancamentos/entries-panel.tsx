@@ -101,6 +101,33 @@ export function EntriesPanel(props: Props) {
     </p>
   );
 
+  const rowActions = (e: Entry) => (
+    <>
+
+                  {e.status !== "PAID" && e.status !== "CANCELLED" && (
+                    <Button type="button" variant="ghost" onClick={() => setSettling(e)}>
+                      {e.type === "REVENUE" ? "Receber" : "Pagar"}
+                    </Button>
+                  )}
+                  {e.status !== "CANCELLED" && (
+                    <Button type="button" variant="ghost" onClick={() => setForm({ entry: e, requestId: "" })}>Editar</Button>
+                  )}
+                  {e.payments.length > 0 && (
+                    <Button type="button" variant="ghost" onClick={() => setHistoryId(e.id)}>Histórico</Button>
+                  )}
+                  {e.status !== "CANCELLED" && e.paid === 0 && (
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "cancel", entry: e })}>
+                      Cancelar
+                    </Button>
+                  )}
+                  {(e.source === "MANUAL" || e.source === "IMPORTED") && e.payments.length === 0 && (
+                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "delete", entry: e })}>
+                      Excluir
+                    </Button>
+                  )}
+    </>
+  );
+
   return (
     <div>
       <form method="get" className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-5">
@@ -159,7 +186,27 @@ export function EntriesPanel(props: Props) {
         })}
       </div>
 
-      <div className="overflow-x-auto rounded-md border border-border">
+      {/* Mobile: cartões (a tabela de 6 colunas só cabe a partir de md) */}
+      <ul className="space-y-2 md:hidden">
+        {entries.map((e) => (
+          <li key={e.id} className="rounded-md border border-border p-3">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-sm text-foreground">{e.description}</p>
+              <p className={`whitespace-nowrap text-sm font-medium ${e.type === "REVENUE" ? "text-green-700" : "text-red-700"}`}>{e.type === "REVENUE" ? "+" : "−"} {money(e.amount)}</p>
+            </div>
+            <p className="mt-1 text-xs text-foreground-muted">
+              {[`vence ${day(e.dueDate)}`, e.clientName ?? "Sem cliente", categories.find((c) => c.id === e.categoryId)?.name ?? "Sem categoria"].filter(Boolean).join(" · ")}
+            </p>
+            <p className={`mt-1 text-xs ${e.status === "OVERDUE" ? "text-red-700" : "text-foreground-secondary"}`}>
+              {STATUS_LABEL[e.status]}{e.paid > 0 && e.paid < e.amount ? ` · liquidado ${money(e.paid)}` : ""}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1">{rowActions(e)}</div>
+          </li>
+        ))}
+        {entries.length === 0 && <li className="px-3 py-6 text-center text-sm text-foreground-muted">Nenhum lançamento neste filtro.</li>}
+      </ul>
+
+      <div className="hidden overflow-x-auto rounded-md border border-border md:block">
         <table className="w-full min-w-[760px] text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-foreground-muted">
@@ -191,27 +238,7 @@ export function EntriesPanel(props: Props) {
                 </td>
                 <td className={`px-3 py-2 ${e.status === "OVERDUE" ? "text-red-700" : "text-foreground"}`}>{STATUS_LABEL[e.status]}</td>
                 <td className="px-3 py-1 text-right whitespace-nowrap">
-                  {e.status !== "PAID" && e.status !== "CANCELLED" && (
-                    <Button type="button" variant="ghost" onClick={() => setSettling(e)}>
-                      {e.type === "REVENUE" ? "Receber" : "Pagar"}
-                    </Button>
-                  )}
-                  {e.status !== "CANCELLED" && (
-                    <Button type="button" variant="ghost" onClick={() => setForm({ entry: e, requestId: "" })}>Editar</Button>
-                  )}
-                  {e.payments.length > 0 && (
-                    <Button type="button" variant="ghost" onClick={() => setHistoryId(e.id)}>Histórico</Button>
-                  )}
-                  {e.status !== "CANCELLED" && e.paid === 0 && (
-                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "cancel", entry: e })}>
-                      Cancelar
-                    </Button>
-                  )}
-                  {(e.source === "MANUAL" || e.source === "IMPORTED") && e.payments.length === 0 && (
-                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "delete", entry: e })}>
-                      Excluir
-                    </Button>
-                  )}
+                  {rowActions(e)}
                 </td>
               </tr>
             ))}
