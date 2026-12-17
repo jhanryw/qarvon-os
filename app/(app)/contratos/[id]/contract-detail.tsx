@@ -24,6 +24,8 @@ import type {
 } from "@/lib/contracts/queries";
 import type { FinancialCategory } from "@/lib/finance/queries";
 import { ContractForm } from "../contract-form";
+import { ContractAmendmentsPanel, type AmendableService } from "./contract-amendments-panel";
+import type { ContractAmendment } from "@/lib/contracts/amendments";
 import { ContractServiceAllocationPanel } from "./contract-service-allocation-panel";
 
 const STATUS_LABEL: Record<ContractStatus, string> = {
@@ -42,7 +44,11 @@ export function ContractDetail({
   initialContract,
   initialVersions,
   revenueCategories,
+  amendments,
+  amendableServices,
 }: {
+  amendments: ContractAmendment[];
+  amendableServices: AmendableService[];
   initialContract: ContractWithClient;
   initialVersions: ContractVersion[];
   revenueCategories: FinancialCategory[];
@@ -354,6 +360,8 @@ export function ContractDetail({
         )}
         categories={revenueCategories}
       />
+
+      <ContractAmendmentsPanel contractId={contract.id} active={contract.status === "ACTIVE"} services={amendableServices} amendments={amendments} />
 
       <div className="mt-6">
         <h2 className="mb-2 text-sm font-semibold text-foreground">Versões da minuta</h2>

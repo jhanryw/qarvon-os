@@ -1,5 +1,6 @@
 "use server";
 
+import { registerContractAmendment } from "@/lib/contracts/amendments";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { z } from "zod";
 import {
@@ -525,5 +526,17 @@ export async function listContractTemplateVersionsAction(
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("listContractTemplateVersionsAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível carregar as versões anteriores do modelo." };
+  }
+}
+
+export async function registerContractAmendmentAction(input: unknown): Promise<{ status: "success" | "error"; message?: string }> {
+  try {
+    await requirePermission("contracts.manage");
+    await registerContractAmendment(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof Error && "code" in error) return { status: "error", message: error.message };
+    return { status: "error", message: "Não foi possível registrar o aditivo." };
   }
 }
