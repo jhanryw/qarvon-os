@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { NewClientServiceForm } from "@/app/(app)/clientes/[id]/new-client-service-form";
+import { changeClientServiceAmountAction, endClientServiceAction } from "@/lib/clients/actions";
 import type { ClientService, ServiceType } from "@/lib/clients/queries";
 
 interface ClientServicesSectionProps {
@@ -37,6 +38,24 @@ export function ClientServicesSection({
     serviceTypes.map((type) => [type.id, type.name]),
   );
 
+  async function manage(service: ClientService, kind: "end" | "amount") {
+    const label = serviceTypeNameById.get(service.service_type_id) ?? "serviço";
+    const date = window.prompt(kind === "end" ? `Encerrar "${label}" em qual data? (AAAA-MM-DD)` : `Novo valor de "${label}" vale a partir de qual data? (AAAA-MM-DD)`, new Date().toISOString().slice(0, 10));
+    if (!date) return;
+    let result;
+    if (kind === "end") {
+      const reason = window.prompt("Motivo (opcional)") ?? null;
+      result = await endClientServiceAction({ serviceId: service.id, effectiveOn: date, reason });
+    } else {
+      const raw = window.prompt(`Valor atual: ${formatCurrency(service.amount)}. Novo valor (R$):`);
+      if (!raw) return;
+      const reason = window.prompt("Motivo do reajuste (opcional)") ?? null;
+      result = await changeClientServiceAmountAction({ serviceId: service.id, newAmount: Number(raw.replace(",", ".")), effectiveOn: date, reason });
+    }
+    if (result.status === "error") window.alert(result.message ?? "Não foi possível alterar.");
+    else router.refresh();
+  }
+
   function handleSuccess() {
     setOpen(false);
     router.refresh();
@@ -51,6 +70,7 @@ export function ClientServicesSection({
         </Button>
       </div>
 
+      <p className="mb-2 text-xs text-foreground-muted">Alterar valor cria uma nova condição a partir da data (o histórico não é sobrescrito). Cobranças já geradas e contratos assinados não mudam: registre aditivo em Contratos quando necessário.</p>
       {services.length === 0 ? (
         <Card>
           <p className="text-sm text-foreground-secondary">
@@ -66,6 +86,7 @@ export function ClientServicesSection({
                 <th className="px-3 py-2">Cobrança</th>
                 <th className="px-3 py-2">Valor</th>
                 <th className="px-3 py-2">Vigência</th>
+                <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody>
@@ -87,6 +108,14 @@ export function ClientServicesSection({
                   <td className="px-3 py-2 text-foreground-secondary">
                     {service.starts_at ?? "—"}
                     {service.ends_at ? ` até ${service.ends_at}` : ""}
+                  </td>
+                  <td className="px-3 py-2 text-right text-xs">
+                    {(!service.ends_at || service.active) && (
+                      <>
+                        <button type="button" className="mr-3 text-accent hover:underline" onClick={() => manage(service, "amount")}>Alterar valor</button>
+                        <button type="button" className="text-accent hover:underline" onClick={() => manage(service, "end")}>Encerrar</button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}

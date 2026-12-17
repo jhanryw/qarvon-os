@@ -10,6 +10,8 @@ import {
   createClientService,
   setServiceTypeDefaultCategory,
   setServiceTypePricing,
+  endClientService,
+  changeClientServiceAmount,
   setClientInternal,
 } from "@/lib/clients/mutations";
 import {
@@ -145,6 +147,28 @@ export async function setServiceTypeDefaultCategoryAction(
     }
     console.error("setServiceTypeDefaultCategoryAction: erro inesperado", error);
     return { status: "error", message: "Não foi possível salvar a categoria padrão." };
+  }
+}
+
+export async function endClientServiceAction(input: unknown): Promise<{ status: "success" | "error"; message?: string }> {
+  try {
+    await requirePermission("clients.write");
+    await endClientService(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: error.message };
+    return { status: "error", message: "Dados inválidos." };
+  }
+}
+
+export async function changeClientServiceAmountAction(input: unknown): Promise<{ status: "success" | "error"; message?: string }> {
+  try {
+    await requirePermission("clients.write");
+    await changeClientServiceAmount(input);
+    return { status: "success" };
+  } catch (error) {
+    if (error instanceof AppError) return { status: "error", message: error.message };
+    return { status: "error", message: "Dados inválidos." };
   }
 }
 

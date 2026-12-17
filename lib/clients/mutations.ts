@@ -251,6 +251,38 @@ export async function setServiceTypeDefaultCategory(
   return data;
 }
 
+const endServiceSchema = z.object({ serviceId: z.string().uuid(), effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().trim().max(500).optional().nullable() }).strict();
+const changeAmountSchema = z.object({ serviceId: z.string().uuid(), newAmount: z.number().min(0).max(99_999_999), effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().trim().max(500).optional().nullable() }).strict();
+
+interface ServiceRpc { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }> }
+const SERVICE_ERRORS: Record<string, string> = {
+  QARVON_NOT_FOUND: "Serviço não encontrado.",
+  QARVON_ALREADY_ENDED: "Este serviço já está encerrado nessa data.",
+  QARVON_INVALID_DATE: "A data de vigência precisa ser posterior ao início do serviço.",
+  QARVON_INVALID_AMOUNT: "Valor inválido.",
+  QARVON_NO_CHANGE: "O novo valor é igual ao atual.",
+};
+function serviceRpcError(error: { message?: string }): AppError {
+  const code = Object.keys(SERVICE_ERRORS).find((c) => error.message?.includes(c));
+  return new AppError(code ? "VALIDATION_ERROR" : "DATABASE_ERROR", code ? SERVICE_ERRORS[code] : "Falha ao alterar o serviço (a migration 20270106100000 foi aplicada?).", error);
+}
+
+// Encerrar serviço: grava a data de término e o evento; nunca apaga nem altera valores históricos.
+export async function endClientService(input: unknown): Promise<void> {
+  const parsed = endServiceSchema.parse(input);
+  const supabase = (await createSupabaseClient()) as unknown as ServiceRpc;
+  const { error } = await supabase.rpc("end_client_service", { p_service_id: parsed.serviceId, p_effective: parsed.effectiveOn, p_reason: parsed.reason ?? null });
+  if (error) throw serviceRpcError(error);
+}
+
+// Alterar valor negociado: encerra a linha atual no dia anterior e cria nova linha a partir da vigência.
+export async function changeClientServiceAmount(input: unknown): Promise<void> {
+  const parsed = changeAmountSchema.parse(input);
+  const supabase = (await createSupabaseClient()) as unknown as ServiceRpc;
+  const { error } = await supabase.rpc("change_client_service_amount", { p_service_id: parsed.serviceId, p_new_amount: parsed.newAmount, p_effective: parsed.effectiveOn, p_reason: parsed.reason ?? null });
+  if (error) throw serviceRpcError(error);
+}
+
 const serviceTypePricingSchema = z.object({
   serviceTypeId: z.string().uuid(),
   defaultPrice: z.number().min(0).max(99_999_999).nullable(),
