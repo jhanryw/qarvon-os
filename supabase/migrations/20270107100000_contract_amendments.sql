@@ -38,16 +38,18 @@ create policy ca_select_own_org on public.contract_amendments for select to auth
 create or replace function public.register_contract_amendment(
   p_contract_id uuid, p_kind text, p_effective date, p_description text,
   p_client_service_id uuid default null, p_new_amount numeric default null, p_new_ends_at date default null)
-returns public.contract_amendments language plpgsql security invoker set search_path = public as $$
+returns public.contract_amendments language plpgsql security definer set search_path = public as $$
 declare c public.contracts; s public.client_services; a public.contract_amendments; n integer; v_old jsonb; v_new jsonb; v_service uuid := p_client_service_id;
 begin
-  select * into c from public.contracts where id = p_contract_id for update;
+  -- SECURITY DEFINER: a autorização é explícita (a tabela não aceita escrita direta).
+  if public.current_profile_role() is distinct from 'ADMIN' then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  select * into c from public.contracts where id = p_contract_id and organization_id = public.current_profile_organization_id() for update;
   if c.id is null then raise exception 'QARVON_NOT_FOUND'; end if;
   if c.status <> 'ACTIVE' then raise exception 'QARVON_CONTRACT_NOT_ACTIVE'; end if;
 
   if p_kind in ('AMOUNT_CHANGE','SERVICE_END','SERVICE_ADD') then
     if v_service is null then raise exception 'QARVON_SERVICE_REQUIRED'; end if;
-    select * into s from public.client_services where id = v_service;
+    select * into s from public.client_services where id = v_service and organization_id = c.organization_id;
     if s.id is null or s.client_id <> c.client_id then raise exception 'QARVON_NOT_FOUND'; end if;
   end if;
 
