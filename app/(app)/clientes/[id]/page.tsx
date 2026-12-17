@@ -332,6 +332,51 @@ export default async function ClientPage({ params, searchParams }: ClientPagePro
     ...(client.is_internal ? ["servicos", "contratos"] : []),
   ]);
 
+  // Ficha enxuta: só Visão geral, Tráfego pago (quando houver conta) e Documentos.
+  // Serviços e acompanhamento ficam na visão geral; contratos, financeiro e agenda
+  // vivem nos módulos centrais (links abaixo), cada um com filtro por cliente.
+  const byKey = new Map(tabs.map((t) => [t.key, t]));
+  const overview = byKey.get("visao-geral");
+  const visible = (key: string) => (hidden.has(key) ? null : byKey.get(key)?.content ?? null);
+  const finalTabs: ClientHubTab[] = [
+    ...(overview
+      ? [{
+          key: "visao-geral",
+          label: "Visão geral",
+          content: (
+            <div className="space-y-6">
+              {overview.content}
+              {visible("servicos")}
+              {visible("relacionamento")}
+              <Card>
+                <h2 className="mb-2 text-sm font-semibold text-foreground">Em outros módulos</h2>
+                <div className="flex flex-wrap gap-4 text-sm">
+                  {canSeeContracts && <Link href={`/contratos?clientId=${client.id}`} className="text-accent hover:underline">Contratos →</Link>}
+                  {canFinance && !client.is_internal && <Link href={`/financeiro/lancamentos?clientId=${client.id}&from=&to=`} className="text-accent hover:underline">Financeiro →</Link>}
+                  <Link href={`/agenda?clientId=${client.id}`} className="text-accent hover:underline">Agenda →</Link>
+                  <Link href={`/producao/${client.id}`} className="text-accent hover:underline">Produção →</Link>
+                </div>
+              </Card>
+            </div>
+          ),
+        } satisfies ClientHubTab]
+      : []),
+    ...(showTraffic
+      ? [{
+          key: "trafego",
+          label: "Tráfego pago",
+          content: (
+            <div className="space-y-6">
+              {byKey.get("trafego")?.content}
+              {byKey.get("verba")?.content}
+              {byKey.get("performance")?.content}
+            </div>
+          ),
+        } satisfies ClientHubTab]
+      : []),
+    ...(byKey.get("documentos") ? [byKey.get("documentos") as ClientHubTab] : []),
+  ];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -356,7 +401,7 @@ export default async function ClientPage({ params, searchParams }: ClientPagePro
         </div>
       </div>
 
-      <ClientHubTabs key={aba ?? ""} initial={aba} tabs={tabs.filter((tab) => !hidden.has(tab.key))} />
+      <ClientHubTabs key={aba ?? ""} initial={aba} tabs={finalTabs} />
     </div>
   );
 }

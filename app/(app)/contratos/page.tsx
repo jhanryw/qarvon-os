@@ -5,14 +5,16 @@ import { ContractSummaries } from "./contract-summaries";
 import { listContracts, listContractsNeedingAttention } from "@/lib/contracts/queries";
 import { ContractsList } from "./contracts-list";
 
-export default async function ContratosPage() {
+export default async function ContratosPage({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
+  const { clientId } = await searchParams;
   const { profile } = await requirePageAccess("contracts.summary");
   if (!can(profile.role, "contracts.manage")) return <ContractSummaries />;
 
   // listContractsNeedingAttention() reusa os contratos já carregados em vez
   // de repetir as consultas de listContracts() (contracts + clients) uma
   // segunda vez na mesma requisição (auditoria de performance fase 2).
-  const contracts = await listContracts();
+  const allContracts = await listContracts();
+  const contracts = clientId ? allContracts.filter((c) => c.client_id === clientId) : allContracts;
   const attention = await listContractsNeedingAttention(contracts);
 
   return (

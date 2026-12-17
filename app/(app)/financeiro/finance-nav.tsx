@@ -1,16 +1,11 @@
 import Link from "next/link";
 
+// Navegação enxuta: receber/pagar são filtros de Lançamentos; contas e categorias
+// ficam em Configurações. As demais telas continuam acessíveis por URL (dados preservados).
 const LINKS = [
   ["/financeiro", "Visão geral"],
   ["/financeiro/lancamentos", "Lançamentos"],
-  ["/financeiro/lancamentos?type=REVENUE&status=OPEN&from=&to=", "A receber"],
-  ["/financeiro/lancamentos?type=EXPENSE&status=OPEN&from=&to=", "A pagar"],
   ["/financeiro/fluxo", "Fluxo de caixa"],
-  ["/financeiro/caixa", "Caixa e conferência"],
-  ["/financeiro/contas", "Contas e categorias"],
-  ["/financeiro/recorrencias", "Recorrências"],
-  ["/financeiro/importar", "Importar"],
-  ["/financeiro/implantacao", "Virada 2027"],
 ] as const;
 
 export function FinanceNav() {

@@ -86,10 +86,18 @@ export class MetaMarketingClient {
   private async requestOnce<T>(url: string): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const startedAt = Date.now();
     let response: Response;
     try {
       response = await this.fetchImpl(url, { signal: controller.signal });
     } catch (error) {
+      // Diagnóstico sem segredo: só caminho (sem query/token), duração e código do
+      // erro de rede (ENOTFOUND = DNS, ETIMEDOUT/UND_ERR_CONNECT_TIMEOUT = conexão de saída).
+      const phase = error instanceof Error && error.name === "AbortError" ? "timeout" : "network";
+      const cause = (error as { cause?: { code?: string } } | null)?.cause?.code ?? "n/a";
+      let path = "?";
+      try { path = new URL(url).pathname; } catch { /* url inválida: mantém "?" */ }
+      console.warn(`[meta-marketing] ${phase} após ${Date.now() - startedAt}ms path=${path} cause=${cause}`);
       if (error instanceof Error && error.name === "AbortError") throw error;
       throw new MetaApiError(0, null, "Falha de rede ao chamar a Meta Marketing API.");
     } finally {
@@ -116,7 +124,11 @@ export class MetaMarketingClient {
         return await this.requestOnce<T>(url);
       } catch (error) {
         lastError = error;
-        const retryable = error instanceof MetaApiError && isRetryableMetaError(error);
+        // Timeout (AbortError) tem no máximo 1 nova tentativa: repetir 5x uma
+        // consulta que estourou 30s só multiplica a espera sem resolver.
+        const timedOut = error instanceof Error && error.name === "AbortError";
+        if (timedOut && attempt >= 1) throw error;
+        const retryable = timedOut || (error instanceof MetaApiError && isRetryableMetaError(error));
         if (!retryable || attempt === this.maxRetries) throw error;
         const exponential = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** attempt);
         const jittered = exponential * (0.5 + Math.random() * 0.5);
