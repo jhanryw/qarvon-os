@@ -180,10 +180,10 @@ export async function getLeadDeletionBlockersAction(leadId: string): Promise<Lea
   }
 }
 
-export async function deleteLeadAction(leadId: string): Promise<LeadActionResult> {
+export async function deleteLeadAction(leadId: string, reason: string): Promise<LeadActionResult> {
   try {
     await requirePermission("crm");
-    await deleteLead(leadId);
+    await deleteLead(leadId, reason);
     return { status: "success" };
   } catch (error) {
     if (error instanceof AppError) {

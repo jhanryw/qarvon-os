@@ -35,8 +35,10 @@ export function DeleteLeadButton({ leadId, leadName, onDeleted }: DeleteLeadButt
   }
 
   function handleConfirm() {
+    const reason = window.prompt("Motivo da exclusão (obrigatório, fica auditado):")?.trim();
+    if (!reason) { setError("Informe o motivo da exclusão."); return; }
     startTransition(async () => {
-      const result = await deleteLeadAction(leadId);
+      const result = await deleteLeadAction(leadId, reason);
       if (result.status === "success") {
         setOpen(false);
         onDeleted();

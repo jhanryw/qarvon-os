@@ -319,29 +319,20 @@ describe("getLeadDeletionBlockers", () => {
 });
 
 describe("deleteLead", () => {
-  it("exclui o lead isolado pela organização do chamador", async () => {
-    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
-    const eqOrg = vi.fn().mockResolvedValue({ error: null });
-    const eqId = vi.fn(() => ({ eq: eqOrg }));
-    const del = vi.fn(() => ({ eq: eqId }));
-    const from = vi.fn(() => ({ delete: del }));
-    createClient.mockResolvedValue({ from });
-
-    await deleteLead(LEAD_ID);
-
-    expect(from).toHaveBeenCalledWith("leads");
-    expect(eqId).toHaveBeenCalledWith("id", LEAD_ID);
-    expect(eqOrg).toHaveBeenCalledWith("organization_id", "org-1");
+  it("usa a RPC auditada (sem DELETE direto) com o motivo", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    createClient.mockResolvedValue({ rpc });
+    await deleteLead(LEAD_ID, "cadastro duplicado");
+    expect(rpc).toHaveBeenCalledWith("delete_lead_permanently", { p_lead_id: LEAD_ID, p_reason: "cadastro duplicado" });
   });
 
-  it("mapeia violação de FK (23503) para HAS_DEPENDENCIES", async () => {
-    getTenantContext.mockResolvedValue({ organizationId: "org-1" });
-    const eqOrg = vi.fn().mockResolvedValue({ error: { code: "23503", message: "fk violation" } });
-    const eqId = vi.fn(() => ({ eq: eqOrg }));
-    const del = vi.fn(() => ({ eq: eqId }));
-    const from = vi.fn(() => ({ delete: del }));
-    createClient.mockResolvedValue({ from });
-
-    await expect(deleteLead(LEAD_ID)).rejects.toMatchObject({ code: "HAS_DEPENDENCIES" });
+  it("mapeia dependências, motivo e permissão", async () => {
+    const run = (error: { code?: string; message?: string }) => {
+      createClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ error }) });
+      return deleteLead(LEAD_ID, "x motivo");
+    };
+    await expect(run({ message: "QARVON_HAS_DEPENDENCIES" })).rejects.toMatchObject({ code: "HAS_DEPENDENCIES" });
+    await expect(run({ message: "QARVON_REASON_REQUIRED" })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    await expect(run({ code: "42501" })).rejects.toMatchObject({ code: "NO_ACCESS" });
   });
 });

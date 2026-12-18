@@ -336,24 +336,18 @@ export async function getLeadDeletionBlockers(
 // deleteClient: sem ON DELETE CASCADE no schema, o Postgres rejeita o
 // DELETE com erro de FK se houver deal/proposta/compromisso/vínculo de
 // agendamento público ainda apontando para este lead.
-export async function deleteLead(leadId: string): Promise<void> {
-  const { organizationId } = await getTenantContext();
-  const supabase = await createClient();
-
-  const { error } = await supabase
-    .from("leads")
-    .delete()
-    .eq("id", leadId)
-    .eq("organization_id", organizationId);
-
-  if (error) {
-    if (error.code === "23503") {
-      throw new AppError(
-        "HAS_DEPENDENCIES",
-        "Este lead tem registros vinculados e não pode ser excluído.",
-        error,
-      );
-    }
-    throw new AppError("DATABASE_ERROR", "Falha ao excluir lead.", error);
+export async function deleteLead(leadId: string, reason: string): Promise<void> {
+  // Fluxo único e auditado (migration 20270111100000): só ADMIN, motivo obrigatório, sem DELETE
+  // direto em leads/histórico. A RPC valida organização e dependências.
+  const supabase = (await createClient()) as unknown as {
+    rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ error: { code?: string; message?: string } | null }>;
+  };
+  const { error } = await supabase.rpc("delete_lead_permanently", { p_lead_id: leadId, p_reason: reason });
+  if (!error) return;
+  if (error.message?.includes("QARVON_HAS_DEPENDENCIES") || error.code === "23503") {
+    throw new AppError("HAS_DEPENDENCIES", "Este lead tem registros vinculados e não pode ser excluído.", error);
   }
+  if (error.message?.includes("QARVON_REASON_REQUIRED")) throw new AppError("VALIDATION_ERROR", "Informe o motivo da exclusão.", error);
+  if (error.code === "42501") throw new AppError("NO_ACCESS", "Somente administradores excluem leads.", error);
+  throw new AppError("DATABASE_ERROR", "Falha ao excluir lead.", error);
 }
