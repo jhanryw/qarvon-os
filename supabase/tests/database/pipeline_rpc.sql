@@ -9,7 +9,7 @@
 -- pipeline_isolation.sql)
 
 begin;
-select plan(49);
+select plan(50);
 
 -- ---------------------------------------------------------------------
 -- Setup (como owner da tabela)
@@ -453,7 +453,7 @@ select is(
   'UPDATE direto em lead_stage_history continua bloqueado para authenticated — nenhuma linha alterada'
 );
 
-delete from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001';
+select throws_ok($$ delete from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001' $$, '42501', 'DELETE direto em lead_stage_history é negado (migration 20270111100000)');
 select is(
   (select count(*)::int from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001'),
   2,

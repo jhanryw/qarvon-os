@@ -9,7 +9,7 @@
 -- agente — mesma limitação já documentada em rls_isolation.sql)
 
 begin;
-select plan(37);
+select plan(38);
 
 -- ---------------------------------------------------------------------
 -- Setup (como owner da tabela — contorna RLS por padrão)
@@ -346,7 +346,7 @@ select is(
   'UPDATE em lead_stage_history não é permitido para authenticated — linhas com changed_by nulo continuam nulas'
 );
 
-delete from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001';
+select throws_ok($$ delete from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001' $$, '42501', 'DELETE direto em lead_stage_history é negado (migration 20270111100000)');
 select is(
   (select count(*)::int from public.lead_stage_history where lead_id = '30000000-0000-4000-8000-000000000001'),
   3,
