@@ -2,12 +2,13 @@ import { notFound } from "next/navigation";
 import { getContractById, listContractVersions } from "@/lib/contracts/queries";
 import { listFinancialCategories } from "@/lib/finance/queries";
 import { AppError } from "@/lib/errors";
-import { listContractAmendments, listContractServiceIds } from "@/lib/contracts/amendments";
+import { applyDueAmendments, listContractAmendments, listContractServiceIds } from "@/lib/contracts/amendments";
 import { listClientServices, listServiceTypes } from "@/lib/clients/queries";
 import { ContractDetail } from "./contract-detail";
 
 export default async function ContratoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  await applyDueAmendments();
 
   const [result, revenueCategories] = await Promise.all([
     loadContract(id),

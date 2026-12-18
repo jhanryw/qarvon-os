@@ -3,6 +3,7 @@ import { getCockpitSnapshot } from "@/lib/cockpit/queries";
 import { resolvePeriod } from "@/lib/cockpit/logic";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { createClient } from "@/lib/supabase/server";
+import { applyDueAmendments } from "@/lib/contracts/amendments";
 import { saveCockpitSnapshot, getIndicatorHistory } from "@/lib/cockpit/history";
 import { HistoryPanel } from "./history-panel";
 import { SanttoriniPanel } from "./santtorini-panel";
@@ -13,6 +14,7 @@ export default async function CockpitPage({ searchParams }: { searchParams: Prom
   const { organization, organizationId } = await requireExecutivePage();
   const { periodo } = await searchParams;
   const period = resolvePeriod(periodo, dateInTimezone(organization.timezone)).key;
+  await applyDueAmendments();
   const supabase = await createClient();
   const [snapshot, owners] = await Promise.all([
     getCockpitSnapshot(period),

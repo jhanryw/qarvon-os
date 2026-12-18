@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(12);
 insert into public.organizations (id, name) values ('00000000-0000-0000-0000-000000000001', 'A'), ('00000000-0000-0000-0000-000000000002', 'B');
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a1', 'a@x.com'), ('00000000-0000-0000-0000-0000000000b1', 'b@x.com');
 insert into public.profiles (id, organization_id, name, email, role) values
@@ -12,6 +12,7 @@ insert into public.client_services (id, organization_id, client_id, service_type
 insert into public.contracts (id, organization_id, client_id, title, billing_type, status, starts_at, ends_at) values
   ('00000000-0000-0000-0000-0000000000b9', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000c1', 'K', 'RECURRING', 'DRAFT', '2026-10-01', '2027-03-31');
 insert into public.contract_services (organization_id, contract_id, client_service_id) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b9', '00000000-0000-0000-0000-0000000000e1');
+update public.contracts set monthly_value = 2000 where id = '00000000-0000-0000-0000-0000000000b9';
 update public.contracts set status = 'ACTIVE' where id = '00000000-0000-0000-0000-0000000000b9';
 
 set local role authenticated;
@@ -27,5 +28,12 @@ select is((select count(*)::int from public.client_services where amount = 2500 
 select is((select count(*)::int from public.contract_services where contract_id = '00000000-0000-0000-0000-0000000000b9'), 2, 'nova linha vinculada ao contrato');
 select is((select number from public.register_contract_amendment('00000000-0000-0000-0000-0000000000b9','TERM_EXTENSION','2027-04-01','prorroga',null,null,'2027-09-30')), 2, 'aditivo 2 numerado');
 select throws_ok($$ insert into public.contract_amendments (organization_id, contract_id, number, kind, effective_on, description) values ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000b9',9,'SERVICE_END','2027-01-01','manual') $$, '42501', 'escrita direta em aditivos é bloqueada');
+select is((select monthly_value::text from public.contracts where id = '00000000-0000-0000-0000-0000000000b9'), '2000.00', 'aditivo futuro não altera o valor mensal antes da vigência');
+select is(public.apply_due_contract_amendments(), 0, 'nada vence ainda');
+reset role;
+update public.contract_amendments set effective_on = current_date - 1 where number = 1;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select is(public.apply_due_contract_amendments(), 1, 'aplica o aditivo vencido uma vez');
 select * from finish();
 rollback;

@@ -1,6 +1,6 @@
 # Migrations pendentes — relação definitiva (ordem de aplicação)
 
-Aplicadas por você até agora: tudo até `20270102100000`. As 7 abaixo estão **pendentes**, são **aditivas** (sem DROP/ALTER destrutivo de dados existentes) e foram executadas em Postgres local descartável com todas as 120+ migrations anteriores, sem erros.
+Aplicadas por você até agora: tudo até `20270102100000`. As 7 primeiras abaixo e as 2 ao final (20270111, 20270112) estão **pendentes**, são **aditivas** (sem DROP/ALTER destrutivo de dados existentes) e foram executadas em Postgres local descartável com todas as 120+ migrations anteriores, sem erros.
 
 Regras: uma por vez no SQL Editor, na ordem; a 3ª (`ALTER TYPE`) sozinha; depois de todas: `notify pgrst, 'reload schema';`. Cada bloco traz o SQL completo do arquivo versionado em `supabase/migrations/`.
 
@@ -483,3 +483,213 @@ create policy cockpit_snapshots_update on public.cockpit_indicator_snapshots for
   with check (organization_id = public.current_profile_organization_id() and public.has_executive_access());
 -- Pós-validação: select count(*) from public.cockpit_indicator_snapshots;  -- 0 até o primeiro acesso ao cockpit
 ```
+
+---
+
+## 8. `20270111100000_lead_history_protection.sql` — Proteção do histórico comercial + exclusão auditada de lead
+
+**Pós-validação:**
+```sql
+select has_table_privilege('authenticated','public.lead_stage_history','delete');  -- false
+select to_regclass('public.lead_deletion_audit');
+```
+**Recuperação (`supabase/maintenance/rollback_20270111100000.sql`):**
+```sql
+drop function if exists public.delete_lead_permanently(uuid, text);
+grant delete on public.lead_stage_history, public.lead_activities, public.lead_submissions, public.lead_attribution,
+  public.deals, public.conversion_events, public.leads to authenticated;
+-- get_lead_deletion_blockers mantém a versão ampliada (compatível); lead_deletion_audit é preservada de propósito.
+```
+**SQL:**
+```sql
+-- Proteção do histórico comercial: ninguém exclui diretamente (via API) histórico de etapas,
+-- atividades, submissões, atribuição, negócios (WON/LOST) ou eventos de conversão. A exclusão
+-- de um lead passa a ser um único fluxo autorizado e auditado (delete_lead_permanently):
+-- só ADMIN, só sem negócio/proposta/compromisso/agendamento/sessão de formulário/calculadora,
+-- com motivo obrigatório e registro em lead_deletion_audit (sem dados pessoais: só ids e contagens).
+-- Pré-validação: select to_regclass('public.lead_deletion_audit');  -- nulo
+-- Recuperação: supabase/maintenance/rollback_20270111100000.sql (restaura os grants/policies de DELETE).
+do $$ begin
+  if to_regclass('public.lead_deletion_audit') is not null then raise exception 'lead_deletion_audit já existe.'; end if;
+end $$;
+
+create table public.lead_deletion_audit (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id),
+  lead_id uuid not null,                 -- sem FK: o lead deixa de existir
+  deleted_by uuid default auth.uid(),
+  reason text not null check (length(trim(reason)) between 3 and 500),
+  purged jsonb not null default '{}'::jsonb,   -- contagens por tabela
+  created_at timestamptz not null default now()
+);
+alter table public.lead_deletion_audit enable row level security;
+revoke all on public.lead_deletion_audit from anon, authenticated;
+grant select on public.lead_deletion_audit to authenticated;
+grant all on public.lead_deletion_audit to service_role;
+create policy lead_deletion_audit_select on public.lead_deletion_audit for select to authenticated
+  using (organization_id = public.current_profile_organization_id() and public.current_profile_role() = 'ADMIN');
+
+-- 1) Sem DELETE direto no histórico comercial nem em leads (a policy deixa de ser alcançável).
+revoke delete on public.lead_stage_history, public.lead_activities, public.lead_submissions, public.lead_attribution,
+  public.deals, public.conversion_events, public.leads from authenticated, anon;
+
+-- 2) Bloqueios (inclui sessões de formulário/calculadora/simulações/eventos Meta, que também referenciam o lead).
+create or replace function public.get_lead_deletion_blockers(p_lead_id uuid)
+returns table(reason text, blocking_count bigint) language sql stable set search_path = '' as $$
+  select 'deals', count(*) from public.deals where lead_id = p_lead_id
+  union all select 'proposals', count(*) from public.proposals where lead_id = p_lead_id
+  union all select 'appointments', count(*) from public.appointments where lead_id = p_lead_id
+  union all select 'public_booking_links', count(*) from public.public_booking_links where lead_id = p_lead_id
+  union all select 'form_sessions', count(*) from public.form_sessions where lead_id = p_lead_id
+  union all select 'calc_sessions', count(*) from public.calc_sessions where lead_id = p_lead_id
+  union all select 'growth_simulations', count(*) from public.growth_simulations where lead_id = p_lead_id
+  union all select 'form_meta_events', count(*) from public.form_meta_events where lead_id = p_lead_id
+$$;
+
+-- 3) Único fluxo de exclusão: remove o histórico PRÓPRIO do lead e o lead, com auditoria.
+create or replace function public.delete_lead_permanently(p_lead_id uuid, p_reason text)
+returns void language plpgsql security definer set search_path = public as $$
+declare l public.leads; n_hist int; n_act int; n_attr int; n_sub int;
+begin
+  if public.current_profile_role() is distinct from 'ADMIN' then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  if p_reason is null or length(trim(p_reason)) < 3 then raise exception 'QARVON_REASON_REQUIRED'; end if;
+  select * into l from public.leads where id = p_lead_id and organization_id = public.current_profile_organization_id() for update;
+  if l.id is null then raise exception 'QARVON_NOT_FOUND'; end if;
+  if exists (select 1 from public.get_lead_deletion_blockers(p_lead_id) b where b.blocking_count > 0) then raise exception 'QARVON_HAS_DEPENDENCIES'; end if;
+
+  delete from public.lead_attribution where submission_id in (select id from public.lead_submissions where lead_id = p_lead_id); get diagnostics n_attr = row_count;
+  delete from public.lead_submissions where lead_id = p_lead_id; get diagnostics n_sub = row_count;
+  delete from public.lead_activities where lead_id = p_lead_id; get diagnostics n_act = row_count;
+  delete from public.lead_stage_history where lead_id = p_lead_id; get diagnostics n_hist = row_count;
+  delete from public.leads where id = p_lead_id;
+  insert into public.lead_deletion_audit (organization_id, lead_id, reason, purged)
+    values (l.organization_id, p_lead_id, trim(p_reason), jsonb_build_object('stage_history', n_hist, 'activities', n_act, 'submissions', n_sub, 'attribution', n_attr));
+end $$;
+revoke all on function public.delete_lead_permanently(uuid, text) from public, anon;
+grant execute on function public.delete_lead_permanently(uuid, text) to authenticated;
+-- Pós-validação: select has_table_privilege('authenticated','public.lead_stage_history','delete');  -- false
+```
+
+---
+
+## 9. `20270112100000_amendment_contract_value.sql` — Aditivos refletem no valor mensal do contrato (depende da 20270107)
+
+**Pós-validação:**
+```sql
+select column_name from information_schema.columns where table_name='contract_amendments' and column_name in ('monthly_delta','applied_at');  -- 2 linhas
+```
+**Recuperação (`supabase/maintenance/rollback_20270112100000.sql`):**
+```sql
+-- Reverte a função ao comportamento da 20270107 e remove as colunas (valores já aplicados em contracts.monthly_value NÃO são desfeitos automaticamente).
+-- Antes: select number, monthly_delta, applied_at from public.contract_amendments where applied_at is not null;
+drop function if exists public.apply_due_contract_amendments();
+drop function if exists public.apply_one_amendment(uuid);
+-- Reaplique a definição de register_contract_amendment de 20270107100000_contract_amendments.sql, depois:
+alter table public.contract_amendments drop column if exists monthly_delta, drop column if exists applied_at;
+```
+**SQL:**
+```sql
+-- Aditivos passam a refletir no valor mensal do contrato (MRR por contrato RECORRENTE):
+-- cada aditivo guarda a variação mensal (monthly_delta) e é APLICADO em contracts.monthly_value
+-- na data de vigência (imediatamente se já vigente; senão por apply_due_contract_amendments(),
+-- idempotente, chamada ao abrir o contrato/cockpit). Nenhum valor histórico é sobrescrito: a
+-- variação fica registrada no aditivo. Depende de 20270107100000_contract_amendments.sql.
+-- Pré-validação: select column_name from information_schema.columns where table_name='contract_amendments' and column_name='monthly_delta';  -- vazio
+-- Recuperação: supabase/maintenance/rollback_20270112100000.sql
+do $$ begin
+  if to_regclass('public.contract_amendments') is null then raise exception 'Aplique antes 20270107100000_contract_amendments.sql'; end if;
+  if exists (select 1 from information_schema.columns where table_schema='public' and table_name='contract_amendments' and column_name='monthly_delta') then raise exception 'monthly_delta já existe.'; end if;
+end $$;
+
+alter table public.contract_amendments add column monthly_delta numeric(14,2) not null default 0, add column applied_at timestamptz;
+
+create or replace function public.apply_one_amendment(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare a public.contract_amendments;
+begin
+  select * into a from public.contract_amendments where id = p_id and applied_at is null for update;
+  if a.id is null then return; end if;
+  if a.monthly_delta <> 0 then
+    update public.contracts set monthly_value = greatest(coalesce(monthly_value, 0) + a.monthly_delta, 0)
+     where id = a.contract_id and billing_type = 'RECURRING';
+  end if;
+  update public.contract_amendments set applied_at = now() where id = a.id;
+end $$;
+revoke all on function public.apply_one_amendment(uuid) from public, anon, authenticated;
+
+create or replace function public.apply_due_contract_amendments()
+returns integer language plpgsql security definer set search_path = public as $$
+declare r record; n integer := 0; v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+begin
+  for r in select id from public.contract_amendments
+            where applied_at is null and effective_on <= v_today
+              and organization_id = public.current_profile_organization_id() order by effective_on, number loop
+    perform public.apply_one_amendment(r.id); n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.apply_due_contract_amendments() from public, anon;
+grant execute on function public.apply_due_contract_amendments() to authenticated;
+
+create or replace function public.register_contract_amendment(
+  p_contract_id uuid, p_kind text, p_effective date, p_description text,
+  p_client_service_id uuid default null, p_new_amount numeric default null, p_new_ends_at date default null)
+returns public.contract_amendments language plpgsql security definer set search_path = public as $$
+declare v_delta numeric := 0; v_today date := (now() at time zone 'America/Sao_Paulo')::date; c public.contracts; s public.client_services; a public.contract_amendments; n integer; v_old jsonb; v_new jsonb; v_service uuid := p_client_service_id;
+begin
+  -- SECURITY DEFINER: a autorização é explícita (a tabela não aceita escrita direta).
+  if public.current_profile_role() is distinct from 'ADMIN' then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  select * into c from public.contracts where id = p_contract_id and organization_id = public.current_profile_organization_id() for update;
+  if c.id is null then raise exception 'QARVON_NOT_FOUND'; end if;
+  if c.status <> 'ACTIVE' then raise exception 'QARVON_CONTRACT_NOT_ACTIVE'; end if;
+
+  if p_kind in ('AMOUNT_CHANGE','SERVICE_END','SERVICE_ADD') then
+    if v_service is null then raise exception 'QARVON_SERVICE_REQUIRED'; end if;
+    select * into s from public.client_services where id = v_service and organization_id = c.organization_id;
+    if s.id is null or s.client_id <> c.client_id then raise exception 'QARVON_NOT_FOUND'; end if;
+  end if;
+
+  if p_kind = 'AMOUNT_CHANGE' then
+    if not exists (select 1 from public.contract_services where contract_id = c.id and client_service_id = s.id) then raise exception 'QARVON_SERVICE_NOT_IN_CONTRACT'; end if;
+    v_old := jsonb_build_object('amount', s.amount);
+    -- cria nova linha de vigência; o aditivo passa a apontar para ela
+    select id into v_service from public.change_client_service_amount(s.id, p_new_amount, p_effective, 'Aditivo: ' || p_description);
+    insert into public.contract_services (organization_id, contract_id, client_service_id) values (c.organization_id, c.id, v_service);
+    v_new := jsonb_build_object('amount', p_new_amount, 'client_service_id', v_service);
+    if s.billing_type = 'RECURRING' then v_delta := p_new_amount - s.amount; end if;
+  elsif p_kind = 'SERVICE_END' then
+    if not exists (select 1 from public.contract_services where contract_id = c.id and client_service_id = s.id) then raise exception 'QARVON_SERVICE_NOT_IN_CONTRACT'; end if;
+    v_old := jsonb_build_object('ends_at', s.ends_at);
+    perform public.end_client_service(s.id, p_effective, 'Aditivo: ' || p_description);
+    v_new := jsonb_build_object('ends_at', p_effective);
+    if s.billing_type = 'RECURRING' then v_delta := -s.amount; end if;
+  elsif p_kind = 'SERVICE_ADD' then
+    if exists (select 1 from public.contract_services where contract_id = c.id and client_service_id = s.id) then raise exception 'QARVON_SERVICE_ALREADY_IN_CONTRACT'; end if;
+    insert into public.contract_services (organization_id, contract_id, client_service_id) values (c.organization_id, c.id, s.id);
+    v_old := null; v_new := jsonb_build_object('client_service_id', s.id, 'amount', s.amount);
+    if s.billing_type = 'RECURRING' then v_delta := s.amount; end if;
+  elsif p_kind = 'TERM_EXTENSION' then
+    if p_new_ends_at is null or (c.ends_at is not null and p_new_ends_at <= c.ends_at) then raise exception 'QARVON_INVALID_DATE'; end if;
+    v_old := jsonb_build_object('ends_at', c.ends_at);
+    update public.contracts set ends_at = p_new_ends_at where id = c.id;
+    v_new := jsonb_build_object('ends_at', p_new_ends_at);
+  else
+    raise exception 'QARVON_INVALID_KIND';
+  end if;
+
+  select coalesce(max(number), 0) + 1 into n from public.contract_amendments where contract_id = c.id;
+  insert into public.contract_amendments (organization_id, contract_id, number, kind, effective_on, client_service_id, old_value, new_value, description, monthly_delta)
+    values (c.organization_id, c.id, n, p_kind, p_effective, p_client_service_id, v_old, v_new, p_description, v_delta)
+    returning * into a;
+  -- vigência já iniciada: aplica agora; futura: apply_due_contract_amendments() aplica no dia
+  if p_effective <= v_today then
+    perform public.apply_one_amendment(a.id);
+    select * into a from public.contract_amendments where id = a.id;
+  end if;
+  return a;
+end $$;
+```
+
+---
+
+> `20270110100000_native_booking.sql` (agendamento nativo) pertence ao trabalho de agendamento, documentado em `14-agendamento-nativo.md`; aplique-a na ordem numérica entre a 20270109 e a 20270111.

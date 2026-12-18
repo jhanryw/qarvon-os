@@ -74,3 +74,11 @@ export async function listContractServiceIds(contractId: string): Promise<string
   const { data } = await supabase.from("contract_services").select("client_service_id").eq("contract_id", contractId);
   return (data ?? []).map((l) => l.client_service_id);
 }
+
+// Aplica ao valor mensal do contrato os aditivos cuja vigência já chegou (idempotente; falha silenciosa).
+export async function applyDueAmendments(): Promise<void> {
+  try {
+    const supabase = (await createSupabaseClient()) as unknown as Rpc;
+    await supabase.rpc("apply_due_contract_amendments", {});
+  } catch { /* migration pendente ou indisponível: nunca derruba a página */ }
+}
