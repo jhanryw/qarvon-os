@@ -82,3 +82,12 @@ export async function applyDueAmendments(): Promise<void> {
     await supabase.rpc("apply_due_contract_amendments", {});
   } catch { /* migration pendente ou indisponível: nunca derruba a página */ }
 }
+
+// Job diário (service_role): aplica por organização, no fuso dela, os aditivos cuja vigência chegou.
+export async function applyDueAmendmentsAllOrganizations(): Promise<Array<{ organizationId: string; applied: number }>> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const admin = createAdminClient() as unknown as { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: Array<{ organization_id: string; applied: number }> | null; error: { message?: string } | null }> };
+  const { data, error } = await admin.rpc("apply_due_contract_amendments_all", {});
+  if (error) throw new AppError("DATABASE_ERROR", "Falha ao aplicar aditivos vencidos.", error);
+  return (data ?? []).map((r) => ({ organizationId: r.organization_id, applied: r.applied }));
+}

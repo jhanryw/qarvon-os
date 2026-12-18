@@ -1,3 +1,4 @@
+import { applyDueAmendments } from "@/lib/contracts/amendments";
 import { cache } from "react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
@@ -254,6 +255,7 @@ interface ContractedFutureRevenueRow {
 // (CLAUDE.md §7). O horizonte (period.to) é sempre o limite superior
 // efetivo, contrato com ends_at ou não.
 export async function getContractedFutureRevenue(period: PeriodRange): Promise<number> {
+  await applyDueAmendments();
   const { organizationId } = await getTenantContext();
   const supabase = await metricsClient();
   const { data, error, count } = await supabase
@@ -562,6 +564,7 @@ export async function getDre(period: PeriodRange): Promise<DreResult> {
 // referência (padrão: hoje no fuso da organização). O status do contrato é o
 // ATUAL: para datas passadas, contratos já encerrados não são reconstituídos.
 export async function getMrr(asOf?: string): Promise<number> {
+  await applyDueAmendments(); // aditivos vencidos entram no MRR antes do cálculo
   const { organizationId, organization } = await getTenantContext();
   const referenceDate = asOf ?? dateInTimezone(organization.timezone);
   const supabase = await metricsClient();

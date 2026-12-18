@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(15);
 insert into public.organizations (id, name) values ('00000000-0000-0000-0000-000000000001', 'A'), ('00000000-0000-0000-0000-000000000002', 'B');
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a1', 'a@x.com'), ('00000000-0000-0000-0000-0000000000b1', 'b@x.com');
 insert into public.profiles (id, organization_id, name, email, role) values
@@ -35,5 +35,13 @@ update public.contract_amendments set effective_on = current_date - 1 where numb
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select is(public.apply_due_contract_amendments(), 1, 'aplica o aditivo vencido uma vez');
+reset role;
+set local role service_role;
+select is((select coalesce(sum(applied),0)::int from public.apply_due_contract_amendments_all()), 0, 'job: nada vencido (aditivo 2 é futuro)');
+reset role;
+update public.contract_amendments set effective_on = current_date - 1 where number = 2;
+set local role service_role;
+select is((select coalesce(sum(applied),0)::int from public.apply_due_contract_amendments_all()), 1, 'job: aplica o vencido');
+select is((select coalesce(sum(applied),0)::int from public.apply_due_contract_amendments_all()), 0, 'job: idempotente na segunda execução');
 select * from finish();
 rollback;

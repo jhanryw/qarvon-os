@@ -28,15 +28,36 @@ revoke all on function public.apply_one_amendment(uuid) from public, anon, authe
 
 create or replace function public.apply_due_contract_amendments()
 returns integer language plpgsql security definer set search_path = public as $$
-declare r record; n integer := 0; v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+declare r record; n integer := 0; v_org uuid := public.current_profile_organization_id(); v_today date;
 begin
+  if v_org is null then return 0; end if;
+  v_today := (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = v_org), 'America/Sao_Paulo'))::date;
   for r in select id from public.contract_amendments
-            where applied_at is null and effective_on <= v_today
-              and organization_id = public.current_profile_organization_id() order by effective_on, number loop
+            where applied_at is null and effective_on <= v_today and organization_id = v_org order by effective_on, number loop
     perform public.apply_one_amendment(r.id); n := n + 1;
   end loop;
   return n;
 end $$;
+
+-- Job diário (service_role): aplica, por organização e no fuso dela, os aditivos vencidos.
+-- Idempotente (applied_at). As leituras de MRR/projeção/geração também chamam a versão por
+-- sessão antes de calcular, então não existe janela de valor desatualizado entre vigência e job.
+create or replace function public.apply_due_contract_amendments_all()
+returns table(organization_id uuid, applied integer) language plpgsql security definer set search_path = public as $$
+declare o record; r record; n integer; v_today date;
+begin
+  for o in select id, timezone from public.organizations loop
+    v_today := (now() at time zone coalesce(o.timezone, 'America/Sao_Paulo'))::date; n := 0;
+    for r in select a.id from public.contract_amendments a
+              where a.applied_at is null and a.effective_on <= v_today and a.organization_id = o.id order by a.effective_on, a.number loop
+      perform public.apply_one_amendment(r.id); n := n + 1;
+    end loop;
+    organization_id := o.id; applied := n; return next;
+  end loop;
+end $$;
+revoke all on function public.apply_due_contract_amendments_all() from public, anon, authenticated;
+grant execute on function public.apply_due_contract_amendments_all() to service_role;
+
 revoke all on function public.apply_due_contract_amendments() from public, anon;
 grant execute on function public.apply_due_contract_amendments() to authenticated;
 
@@ -44,12 +65,13 @@ create or replace function public.register_contract_amendment(
   p_contract_id uuid, p_kind text, p_effective date, p_description text,
   p_client_service_id uuid default null, p_new_amount numeric default null, p_new_ends_at date default null)
 returns public.contract_amendments language plpgsql security definer set search_path = public as $$
-declare v_delta numeric := 0; v_today date := (now() at time zone 'America/Sao_Paulo')::date; c public.contracts; s public.client_services; a public.contract_amendments; n integer; v_old jsonb; v_new jsonb; v_service uuid := p_client_service_id;
+declare v_delta numeric := 0; c public.contracts; v_today date; s public.client_services; a public.contract_amendments; n integer; v_old jsonb; v_new jsonb; v_service uuid := p_client_service_id;
 begin
   -- SECURITY DEFINER: a autorização é explícita (a tabela não aceita escrita direta).
   if public.current_profile_role() is distinct from 'ADMIN' then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
   select * into c from public.contracts where id = p_contract_id and organization_id = public.current_profile_organization_id() for update;
   if c.id is null then raise exception 'QARVON_NOT_FOUND'; end if;
+  v_today := (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = c.organization_id), 'America/Sao_Paulo'))::date;
   if c.status <> 'ACTIVE' then raise exception 'QARVON_CONTRACT_NOT_ACTIVE'; end if;
 
   if p_kind in ('AMOUNT_CHANGE','SERVICE_END','SERVICE_ADD') then

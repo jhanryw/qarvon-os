@@ -46,7 +46,7 @@ describe("rotinas", () => {
       { job_name: "meta-marketing-sync", last_started_at: "2026-12-13T05:00:00Z", last_status: "SUCCESS", last_success_at: "2026-12-13T05:00:00Z", last_error_code: null },
       { job_name: "financial-generation", last_started_at: "2026-12-13T05:00:00Z", last_status: "FAILED", last_success_at: null, last_error_code: "X" },
     ];
-    expect(syncStates(rows, now).map((s) => s.status)).toEqual(["STALE", "PARTIAL", "UNAVAILABLE"]);
+    expect(syncStates(rows, now).map((s) => s.status)).toEqual(["STALE", "PARTIAL", "UNAVAILABLE", "UNAVAILABLE"]);
     expect(syncStates(null, now).every((s) => s.status === "UNAVAILABLE")).toBe(true);
   });
 });

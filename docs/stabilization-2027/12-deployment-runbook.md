@@ -42,3 +42,15 @@ Ordem; nada aqui exige push antes do passo 3. Todos os passos externos estão co
 **7. Limpeza de QA (você decide)** — `06_qa_cleanup_preview.sql` (somente leitura) → aprovar a lista → `07_qa_cleanup_approved.sql` (simulação por padrão). Testada neste ciclo em Postgres descartável com o schema completo (constraints e triggers reais): simulação não apaga; aplicação remove só o cliente indicado e suas dependências; o cliente real e seus recebíveis permanecem.
 
 **8. Santtorini** — finalizada separadamente no projeto do ERP (contrato em `10-santtorini-integration.md`). Nada a fazer no ERP a partir deste repositório.
+
+
+---
+
+## ORDEM FINAL DE IMPLANTAÇÃO (atualização)
+
+Compatibilidade com o código **atualmente em produção** (que não conhece as novas estruturas):
+- `20270110` (agendamento nativo + rate limit): só cria tabelas/funções novas e um gatilho em `appointments` que só toca as tabelas novas → **segura antes do push**.
+- `20270112` (aditivos no valor mensal): só adiciona colunas/funções e recria `register_contract_amendment`, usada apenas pelo código novo → **segura antes do push**.
+- `20270111` (proteção do histórico): revoga DELETE direto em leads/histórico. O código antigo exclui lead por DELETE direto → **depois do deploy** (antes do deploy, "Excluir lead" falharia). Não afeta SQL Editor, `service_role` nem a limpeza de QA.
+
+Ordem: (1) `20270110` → (2) `20270112` → (3) `14_validacao…` (esperado: falhas 0, exceto o item da 20270111 que ainda será verdadeiro apenas depois) → (4) push/deploy → (5) `20270111` → (6) `14_validacao…` de novo (falhas: 0) → (7) `notify pgrst, 'reload schema';` → (8) cron diário `POST /api/jobs/contract-amendments` (00:10 America/Sao_Paulo, `Authorization: Bearer $FINANCIAL_JOBS_SECRET`; sem o cron o cockpit sinaliza "Aditivos de contrato" desatualizado, e MRR/projeção/geração financeira aplicam aditivos vencidos por conta própria antes de calcular).

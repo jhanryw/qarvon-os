@@ -1,3 +1,4 @@
+import { applyDueAmendments } from "@/lib/contracts/amendments";
 // Perfil financeiro do cliente: compõe as mesmas regras das métricas gerais.
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
@@ -15,6 +16,7 @@ import { listFinancialCategories } from "@/lib/finance/queries";
 type Db = any;
 
 export async function getClientFinance(clientId: string, relationshipStartedAt: string | null) {
+  await applyDueAmendments();
   const { organizationId } = await getTenantContext();
   const db = (await createClient()) as Db;
   const select = async <T>(table: string, columns: string): Promise<T[]> => {

@@ -1,3 +1,4 @@
+import { applyDueAmendments } from "@/lib/contracts/amendments";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { AppError } from "@/lib/errors";
@@ -28,6 +29,7 @@ async function all<T>(query: PromiseLike<{ data: unknown; error: unknown; count?
 }
 
 export async function getProjection(horizonDays = 365): Promise<{ today: string; events: ProjectionEvent[] }> {
+  await applyDueAmendments();
   const { organizationId, organization } = await getTenantContext();
   const today = dateInTimezone(organization.timezone);
   const until = addDays(today, horizonDays);

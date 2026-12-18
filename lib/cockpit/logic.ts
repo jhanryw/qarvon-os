@@ -93,6 +93,7 @@ export function sortAttention(items: AttentionItem[]): AttentionItem[] {
 export const JOBS: Record<string, { label: string; maxAgeHours: number }> = {
   "meta-marketing-sync": { label: "Sincronização Meta", maxAgeHours: 3 },
   "financial-generation": { label: "Geração financeira", maxAgeHours: 26 },
+  "contract-amendments": { label: "Aditivos de contrato", maxAgeHours: 26 },
   "production-recurrence": { label: "Recorrência de produção", maxAgeHours: 26 },
 };
 

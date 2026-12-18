@@ -1,3 +1,4 @@
+import { applyDueAmendments, applyDueAmendmentsAllOrganizations } from "@/lib/contracts/amendments";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
@@ -442,6 +443,7 @@ interface ActiveContractForBilling {
 // usuário, RLS) quanto pelo job periódico entre organizações (client
 // admin, sem sessão — lib/jobs/financial-generation.ts).
 export async function generateReceivablesFromActiveContracts(): Promise<{ created: number }> {
+  await applyDueAmendments(); // gera a cobrança com o valor vigente
   const { organizationId, organization } = await getTenantContext();
   const supabase = await mutationClient();
   return generateReceivablesForOrganization(organizationId, supabase, organization.timezone);
@@ -782,6 +784,8 @@ export interface FinancialGenerationOrgResult {
 // recebido na requisição. Cada organização é isolada em seu próprio
 // try/catch — a falha de uma nunca impede a geração das demais.
 export async function generateFinancialRecordsForAllOrganizations(): Promise<FinancialGenerationOrgResult[]> {
+  // valor vigente antes de gerar: aplica aditivos vencidos (idempotente; falha não impede a geração)
+  await applyDueAmendmentsAllOrganizations().catch((e) => console.error("aplicação de aditivos antes da geração falhou", e));
   const admin = createAdminClient();
   const { data: organizations, error } = await admin.from("organizations").select("id, timezone");
   if (error) {
