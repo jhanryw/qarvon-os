@@ -70,7 +70,20 @@ async function loadChecklist() {
 }
 
 export default async function ChecklistPage() {
-  const items = await loadChecklist();
+  let items;
+  try {
+    items = await loadChecklist();
+  } catch (error) {
+    const cause = (error instanceof AppError ? error.cause : null) as { code?: string; message?: string } | null;
+    return (
+      <div className="mx-auto max-w-3xl">
+        <h1 className="text-xl font-semibold text-foreground">Virada financeira de 2027</h1>
+        <p role="alert" className="mt-3 rounded-md border border-red-300 p-3 text-sm text-red-700">
+          Não foi possível montar o checklist [{cause?.code ?? "sem código"}] {(cause?.message ?? (error instanceof Error ? error.message : "")).slice(0, 160)}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="text-xl font-semibold text-foreground">Virada financeira de 2027</h1>

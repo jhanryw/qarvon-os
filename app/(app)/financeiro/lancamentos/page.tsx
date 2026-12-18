@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { z } from "zod";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
@@ -41,7 +42,14 @@ export default async function EntriesPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="mx-auto max-w-6xl">
-      <h1 className="mb-4 text-xl font-semibold text-foreground">Lançamentos</h1>
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-xl font-semibold text-foreground">Lançamentos</h1>
+        <p className="text-xs text-foreground-muted">
+          <Link href="/financeiro/importar" className="hover:underline">Importar planilha</Link>
+          {" · "}
+          <Link href="/financeiro/implantacao" className="hover:underline">Virada financeira 2027</Link>
+        </p>
+      </div>
       <EntriesPanel
         key={JSON.stringify(params)}
         entries={entries}
