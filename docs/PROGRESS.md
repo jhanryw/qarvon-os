@@ -3676,3 +3676,9 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Validação em Postgres descartável com todas as migrations: suítes de estorno/correções, conciliação de caixa, lançamentos, cockpit, jobs/alertas, forms públicos, RLS e pagamentos de inativos — 0 falhas; limpeza de QA validada (simulação e aplicação).
 - Revisados e não alterados por já atenderem: estorno, saldo inicial, correlation_id (`job_runs`), confiabilidade dos indicadores, cliente/contrato sem órfãos (FK composta NOT NULL), detecção de cliente duplicado na conversão.
 - Limite: validação responsiva feita por análise estática (sem Supabase de teste não há páginas autenticadas para renderizar no navegador).
+
+### Rodada 6 (17/12/2026) — agendamento nativo, local, sem push
+- Forms: conclusão → (já persistido) → redirecionamento direto aos horários nativos, sem tela de "98%" e sem Cal.com; URL de agenda não é mais fixa no código (host da Qarvon removido da lista de redirecionamento).
+- Agendamento nativo: tipos de agendamento (Agenda → Tipos), página pública `/agendar/<tipo>` (com ou sem formulário), disponibilidade real (OS + Google, intervalos de segurança, exceções, limite diário, fuso), reserva atômica e idempotente, convite pelo Google Calendar, estados explícitos de sincronização com reenvio, cancelar/reagendar pelo visitante e pelo OS, funil no Analytics, coluna de agendamento em Respostas. Doc: `docs/stabilization-2027/14-agendamento-nativo.md`. Migration `20270110100000`.
+- Causa da submissão que não apareceu em Respostas: **não confirmada** (aguarda `13_diagnostico_forms_submissao.sql`).
+- Não alterado nesta rodada (sem evidência nova): dashboard/clientes, contratos, financeiro, tráfego/Meta, produção, cockpit, Santtorini — dependem dos diagnósticos já pedidos e da homologação em produção.

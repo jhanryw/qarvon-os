@@ -8,6 +8,9 @@ import { listOrganizationProfiles } from "@/lib/profiles/queries";
 import { listClients } from "@/lib/clients/queries";
 import { AppError } from "@/lib/errors";
 import { AgendaFilters } from "@/app/(app)/agenda/agenda-filters";
+import { AgendaNav } from "@/app/(app)/agenda/agenda-nav";
+import { getTenantContext } from "@/lib/auth/tenant-context";
+import { can } from "@/lib/auth/permissions";
 import { NewAppointmentButton } from "@/app/(app)/agenda/appointment-form";
 import { AgendaDayList, type DayItem } from "@/app/(app)/agenda/agenda-day-list";
 import type { Appointment } from "@/lib/scheduling/types";
@@ -33,6 +36,7 @@ export default async function AgendaPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const params = await searchParams;
+  const { profile: me } = await getTenantContext();
   const view = parseView(params.view);
   const referenceDate = parseDate(params.date);
   const range = getAgendaRange(view, referenceDate, TIMEZONE);
@@ -124,6 +128,7 @@ export default async function AgendaPage({
 
   return (
     <div>
+      {can(me.role, "booking.view") && <AgendaNav active="agenda" canManage={can(me.role, "booking.manage")} />}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-neutral-900">Agenda</h1>

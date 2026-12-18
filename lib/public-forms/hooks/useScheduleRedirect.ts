@@ -7,16 +7,13 @@ import { buildScheduleUrl } from "@/lib/public-forms/scheduling/calcomUrl";
 
 export type ScheduleRedirectStatus = "idle" | "redirecting" | "error";
 
-/**
- * Fallback usado somente se NEXT_PUBLIC_CALCOM_URL não chegar ao bundle
- * (ex.: build-arg não propagado pelo painel de deploy). É um link fixo do
- * nicho "trafego" — se um segundo nicho for registrado com um Cal.com
- * diferente, este fallback precisa deixar de ser global (ex.: mover para a
- * config do formulário) para não redirecionar o lead para a agenda errada.
- */
-const DEFAULT_CALCOM_URL = "https://qarvon-calcom.uxxkgy.easypanel.host/qarvon/30min";
+// Nenhum endereço de agenda fixo no código: o destino vem da configuração do formulário (tipo de agendamento
+// nativo ou URL externa autorizada) ou, no legado, de NEXT_PUBLIC_CALCOM_URL. Sem destino, não há botão.
+const configuredCalcomUrl = process.env.NEXT_PUBLIC_CALCOM_URL?.trim() || null;
 
-const configuredCalcomUrl = process.env.NEXT_PUBLIC_CALCOM_URL?.trim() || DEFAULT_CALCOM_URL;
+export function hasExternalScheduleTarget(form: Pick<FormConfig, "scheduling">): boolean {
+  return Boolean((form.scheduling?.mode === "external" && form.scheduling.url) || configuredCalcomUrl);
+}
 
 interface UseScheduleRedirectParams {
   form: FormConfig;
@@ -50,9 +47,11 @@ export function useScheduleRedirect({
 
   const scheduleUrl = useMemo(() => {
     if (!sessionId) return null;
+    const baseUrl = form.scheduling?.mode === "external" && form.scheduling.url ? form.scheduling.url : configuredCalcomUrl;
+    if (!baseUrl) return null;
 
     return buildScheduleUrl({
-      baseUrl: form.scheduling?.mode === "external" && form.scheduling.url ? form.scheduling.url : configuredCalcomUrl,
+      baseUrl,
       formId: form.id,
       formSlug: form.slug,
       formVersion: form.version,

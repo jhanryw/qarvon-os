@@ -16,6 +16,7 @@ import {
 import { getAgendaRangeData, listGoogleCalendarConnections, getCommercialAvailabilityRules } from "@/lib/scheduling/queries";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { syncAppointmentToGoogle, updateAppointmentOnGoogle, cancelAppointmentOnGoogle } from "@/lib/scheduling/google-sync";
+import { syncBookingForAppointment } from "@/lib/scheduling/booking-sync";
 import { scheduleRecording, syncRecordingFromAppointment } from "@/lib/scheduling/recordings";
 import { AppError } from "@/lib/errors";
 import type { Appointment, GoogleCalendarConnection, CommercialAvailabilityRules } from "@/lib/scheduling/types";
@@ -78,8 +79,8 @@ export async function updateAppointmentAction(input: unknown): Promise<Appointme
     const parsed = updateAppointmentSchema.parse(input);
     const appointment = await updateInternalAppointment(parsed);
     await syncRecordingFromAppointment(appointment, "UPDATED");
-    const sync = await updateAppointmentOnGoogle(appointment);
-    return { status: "success", appointment, notice: sync.notice };
+    const sync = (await syncBookingForAppointment(appointment.id)) ?? (await updateAppointmentOnGoogle(appointment));
+    return { status: "success", appointment, notice: "notice" in sync ? sync.notice : undefined };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
@@ -95,8 +96,8 @@ export async function cancelAppointmentAction(input: unknown): Promise<Appointme
     const parsed = cancelAppointmentSchema.parse(input);
     const appointment = await cancelAppointmentMutation(parsed.appointmentId, parsed.reason);
     await syncRecordingFromAppointment(appointment, "CANCELLED");
-    const sync = await cancelAppointmentOnGoogle(appointment);
-    return { status: "success", appointment, notice: sync.notice };
+    const sync = (await syncBookingForAppointment(appointment.id)) ?? (await cancelAppointmentOnGoogle(appointment));
+    return { status: "success", appointment, notice: "notice" in sync ? sync.notice : undefined };
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };

@@ -43,6 +43,23 @@ export default async function RespostasPage({ searchParams }: { searchParams: Pr
   if (f.q) q = q.ilike("contact_name", `%${f.q.replace(/[%,]/g, "")}%`);
   const { data, count, error } = await q.order("last_activity_at", { ascending: false }).range((f.page - 1) * PAGE, f.page * PAGE - 1);
   const rows = (data ?? []) as Row[];
+  // Agendamento nativo: reunião (se houver) e se o visitante chegou a ser encaminhado à agenda
+  const sessionIds = rows.map((r) => r.id);
+  const [{ data: bookingRows }, { data: linkRows }] = sessionIds.length
+    ? await Promise.all([
+        db.from("public_bookings").select("form_session_id, status, sync_status, reschedule_count, appointments(starts_at)").in("form_session_id", sessionIds).order("created_at", { ascending: false }),
+        db.from("booking_session_links").select("form_session_id, first_opened_at").in("form_session_id", sessionIds),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const bookingBySession = new Map<string, { status: string; sync_status: string; reschedule_count: number; appointments: { starts_at: string } | null }>();
+  for (const b of (bookingRows ?? []) as Array<{ form_session_id: string; status: string; sync_status: string; reschedule_count: number; appointments: { starts_at: string } | null }>) if (!bookingBySession.has(b.form_session_id)) bookingBySession.set(b.form_session_id, b);
+  const linked = new Map(((linkRows ?? []) as Array<{ form_session_id: string; first_opened_at: string | null }>).map((l) => [l.form_session_id, l.first_opened_at]));
+  const bookingLabel = (id: string, qualified: boolean): string => {
+    const b = bookingBySession.get(id);
+    if (b) return b.status === "CANCELLED" ? "Cancelado" : b.reschedule_count > 0 ? "Reagendado" : "Reunião confirmada";
+    if (linked.has(id)) return linked.get(id) ? "Abriu a agenda, não agendou" : "Encaminhado, não abriu a agenda";
+    return qualified ? "Não agendou" : "—";
+  };
   const formName = new Map(formList.map((x) => [x.id, x.name]));
   const verLabel = new Map(((allVersions ?? []) as Array<{ version_id: string; version_label: string }>).map((v) => [v.version_id, v.version_label]));
   const canManage = can(profile.role, "forms.manage");
@@ -65,24 +82,25 @@ export default async function RespostasPage({ searchParams }: { searchParams: Pr
       {error && <p className="text-sm text-danger">Não foi possível carregar as respostas.</p>}
       <div className="overflow-x-auto">
 <table className="w-full text-sm">
-        <thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-2">Contato</th><th>Formulário</th><th>Situação</th><th>Etapa</th><th>Origem</th><th>CRM</th><th /></tr></thead>
+        <thead><tr className="border-b border-border text-left text-xs text-foreground-secondary"><th className="py-2">Contato</th><th>Formulário</th><th>Situação</th><th>Etapa</th><th>Origem</th><th>CRM</th><th>Agendamento</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => {
             const identified = !!r.contact_whatsapp;
             return (
               <tr key={r.id} className="border-b border-border align-top">
-                <td className="py-2"><div className="font-medium">{r.contact_name ?? "Visitante anônimo"}</div><div className="text-xs text-foreground-secondary">{r.contact_whatsapp ?? ""}</div>
+                <td className="py-2"><div className="font-medium">{r.contact_name ?? "Visitante anônimo"}</div><div className="text-xs text-foreground-secondary">{r.contact_whatsapp ?? ""}{r.answers?.email ? ` · ${r.answers.email}` : ""}</div><div className="text-xs text-foreground-secondary">{new Date(r.last_activity_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</div>
                   <details className="text-xs"><summary className="cursor-pointer text-foreground-secondary">respostas</summary><dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2">{Object.entries(r.answers ?? {}).filter(([k, v]) => v && !["name", "whatsapp_e164"].includes(k)).map(([k, v]) => <div key={k} className="contents"><dt className="text-foreground-secondary">{k}</dt><dd>{String(v)}</dd></div>)}</dl></details></td>
                 <td>{formName.get(r.form_id) ?? "—"} <span className="text-xs text-foreground-secondary">{verLabel.get(r.form_version_id)}</span></td>
                 <td>{STATUS_LABEL[r.qualification_status]}{r.disqualification_reason ? ` — ${r.disqualification_reason}` : ""}<div className="text-xs text-foreground-secondary">{identified ? "identificado" : "anônimo"}{r.calendar_redirect_at ? " · clicou em agendar" : ""}</div></td>
                 <td>{r.current_step_index}</td>
                 <td className="text-xs">{["utm_source", "utm_campaign", "utm_content"].map((k) => r.attribution_first?.[k]).filter(Boolean).join(" / ") || "—"}</td>
-                <td className="text-xs">{r.lead_id ? "No CRM" : r.crm_status === "NONE" ? "—" : r.crm_status}</td>
+                <td className="text-xs">{r.lead_id ? <a className="underline" href={`/crm?search=${encodeURIComponent(r.contact_name ?? "")}`}>No CRM</a> : r.crm_status === "NONE" ? "—" : r.crm_status}</td>
+                <td className="text-xs">{bookingLabel(r.id, r.qualification_status === "qualified")}{bookingBySession.get(r.id)?.appointments && <div className="text-foreground-secondary">{new Date(bookingBySession.get(r.id)!.appointments!.starts_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</div>}{bookingBySession.get(r.id) && bookingBySession.get(r.id)!.sync_status !== "SYNCED" && bookingBySession.get(r.id)!.status === "CONFIRMED" && <div className="text-amber-700">convite pendente</div>}</td>
                 <td className="text-xs">{identified && !r.lead_id && <ForwardButton sessionId={r.id} />}</td>
               </tr>
             );
           })}
-          {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-foreground-secondary">Nenhuma resposta para os filtros.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-foreground-secondary">Nenhuma resposta para os filtros.</td></tr>}
         </tbody>
       </table>
 </div>

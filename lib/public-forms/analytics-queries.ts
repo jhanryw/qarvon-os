@@ -48,3 +48,11 @@ export async function getAcquisitionSummary(range: { from: string; to: string })
   const [total, byMacro] = await Promise.all([getAcquisition({ ...range }, "total"), getAcquisition({ ...range }, "macro")]);
   return { total: total[0] ?? null, byMacro };
 }
+
+export interface SchedulingFunnel { completed: number; forwarded: number; opened: number; booked: number; confirmed: number; abandoned_before_open: number; abandoned_after_open: number }
+/** Funil do agendamento nativo. Falha/migration ausente ⇒ null (indisponível), nunca zero. */
+export async function getSchedulingFunnel(f: Filters): Promise<SchedulingFunnel | null> {
+  await requirePermission("forms.manage");
+  const { data, error } = await (await db()).rpc("forms_scheduling_funnel", { p_from: f.from, p_to: f.to, p_form: f.form || null, p_version: f.version || null, p_source: f.source || null });
+  return error ? null : (data as SchedulingFunnel);
+}

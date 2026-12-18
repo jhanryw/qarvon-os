@@ -17,6 +17,9 @@ export interface GoogleEventInput {
   timezone: string;
   attendeeEmails?: string[];
   createMeetLink: boolean;
+  /** Identificador escolhido por nós (base32hex: 0-9 a-v). Torna a criação idempotente: repetir devolve 409. */
+  eventId?: string;
+  location?: string;
 }
 
 export interface GoogleEventResult {
@@ -47,9 +50,9 @@ async function googleFetch<T>(
     } catch {
       // Corpo não-JSON.
     }
-    throw new GoogleAuthError(
-      `Google Calendar API falhou (${response.status}): ${text}`,
-      response.status === 401 || errorReason === "UNAUTHENTICATED",
+    throw Object.assign(
+      new GoogleAuthError(`Google Calendar API falhou (${response.status}): ${text}`, response.status === 401 || errorReason === "UNAUTHENTICATED"),
+      { status: response.status },
     );
   }
 
@@ -88,6 +91,8 @@ export async function createGoogleEvent(
     end: { dateTime: input.endsAt, timeZone: input.timezone },
     attendees: input.attendeeEmails?.map((email) => ({ email })),
   };
+  if (input.eventId) body.id = input.eventId;
+  if (input.location) body.location = input.location;
 
   if (input.createMeetLink) {
     body.conferenceData = {
@@ -126,9 +131,11 @@ export async function patchGoogleEvent(
   accessToken: string,
   calendarId: string,
   googleEventId: string,
-  patch: { startsAt?: string; endsAt?: string; timezone?: string },
+  patch: { startsAt?: string; endsAt?: string; timezone?: string; description?: string; attendeeEmails?: string[] },
 ): Promise<void> {
   const body: Record<string, unknown> = {};
+  if (patch.description !== undefined) body.description = patch.description;
+  if (patch.attendeeEmails) body.attendees = patch.attendeeEmails.map((email) => ({ email }));
   if (patch.startsAt) body.start = { dateTime: patch.startsAt, timeZone: patch.timezone };
   if (patch.endsAt) body.end = { dateTime: patch.endsAt, timeZone: patch.timezone };
 
@@ -157,4 +164,13 @@ export async function deleteGoogleEvent(
     const text = await response.text();
     throw new GoogleAuthError(`Falha ao apagar evento no Google (${response.status}): ${text}`, response.status === 401);
   }
+}
+
+/** Status HTTP de um erro da API do Google (undefined se não veio dela). */
+export function googleErrorStatus(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null && "status" in error ? Number((error as { status: unknown }).status) : undefined;
+}
+
+export async function getGoogleEvent(accessToken: string, calendarId: string, googleEventId: string): Promise<{ id: string; hangoutLink?: string; status?: string }> {
+  return googleFetch(accessToken, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(googleEventId)}`);
 }

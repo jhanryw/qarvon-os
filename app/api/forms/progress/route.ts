@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { webhookPayloadSchema } from "@/lib/public-forms/validation/webhookPayload";
-import { checkRateLimit } from "@/lib/public-forms/rateLimit";
+import { rateLimited } from "@/lib/scheduling/booking-http";
 import { dispatchFormMetaEvent } from "@/lib/public-forms/meta-capi";
 import { FormNotAvailableError, getFormEventSink } from "@/lib/public-forms/sink";
 
@@ -9,8 +9,8 @@ const MAX_BODY_BYTES = 20_000;
 // Rota pública (sem sessão do OS). Validação server-side, limite de tamanho e
 // rate limit preservados do Forms; o destino é o sink (persistência nativa).
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  if (!checkRateLimit(ip)) return NextResponse.json({ success: false, error: "rate_limited" }, { status: 429 });
+  // Limite compartilhado entre réplicas (Postgres, rate_limit_hit) com queda para memória local.
+  if (await rateLimited(request, "forms-progress", 30)) return NextResponse.json({ success: false, error: "rate_limited" }, { status: 429 });
 
   const rawBody = await request.text();
   if (rawBody.length > MAX_BODY_BYTES) return NextResponse.json({ success: false, error: "payload_too_large" }, { status: 413 });

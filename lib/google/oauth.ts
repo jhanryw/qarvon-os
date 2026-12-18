@@ -14,7 +14,8 @@ const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 // precisa de calendar.readonly separado). Nunca calendar.settings ou
 // outro escopo mais amplo do que o uso real (CLAUDE.md §5).
 export const GOOGLE_CALENDAR_SCOPES = [
-  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar.events", // eventos, participantes, convites (sendUpdates), Meet, cancelar/remarcar
+  "https://www.googleapis.com/auth/calendar.freebusy", // freebusy.query sem ler detalhes de eventos
   "https://www.googleapis.com/auth/userinfo.email",
 ].join(" ");
 

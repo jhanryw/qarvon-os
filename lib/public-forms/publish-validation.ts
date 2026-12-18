@@ -2,7 +2,8 @@ import { formConfigSchema } from "@/lib/public-forms/config-schema";
 import type { FormConfig } from "@/lib/public-forms/forms";
 
 // Regras de publicação sobre o MESMO modelo FormConfig (nada de segundo modelo).
-const DEFAULT_HOSTS = ["qarvon-calcom.uxxkgy.easypanel.host", "cal.com", "app.cal.com"];
+// Sem host fixo da Qarvon: hosts extras de redirecionamento externo vêm de PUBLIC_FORMS_REDIRECT_HOSTS.
+const DEFAULT_HOSTS = ["cal.com", "app.cal.com"];
 export function allowedRedirectHosts(env: string | undefined = process.env.PUBLIC_FORMS_REDIRECT_HOSTS): string[] {
   const extra = (env ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
   return [...DEFAULT_HOSTS, ...extra];
@@ -45,6 +46,7 @@ export function validateForPublish(input: unknown, hosts = allowedRedirectHosts(
       if (u.protocol !== "https:" || !hosts.includes(u.hostname.toLowerCase())) errors.push("Redirecionamento externo fora da lista autorizada (https e host permitido).");
     } catch { errors.push("Informe a URL do agendamento externo."); }
   }
+  if (c.scheduling?.mode === "native" && !c.scheduling.bookingType) errors.push("Selecione o tipo de agendamento (destino pós-submissão).");
   return errors.length ? { ok: false, errors } : { ok: true, config: c };
 }
 

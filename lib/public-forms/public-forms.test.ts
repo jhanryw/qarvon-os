@@ -95,8 +95,13 @@ describe("isolamento por domínio", () => {
     expect(routeForHost("form.qarvon.com:443", "/f/sofa", pub)).toEqual({ action: "public" });
     expect(routeForHost("form.qarvon.com", "/api/forms/progress", pub)).toEqual({ action: "public" });
     expect(routeForHost("form.qarvon.com", "/api/forms/schedule", pub)).toEqual({ action: "public" });
-    for (const p of ["/clientes", "/financeiro/caixa", "/login", "/api/jobs/x", "/api/integrations/leads", "/dashboard", "/agendar/abc", "/api/contratos", "/", "/../etc"]) {
+    for (const p of ["/clientes", "/financeiro/caixa", "/login", "/api/jobs/x", "/api/integrations/leads", "/dashboard", "/agendar", "/agendar/a/b/c", "/agenda", "/agenda/tipos", "/configuracoes/agenda", "/api/booking/admin", "/api/contratos", "/", "/../etc"]) {
       expect(routeForHost("form.qarvon.com", p, pub)).toEqual({ action: "notfound" });
+    }
+  });
+  it("domínio público serve o agendamento nativo e nada administrativo", () => {
+    for (const p of ["/agendar/reuniao-comercial", `/agendar/${"a1".repeat(32)}`, "/agendar/gerenciar/" + "ab".repeat(32), "/api/booking/slots", "/api/booking/book", "/api/booking/manage"]) {
+      expect(routeForHost("form.qarvon.com", p, pub)).toEqual({ action: "public" });
     }
   });
   it("domínio administrativo mantém a autenticação", () => {

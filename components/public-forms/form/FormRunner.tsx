@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormConfig } from "@/lib/public-forms/forms";
 import type { AnswerValue } from "@/lib/public-forms/forms/answers";
 import { useFormMachine } from "@/lib/public-forms/hooks/useFormMachine";
@@ -12,6 +12,8 @@ import { QuestionScreen } from "./QuestionScreen";
 import { QualifiedScreen } from "./QualifiedScreen";
 import { QualificationPendingScreen } from "./QualificationPendingScreen";
 import { DisqualifiedScreen } from "./DisqualifiedScreen";
+import { SchedulingRedirectScreen } from "./SchedulingRedirectScreen";
+import { hasExternalScheduleTarget } from "@/lib/public-forms/hooks/useScheduleRedirect";
 import { toThemeVars } from "./theme";
 
 /**
@@ -68,6 +70,17 @@ export function FormRunner({ form }: { form: FormConfig }) {
     sendCalendarRedirect,
   });
 
+  // Agendamento nativo: concluído o formulário (respostas já persistidas e confirmadas), segue direto para os
+  // horários — sem tela intermediária e sem outro clique. Roda uma vez por montagem; falha mostra "tentar de novo".
+  const isNativeScheduling = form.scheduling?.mode === "native";
+  const autoScheduleRef = useRef(false);
+  useEffect(() => {
+    if (isNativeScheduling && context.state === "finished" && machine.sessionId && !autoScheduleRef.current) {
+      autoScheduleRef.current = true;
+      void handleScheduleClick();
+    }
+  }, [isNativeScheduling, context.state, machine.sessionId, handleScheduleClick]);
+
   const themeVars = toThemeVars(form.theme);
   const currentQuestion = form.questions[context.questionIndex];
 
@@ -111,12 +124,16 @@ export function FormRunner({ form }: { form: FormConfig }) {
         <DisqualifiedScreen screen={form.disqualifiedScreen} />
       )}
 
-      {context.state === "finished" && (
+      {context.state === "finished" && isNativeScheduling && (
+        <SchedulingRedirectScreen status={scheduleStatus} onRetry={() => void handleScheduleClick()} />
+      )}
+
+      {context.state === "finished" && !isNativeScheduling && (
         <QualifiedScreen
           screen={form.qualifiedScreen}
           status={scheduleStatus}
           onScheduleClick={() => void handleScheduleClick()}
-          hideSchedule={form.scheduling?.mode === "none"}
+          hideSchedule={form.scheduling?.mode === "none" || !hasExternalScheduleTarget(form)}
         />
       )}
     </div>

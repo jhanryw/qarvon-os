@@ -86,6 +86,8 @@ export interface FormConfig {
     mode: "external" | "native" | "none";
     /** Destino externo (https, host autorizado). */
     url?: string;
+    /** Slug do tipo de agendamento nativo (mode = native). */
+    bookingType?: string;
   };
   qualifiedScreen: {
     title: string;

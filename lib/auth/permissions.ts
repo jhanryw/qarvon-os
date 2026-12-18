@@ -13,6 +13,8 @@ const MATRIX = {
   "clients.write": ["ADMIN", "SALES"],
   "forms.manage": ["ADMIN"],
   "forms.responses": ["ADMIN", "SALES"],
+  "booking.manage": ["ADMIN"], // tipos de agendamento (RPC upsert_booking_type exige ADMIN)
+  "booking.view": ["ADMIN", "SALES"], // reservas públicas e reenvio ao Google
   growth: ["ADMIN", "SALES"],
   "growth.benchmarks": ["ADMIN"],
   "traffic.write": ["ADMIN", "SALES"],

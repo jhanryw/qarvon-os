@@ -24,7 +24,13 @@ export function normalizeHost(host: string | null): string {
 }
 
 // Caminhos públicos do próprio OS que nunca exigem sessão (comportamento anterior do proxy).
-const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|agendar)(\/|$)/;
+const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|api\/booking|agendar)(\/|$)/;
+
+// Agendamento público nativo: páginas /agendar/... e API de horários/reserva/gerenciamento. Nada além disso.
+export function isPublicBookingPath(pathname: string): boolean {
+  return /^\/agendar\/(?:[a-z0-9][a-z0-9-]{1,39}|[0-9a-f]{64}|(?:gerenciar|cancelar|reagendar)\/[A-Za-z0-9_-]{16,128})\/?$/.test(pathname)
+    || /^\/api\/booking\/(slots|book|manage)$/.test(pathname);
+}
 
 export function isPublicFormPath(pathname: string): boolean {
   return /^\/f\/[a-z0-9-]+\/?$/.test(pathname) || pathname === "/api/forms/progress" || pathname === "/api/forms/schedule";
@@ -47,7 +53,7 @@ export function routeForHost(hostHeader: string | null, pathname: string, public
   const onPublicHost = normalizeHost(hostHeader) === publicHost.split(":")[0];
   if (onPublicHost) {
     // domínio público: só formulários, a API de progresso e arquivos estáticos
-    if (isPublicFormPath(pathname)) return { action: "public" };
+    if (isPublicFormPath(pathname) || isPublicBookingPath(pathname)) return { action: "public" };
     if (STATIC_FILE.test(pathname)) return { action: "public" };
     const slug = pathname.replace(/^\/|\/$/g, "");
     if (SLUG.test(slug) && knownSlug(slug)) return { action: "rewrite", to: `/f/${slug}` };

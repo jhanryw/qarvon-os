@@ -21,6 +21,11 @@ function clampPast(iso: string | null | undefined, now: number): string | null {
   return Number.isFinite(t) ? new Date(Math.min(t, now)).toISOString() : null;
 }
 
+async function recordFailure(client: RpcClient, slug: string, reason: string): Promise<void> {
+  // sem dados pessoais: só slug e código; nunca lança
+  try { await client.rpc("record_form_ingest_failure", { p_slug: slug, p_reason: reason }); } catch { /* observabilidade não bloqueia */ }
+}
+
 export function createSupabaseSink(client: RpcClient, now: () => number = Date.now): FormEventSink {
   return {
     async accept(payload) {
@@ -28,9 +33,14 @@ export function createSupabaseSink(client: RpcClient, now: () => number = Date.n
       try {
         resolved = await resolveFormVersion(payload.form.slug, payload.session_id, payload.form.version, client);
       } catch {
+        await recordFailure(client, payload.form.slug, "lookup_error");
         throw new FormPersistenceError("lookup");
       }
-      if (!resolved) throw new FormNotAvailableError();
+      if (!resolved) {
+        // slug/versão não resolvidos (ex.: rótulo de versão divergente): antes era silencioso
+        await recordFailure(client, payload.form.slug, "version_not_resolved");
+        throw new FormNotAvailableError();
+      }
 
       const ev = evaluateAnswers(resolved.config, payload);
       const t = now();
@@ -64,7 +74,7 @@ export function createSupabaseSink(client: RpcClient, now: () => number = Date.n
       });
       if (error || !data) {
         // sem dados pessoais: só código
-        await Promise.resolve(client.rpc("record_form_ingest_failure", { p_slug: payload.form.slug, p_reason: "ingest_rpc_error" })).catch(() => undefined);
+        await recordFailure(client, payload.form.slug, "ingest_rpc_error");
         throw new FormPersistenceError("ingest");
       }
       const privacy = resolved.config.privacy;

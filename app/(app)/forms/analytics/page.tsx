@@ -2,7 +2,7 @@ import { requirePageAccess } from "@/lib/auth/require-permission";
 import { createClient } from "@/lib/supabase/server";
 import { FormsNav } from "../forms-nav";
 import { defaultRange, derive, GROUPS, pct, type AcqRow, type Group } from "@/lib/public-forms/analytics";
-import { getAcquiredClientsFinance, getAcquisition, getQuestionFunnel, INACTIVITY_HOURS } from "@/lib/public-forms/analytics-queries";
+import { getAcquiredClientsFinance, getAcquisition, getQuestionFunnel, getSchedulingFunnel, INACTIVITY_HOURS, type SchedulingFunnel } from "@/lib/public-forms/analytics-queries";
 
 export const dynamic = "force-dynamic";
 type Sp = Record<string, string | string[] | undefined>;
@@ -11,6 +11,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const GROUP_LABEL: Record<Group, string> = { total: "Total", form: "Formulário", version: "Versão", macro: "Macronicho", sub: "Subnicho", specialty: "Especialidade informada", campaign: "Campanha", adset: "Conjunto (utm_term)", ad: "Anúncio/criativo (utm_content)", source: "Origem" };
 const brl = (v: number | null) => (v === null ? "indisponível" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const n = (v: number | null | undefined) => (v === null || v === undefined ? "indisponível" : String(v));
+
+function schedCards(x: SchedulingFunnel | null): Array<[string, string, string?]> {
+  const na = "indisponível";
+  const v = (k: keyof SchedulingFunnel) => (x ? String(x[k]) : na);
+  const conv = x && x.completed > 0 ? `${Math.round((x.confirmed / x.completed) * 1000) / 10}%` : na;
+  return [
+    ["Encaminhados ao agendamento", v("forwarded")], ["Agendamentos iniciados (abriram a agenda)", v("opened")], ["Reuniões confirmadas (via formulário)", v("confirmed")],
+    ["Abandono: não abriu a agenda", v("abandoned_before_open")], ["Abandono: abriu e não agendou", v("abandoned_after_open")],
+    ["Conversão formulário → reunião", conv, x && x.completed === 0 ? "Sem formulários concluídos no recorte." : undefined],
+  ];
+}
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Sp> }) {
   await requirePageAccess("forms.manage");
@@ -36,12 +47,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   } catch { error = true; }
   const d = total ? derive(total) : null;
   const clients = total ? await getAcquiredClientsFinance(total.clients).catch(() => ({ received: null, ltv: null, note: "Falha ao consultar o financeiro." })) : null;
+  const sched = await getSchedulingFunnel(f).catch(() => null);
   const funnel = f.version ? await getQuestionFunnel(f.version, from, to).catch(() => null) : null;
   const cards: Array<[string, string, string?]> = total && d ? [
     ["Visitas registradas", "indisponível", "O formulário só registra a partir da 1ª interação."], ["Sessões iniciadas", n(total.sessions)], ["Contatos identificados", n(total.identified)],
     ["Formulários concluídos", n(total.completed)], ["Leads incompletos", n(total.incomplete_leads)], ["Qualificados", n(total.qualified)], ["Desqualificados", n(total.disqualified)],
     ["Abandonos (>" + INACTIVITY_HOURS + "h)", n(total.abandoned)], ["Em andamento", n(total.in_progress)],
     ["Agendamentos confirmados", n(total.scheduled)], ["Reuniões realizadas", n(total.attended)], ["Não comparecimentos", n(total.no_show)], ["Propostas enviadas", n(total.proposals_sent)], ["Contratos conquistados", n(total.won)],
+    ...schedCards(sched),
     ["Investimento em mídia", brl(d.spend), d.spendNote ?? undefined], ["CPL (por contato identificado)", brl(d.cpl)], ["Custo por lead qualificado", brl(d.costPerQualified)], ["Custo por reunião agendada", brl(d.costPerScheduled)],
     ["Custo por reunião realizada", brl(d.costPerAttended)], ["CAC de mídia", brl(d.cacMedia), "Gasto de mídia ÷ contratos conquistados."], ["CAC completo", "indisponível", "Custos comerciais e de equipe não são atribuídos por lead."],
     ["Ticket médio conquistado", brl(d.avgTicket), total.sold_n < total.won ? "Só negócios com valor total informado." : undefined], ["MRR adquirido", brl(d.mrr)],

@@ -33,7 +33,7 @@ export const formConfigSchema = z.object({
     // Eventos enviados também pelo servidor (CAPI), um a um, por formulário. Padrão: todos desligados.
     capiEvents: z.object({ lead: z.boolean().optional(), qualified: z.boolean().optional(), schedule: z.boolean().optional() }).optional(),
   }).optional(),
-  scheduling: z.object({ mode: z.enum(["external", "native", "none"]), url: z.string().url().max(500).optional() }).optional(),
+  scheduling: z.object({ mode: z.enum(["external", "native", "none"]), url: z.string().url().max(500).optional(), bookingType: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/).optional() }).optional(),
   qualifiedScreen: z.object({ title: z.string(), body: z.string(), buttonText: z.string() }),
 });
 

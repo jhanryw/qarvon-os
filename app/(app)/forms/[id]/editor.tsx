@@ -12,7 +12,7 @@ import { publishFormAction, restoreVersionAction, saveDraftAction, setFormDimens
 
 export interface VersionRow { id: string; version_number: number; label: string; status: string; published_at: string | null; created_at: string }
 interface Props {
-  formId: string; status: string; versions: VersionRow[]; sources: Array<{ id: string; name: string }>; publicHost: string;
+  formId: string; status: string; versions: VersionRow[]; sources: Array<{ id: string; name: string }>; bookingTypes: Array<{ slug: string; name: string; active: boolean }>; publicHost: string;
   initial: { name: string; slug: string; defaultSource: string | null; config: FormConfig; macro: string; sub: string; specialty: string };
 }
 
@@ -27,7 +27,7 @@ function newQuestion(type: Question["type"], existing: Question[]): Question {
 }
 const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (<label className="block text-xs text-foreground-secondary">{label}<div className="mt-1 text-sm text-foreground">{children}</div></label>);
 
-export function FormEditor({ formId, status, versions, sources, publicHost, initial }: Props) {
+export function FormEditor({ formId, status, versions, sources, bookingTypes, publicHost, initial }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [cfg, setCfg] = useState<FormConfig>(initial.config);
@@ -165,11 +165,19 @@ export function FormEditor({ formId, status, versions, sources, publicHost, init
           <Field label="Qualificado — botão"><Input value={cfg.qualifiedScreen.buttonText} onChange={(e) => edit((c) => { c.qualifiedScreen.buttonText = e.target.value; return c; })} /></Field>
           <Field label="Agendamento">
             <Select value={cfg.scheduling?.mode ?? "external"} onChange={(e) => edit((c) => { c.scheduling = { ...c.scheduling, mode: e.target.value as "external" | "native" | "none" }; return c; })}>
-              <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (agenda do OS, link do próprio lead)</option>
+              <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (tipo de agendamento da Agenda do OS)</option>
             </Select>
           </Field>
+          {cfg.scheduling?.mode === "native" && (
+            <Field label="Tipo de agendamento (destino pós-submissão)">
+              <Select value={cfg.scheduling.bookingType ?? ""} onChange={(e) => edit((c) => { c.scheduling = { mode: "native", bookingType: e.target.value || undefined }; return c; })}>
+                <option value="">Selecione…</option>
+                {bookingTypes.map((t) => <option key={t.slug} value={t.slug}>{t.name}{t.active ? "" : " (inativo)"} — /agendar/{t.slug}</option>)}
+              </Select>
+            </Field>
+          )}
           {cfg.scheduling?.mode === "external" && <Field label="URL externa (https, host autorizado)"><Input value={cfg.scheduling.url ?? ""} onChange={(e) => edit((c) => { c.scheduling = { mode: "external", url: e.target.value || undefined }; return c; })} /></Field>}
-          <p className="text-xs text-foreground-secondary">Clicar no botão registra apenas &quot;redirecionamento&quot;; não é reunião confirmada.</p>
+          <p className="text-xs text-foreground-secondary">No agendamento nativo o visitante vai direto aos horários assim que as respostas são gravadas. Só vira reunião quando o horário é confirmado.</p>
         </Section>
 
         <Section title="Versões">
