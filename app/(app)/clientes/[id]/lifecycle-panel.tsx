@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { deleteClientPermanentlyAction, getClientImpactAction, setClientLifecycleAction } from "@/lib/clients/lifecycle-actions";
+import { cancelFutureReceivablesAction, deleteClientPermanentlyAction, getClientImpactAction, setClientLifecycleAction } from "@/lib/clients/lifecycle-actions";
 import type { DeletionImpact } from "@/lib/clients/lifecycle";
 
 type Mode = "CLOSE" | "REOPEN" | "ARCHIVE" | "RESTORE" | "DELETE";
@@ -45,6 +45,11 @@ export function LifecyclePanel({ clientId, status, archived }: { clientId: strin
       const r = mode === "DELETE"
         ? await deleteClientPermanentlyAction({ clientId, reason })
         : await setClientLifecycleAction({ clientId, action: mode, reason, endedAt: data.get("endedAt") ?? "" });
+      if (r.status === "success" && mode === "CLOSE" && data.get("cancelFuture") === "on") {
+        const when = String(data.get("endedAt") || "") || new Date().toISOString().slice(0, 10);
+        const c = await cancelFutureReceivablesAction({ clientId, after: when });
+        if (c.status === "error") { setError(`Relacionamento encerrado, mas não foi possível cancelar as cobranças futuras: ${c.message ?? ""}`); return; }
+      }
       if (r.status === "success") { setMode(null); router.push(mode === "DELETE" ? "/clientes" : `/clientes/${clientId}`); router.refresh(); }
       else setError(r.message ?? "Não foi possível concluir a operação.");
     });
@@ -75,6 +80,12 @@ export function LifecyclePanel({ clientId, status, archived }: { clientId: strin
             {mode === "CLOSE" && (
               <label className="block text-sm">Data do encerramento (opcional, padrão hoje)
                 <Input name="endedAt" type="date" />
+              </label>
+            )}
+            {mode === "CLOSE" && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="cancelFuture" className="mt-1" />
+                Cancelar também as cobranças em aberto, sem nenhum pagamento, com vencimento após a data de encerramento (cobranças já pagas ou parcialmente pagas não são tocadas).
               </label>
             )}
             <label className="block text-sm">Motivo (obrigatório)
