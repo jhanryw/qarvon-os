@@ -1,4 +1,4 @@
-import { MetaApiError, isRetryableMetaError, type GraphApiErrorBody } from "@/lib/meta-marketing/errors";
+import { MetaApiError, isRetryableMetaError, isTooMuchDataError, type GraphApiErrorBody } from "@/lib/meta-marketing/errors";
 import type { RawAccountFunding } from "@/lib/ad-budget/meta";
 import type { RawAd, RawAdAccount, RawAdSet, RawCampaign, RawInsightRow } from "@/lib/meta-marketing/normalize";
 
@@ -18,6 +18,31 @@ const DEFAULT_MAX_DELAY_MS = 30_000;
 // segurança contra loop infinito caso a API devolva um `paging.next`
 // inconsistente (nunca confiar em dado externo sem limite, CLAUDE.md §5).
 const MAX_PAGES = 500;
+const INSIGHTS_PAGE_LIMIT = 100;
+const INSIGHTS_CHUNK_DAYS = { account: 31, campaign: 14, adset: 7, ad: 3 } as const;
+
+function addDaysIso(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/** Divide [since, until] (inclusive) em janelas de no máximo `days` dias. */
+export function splitDateRange(since: string, until: string, days: number): Array<{ since: string; until: string }> {
+  const out: Array<{ since: string; until: string }> = [];
+  let start = since;
+  while (start <= until) {
+    const end = addDaysIso(start, days - 1);
+    out.push({ since: start, until: end < until ? end : until });
+    start = addDaysIso(start, days);
+  }
+  return out;
+}
+function halve(since: string, until: string): [{ since: string; until: string }, { since: string; until: string }] {
+  const mid = addDaysIso(since, Math.floor(daysBetween(since, until) / 2));
+  return [{ since, until: mid }, { since: addDaysIso(mid, 1), until }];
+}
 
 export interface MetaMarketingClientConfig {
   accessToken: string;
@@ -228,14 +253,28 @@ export class MetaMarketingClient {
       .filter(Boolean)
       .join(",");
 
-    const url = this.buildUrl(`/${withAccountPrefixLocal(input.adAccountMetaId)}/insights`, {
-      level: input.level,
-      fields,
-      time_increment: 1,
-      time_range: JSON.stringify({ since: input.since, until: input.until }),
-      limit: 500,
+    // Janelas curtas (por nível) + divisão adaptativa: consulta diária em nível de anúncio sobre dezenas de
+    // dias é o caso clássico de timeout/"reduce the amount of data" da Meta. Sequencial: nunca concorrência
+    // na mesma conta.
+    const out: RawInsightRow[] = [];
+    for (const range of splitDateRange(input.since, input.until, INSIGHTS_CHUNK_DAYS[input.level])) {
+      out.push(...(await this.getInsightsRange(input.adAccountMetaId, input.level, fields, range.since, range.until)));
+    }
+    return out;
+  }
+
+  private async getInsightsRange(adAccountMetaId: string, level: string, fields: string, since: string, until: string): Promise<RawInsightRow[]> {
+    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/insights`, {
+      level, fields, time_increment: 1, time_range: JSON.stringify({ since, until }), limit: INSIGHTS_PAGE_LIMIT,
     });
-    return this.getAllPages<RawInsightRow>(url);
+    try {
+      return await this.getAllPages<RawInsightRow>(url);
+    } catch (error) {
+      const [a, b] = splitDateRange(since, until, 1).length > 1 ? halve(since, until) : [null, null];
+      if (!a || !b || !isTooMuchDataError(error)) throw error;
+      console.warn(`[meta-marketing] intervalo ${since}..${until} (${level}) excedeu o limite; dividindo`);
+      return [...(await this.getInsightsRange(adAccountMetaId, level, fields, a.since, a.until)), ...(await this.getInsightsRange(adAccountMetaId, level, fields, b.since, b.until))];
+    }
   }
 }
 

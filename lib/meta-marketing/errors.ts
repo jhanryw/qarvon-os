@@ -37,7 +37,8 @@ const CONNECTION_RESET_ERROR_CODE = 104;
 const INVALID_TOKEN_ERROR_CODE = 190;
 
 function isRetryableHttpStatus(status: number): boolean {
-  return status === 500 || status === 502 || status === 503 || status === 504;
+  // 0 = falha de rede (DNS/conexão/reset) — transitória, tenta de novo com backoff
+  return status === 0 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 export function isRetryableMetaError(error: MetaApiError): boolean {
@@ -133,4 +134,11 @@ export function toAppError(error: unknown, fallbackMessage: string, operation = 
     return logAndReturn("META_API_ERROR", "Tempo limite excedido ao chamar a Meta Marketing API.");
   }
   return logAndReturn("META_API_ERROR", fallbackMessage);
+}
+
+/** A Meta recusou/estourou por volume (code 1 "reduce the amount of data", HTTP 500 genérico): dividir o intervalo resolve. */
+export function isTooMuchDataError(error: unknown): boolean {
+  if (error instanceof Error && error.name === "AbortError") return true;
+  if (!(error instanceof MetaApiError)) return false;
+  return error.graphError?.code === 1 || /reduce the amount of data/i.test(error.message);
 }

@@ -409,8 +409,18 @@ export async function syncAdAccountMetrics(
     metaIdMap(supabase, "ads", organizationId, adAccount.id),
   ]);
 
+  // Falha em um nível não descarta os demais: o que já foi gravado fica, e o erro é levantado no fim.
+  const failedLevels: string[] = [];
+  let lastError: unknown = null;
   for (const { level, entityType } of LEVELS) {
-    const raw = await client.getInsights({ adAccountMetaId: adAccount.meta_account_id, level, since, until });
+    let raw;
+    try {
+      raw = await client.getInsights({ adAccountMetaId: adAccount.meta_account_id, level, since, until });
+    } catch (error) {
+      failedLevels.push(level);
+      lastError = error;
+      continue;
+    }
     const rows = raw
       .map(normalizeInsightRow)
       .map((row) => ({
@@ -447,10 +457,18 @@ export async function syncAdAccountMetrics(
       dbFail("syncAdAccountMetrics", `Falha ao sincronizar métricas (nível ${level}).`, error);
     }
   }
+  if (failedLevels.length > 0) {
+    if (failedLevels.length === LEVELS.length) throw lastError;
+    throw new AppError("META_API_ERROR", `Sincronização parcial: falhou nos níveis ${failedLevels.join(", ")}; os demais foram gravados.`);
+  }
 }
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function maxIso(a: string, b: string): string {
+  return a > b ? a : b;
 }
 
 function addDays(date: string, days: number): string {
@@ -533,7 +551,8 @@ export async function runIncrementalSync(adAccountId: string, trusted?: TrustedS
     const lastSynced = adAccount.last_synced_at
       ? dateInTimezone(organizationTimezone, new Date(adAccount.last_synced_at))
       : today;
-    const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
+    // Teto de 90 dias: sem ele, falhas repetidas (last_synced_at não avança) fazem a janela crescer e piorar o timeout.
+    const since = maxIso(addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS), addDays(today, -HISTORICAL_CHUNK_DAYS));
     await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
 
     await syncAccountFunding(supabase, organizationId, adAccount, client);
