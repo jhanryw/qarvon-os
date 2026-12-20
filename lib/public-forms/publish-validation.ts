@@ -38,6 +38,9 @@ export function validateForPublish(input: unknown, hosts = allowedRedirectHosts(
       if (q.options.every((o) => o.disqualifies)) errors.push(`Todas as alternativas de "${q.question}" desqualificam.`);
     }
   }
+  // Sem estas duas perguntas o lead não é criado no CRM (sessão fica SKIPPED_NO_PHONE) — bloquear antes de publicar.
+  if (!c.questions.some((q) => q.id === "name" && q.type === "text")) errors.push("Falta a pergunta de nome (id 'name'): sem ela o lead não é criado no CRM.");
+  if (!c.questions.some((q) => q.id === "whatsapp" && q.type === "phone")) errors.push("Falta a pergunta de WhatsApp (id 'whatsapp', tipo telefone): sem ela o lead não é criado no CRM.");
   if (phones > 1 || igs > 1) errors.push("No máximo uma pergunta de WhatsApp e uma de Instagram.");
   if (c.privacy && !c.privacy.noticeText.trim()) errors.push("Informe o texto do aviso de privacidade.");
   if (c.scheduling?.mode === "external") {

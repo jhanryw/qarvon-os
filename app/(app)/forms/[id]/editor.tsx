@@ -167,12 +167,14 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
           <Field label="Qualificado — texto"><Textarea value={cfg.qualifiedScreen.body} onChange={(e) => edit((c) => { c.qualifiedScreen.body = e.target.value; return c; })} /></Field>
           <Field label="Qualificado — botão"><Input value={cfg.qualifiedScreen.buttonText} onChange={(e) => edit((c) => { c.qualifiedScreen.buttonText = e.target.value; return c; })} /></Field>
           <Field label="Agendamento">
-            <Select value={cfg.scheduling?.mode ?? "external"} onChange={(e) => edit((c) => { c.scheduling = { ...c.scheduling, mode: e.target.value as "external" | "native" | "none" }; return c; })}>
+            <Select value={cfg.scheduling?.mode ?? "none"} onChange={(e) => edit((c) => { c.scheduling = { ...c.scheduling, mode: e.target.value as "external" | "native" | "none" }; return c; })}>
               <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (tipo de agendamento da Agenda do OS)</option>
             </Select>
           </Field>
           {cfg.scheduling?.mode === "native" && (
             <Field label="Tipo de agendamento (destino pós-submissão)">
+              {bookingTypes.length === 0 && <p className="mb-1 text-xs text-danger">Nenhum tipo de agendamento cadastrado. Crie um em Agenda → Tipos (e aplique a migration 20270110100000) antes de publicar.</p>}
+              {cfg.scheduling.bookingType && bookingTypes.find((t) => t.slug === cfg.scheduling?.bookingType)?.active === false && <p className="mb-1 text-xs text-danger">Este tipo está inativo: ative-o em Agenda → Tipos.</p>}
               <Select value={cfg.scheduling.bookingType ?? ""} onChange={(e) => edit((c) => { c.scheduling = { mode: "native", bookingType: e.target.value || undefined }; return c; })}>
                 <option value="">Selecione…</option>
                 {bookingTypes.map((t) => <option key={t.slug} value={t.slug}>{t.name}{t.active ? "" : " (inativo)"} — /agendar/{t.slug}</option>)}

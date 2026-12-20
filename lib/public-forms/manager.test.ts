@@ -17,6 +17,12 @@ describe("validação de publicação", () => {
     for (const f of listStaticForms()) expect(validateForPublish(clone(f), HOSTS).ok, f.slug).toBe(true);
     expect(validateForPublish(blankForm("novo", "Novo"), HOSTS).ok).toBe(true);
   });
+  it("exige nome e WhatsApp (sem eles o lead não é criado)", () => {
+    const noWa = blankForm("n", "N"); noWa.questions = noWa.questions.filter((q) => q.id !== "whatsapp");
+    expect(validateForPublish(noWa, HOSTS).ok).toBe(false);
+    const noName = blankForm("n", "N"); noName.questions = noName.questions.filter((q) => q.id !== "name");
+    expect(validateForPublish(noName, HOSTS).ok).toBe(false);
+  });
   it("bloqueia configurações inválidas", () => {
     const b = (fn: (c: FormConfig) => void) => { const c = blankForm("n", "N"); fn(c); return validateForPublish(c, HOSTS); };
     expect(b((c) => { c.questions = []; }).ok).toBe(false);

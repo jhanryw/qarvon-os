@@ -76,3 +76,17 @@ export async function dispatchFormMetaEvent(params: { leadId: string; milestone:
     return "failed";
   }
 }
+
+/** Reenvia marcos FAILED (≤ 5 tentativas). Idempotente: o event_id é determinístico e SENT nunca reenvia. */
+export async function retryFailedFormMetaEvents(limit = 50): Promise<{ organizationId: string; processed: number }[]> {
+  if (!formMetaEventsEnabled()) return [];
+  const db = createAdminClient() as unknown as Db;
+  const { data } = await (db.from("form_meta_events").select("organization_id, lead_id, milestone, attempts").eq("status", "FAILED").limit(limit * 4) as unknown as PromiseLike<{ data: Row[] | null }>);
+  const rows = (data ?? []).filter((r) => Number(r.attempts) < 5 && r.lead_id).slice(0, limit);
+  const perOrg = new Map<string, number>();
+  for (const r of rows) {
+    await dispatchFormMetaEvent({ leadId: String(r.lead_id), milestone: r.milestone as FormMilestone });
+    perOrg.set(String(r.organization_id), (perOrg.get(String(r.organization_id)) ?? 0) + 1);
+  }
+  return [...perOrg].map(([organizationId, processed]) => ({ organizationId, processed }));
+}

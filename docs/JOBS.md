@@ -6,6 +6,7 @@ O Qarvon OS não agenda nada sozinho: um agendador externo chama três endpoints
 |---|---|---|---|
 | `meta-marketing-sync` (sincroniza e avalia alertas) | `/api/jobs/meta-marketing-sync` | `META_MARKETING_SYNC_SECRET` | a cada hora (`0 * * * *`) |
 | `financial-generation` | `/api/jobs/financial-generation` | `FINANCIAL_JOBS_SECRET` | 1x/dia (`0 9 * * *` UTC = 06:00 em Fortaleza) |
+| `form-capi-retry` (reenvia eventos CAPI com falha) | `/api/jobs/form-capi-retry` | `FINANCIAL_JOBS_SECRET` | a cada 15 min (`*/15 * * * *`) |
 | `production-recurrence` | `/api/jobs/production-recurrence` | `PRODUCTION_JOBS_SECRET` | 1x/dia (`0 9 * * *` UTC) |
 
 Variáveis opcionais: `META_MARKETING_SYNC_INTERVAL_MINUTES` (60), `META_MARKETING_SYNC_CONCURRENCY` (2). Gerar segredos com `openssl rand -hex 32`. Confirme o fuso do agendador: o cron pode estar em UTC.

@@ -78,6 +78,16 @@ export async function publishFormAction(formId: string) {
     if (!data.has_draft) return fail({ message: "QARVON_NO_DRAFT" });
     const v = validateForPublish(data.config);
     if (!v.ok) return { status: "error", message: "A configuração não pode ser publicada.", errors: v.errors };
+    if (v.config.scheduling?.mode === "native") {
+      const { data: bt } = await client.from("booking_types").select("slug, active").eq("slug", v.config.scheduling.bookingType ?? "").maybeSingle();
+      if (!bt) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["O tipo de agendamento selecionado não existe. Crie-o em Agenda → Tipos."] };
+      if (!bt.active) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["O tipo de agendamento selecionado está inativo. Ative-o em Agenda → Tipos."] };
+    }
+    const tr = v.config.tracking;
+    if (tr?.metaPixelId && Object.values(tr.capiEvents ?? {}).some(Boolean)) {
+      const { data: mi } = await client.from("meta_integrations").select("pixel_id, active").maybeSingle();
+      if (!mi?.active || mi.pixel_id !== tr.metaPixelId) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["Eventos de servidor (CAPI) exigem que o Pixel do formulário seja o mesmo da integração Meta da organização (Configurações → Integrações, ativa). Corrija o Pixel ou desligue os eventos de servidor."] };
+    }
     const { error: e2 } = await client.rpc("publish_form_draft", { p_form_id: formId, p_expected_hash: data.content_hash });
     revalidatePath(`/forms/${formId}`);
     return e2 ? fail(e2) : { status: "success", criteria: qualificationCriteria(v.config) };
