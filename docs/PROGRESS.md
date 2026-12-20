@@ -3682,3 +3682,6 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 - Agendamento nativo: tipos de agendamento (Agenda → Tipos), página pública `/agendar/<tipo>` (com ou sem formulário), disponibilidade real (OS + Google, intervalos de segurança, exceções, limite diário, fuso), reserva atômica e idempotente, convite pelo Google Calendar, estados explícitos de sincronização com reenvio, cancelar/reagendar pelo visitante e pelo OS, funil no Analytics, coluna de agendamento em Respostas. Doc: `docs/stabilization-2027/14-agendamento-nativo.md`. Migration `20270110100000`.
 - Causa da submissão que não apareceu em Respostas: **não confirmada** (aguarda `13_diagnostico_forms_submissao.sql`).
 - Não alterado nesta rodada (sem evidência nova): dashboard/clientes, contratos, financeiro, tráfego/Meta, produção, cockpit, Santtorini — dependem dos diagnósticos já pedidos e da homologação em produção.
+
+## Forms — slug e URL canônica (2026-12-20)
+- Slug sugerido a partir do nome, normalizado (acentos/espaços/hífens), validado (vazio, formato, reservados) na UI e no servidor; link copiado/publicado agora é `https://form.qarvon.com/f/{slug}` (`lib/public-forms/slug.ts`). Sem migration. Homologação em produção pendente.
