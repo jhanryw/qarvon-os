@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formConfigSchema } from "@/lib/public-forms/config-schema";
 import { qualificationCriteria, validateForPublish } from "@/lib/public-forms/publish-validation";
+import { validateFormSlug } from "@/lib/public-forms/slug";
 import { blankForm } from "@/lib/public-forms/template";
 import { importStaticForms } from "@/lib/public-forms/import";
 import type { RpcClient } from "@/lib/public-forms/repository";
@@ -31,7 +32,7 @@ function fail(error: { message: string } | null | undefined): ActionResult {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPCs novas fora de types/database.ts
 const db = async () => (await createClient()) as any;
-const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,60}$/, "Slug inválido (minúsculas, números e hífen).");
+const slugSchema = z.string().superRefine((v, ctx) => { const m = validateFormSlug(v); if (m) ctx.addIssue({ code: "custom", message: m }); });
 const uuid = z.string().uuid();
 const name = z.string().trim().min(1, "Informe o nome.").max(100);
 

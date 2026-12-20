@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formPublicUrl, slugifyForm, validateFormSlug } from "@/lib/public-forms/slug";
 import { createFormAction, duplicateFormAction, importFormsAction, setFormStateAction } from "@/lib/public-forms/manager";
 
 export interface FormRow { id: string; slug: string; name: string; status: "DRAFT" | "PUBLISHED" | "ARCHIVED"; published_version_id: string | null; sessions: number }
@@ -16,6 +17,8 @@ export function FormsTable({ rows, publicHost }: { rows: FormRow[]; publicHost: 
   const [msg, setMsg] = useState<string | null>(null);
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const slugError = slug ? validateFormSlug(slug) : null;
 
   function act(fn: () => Promise<{ status: string; message?: string; id?: string }>, openNew = false) {
     start(async () => {
@@ -24,14 +27,14 @@ export function FormsTable({ rows, publicHost }: { rows: FormRow[]; publicHost: 
       if (r.status === "success") { if (openNew && r.id) router.push(`/forms/${r.id}`); else router.refresh(); }
     });
   }
-  const link = (f: FormRow) => `https://${publicHost}/${f.slug}`;
+  const link = (f: FormRow) => formPublicUrl(publicHost, f.slug);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
-        <div><label className="text-xs text-foreground-secondary">Nome interno</label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Captação ..." /></div>
-        <div><label className="text-xs text-foreground-secondary">Slug</label><Input value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} placeholder="meu-formulario" /></div>
-        <Button disabled={pending} onClick={() => act(() => createFormAction({ slug, name }), true)}>Criar formulário</Button>
+        <div><label className="text-xs text-foreground-secondary">Nome interno</label><Input value={name} onChange={(e) => { setName(e.target.value); if (!slugTouched) setSlug(slugifyForm(e.target.value)); }} placeholder="Ex.: Captação ..." /></div>
+        <div><label className="text-xs text-foreground-secondary">Slug</label><Input value={slug} onChange={(e) => { setSlugTouched(true); setSlug(e.target.value); }} onBlur={() => setSlug(slugifyForm(slug))} placeholder="meu-formulario" />{slug && <p className={`mt-1 text-xs ${slugError ? "text-danger" : "text-foreground-secondary"}`}>{slugError ?? formPublicUrl(publicHost, slug)}</p>}</div>
+        <Button disabled={pending || !!slugError || !slug || !name.trim()} onClick={() => act(() => createFormAction({ slug, name }), true)}>Criar formulário</Button>
         <Button variant="secondary" disabled={pending} onClick={() => start(async () => { const r = await importFormsAction(); setMsg(r.status === "success" ? (r.results ?? []).map((x) => `${x.slug}: ${x.result}`).join(" · ") : (r.message ?? "Erro")); router.refresh(); })}>Importar formulários do código</Button>
       </div>
       {msg && <p role="status" className="text-sm text-foreground-secondary">{msg}</p>}

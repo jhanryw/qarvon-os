@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChoiceOption, FormConfig, Question } from "@/lib/public-forms/forms";
 import { qualificationCriteria } from "@/lib/public-forms/publish-validation";
+import { formPublicUrl, slugifyForm, validateFormSlug } from "@/lib/public-forms/slug";
 import { publishFormAction, restoreVersionAction, saveDraftAction, setFormDimensionsAction } from "@/lib/public-forms/manager";
 
 export interface VersionRow { id: string; version_number: number; label: string; status: string; published_at: string | null; created_at: string }
@@ -45,6 +46,8 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
   const setQ = (i: number, fn: (q: Question) => void) => edit((c) => { fn(c.questions[i]); return c; });
 
   const save = (after?: () => void) => start(async () => {
+    const slugErr = validateFormSlug(slug);
+    if (slugErr) { setMsg({ text: slugErr }); return; }
     await setFormDimensionsAction(formId, { macro: dims.macro, sub: dims.sub, specialtyQuestionId: dims.specialty });
     const r = await saveDraftAction(formId, { config: cfg, name, slug, defaultSource: source || null });
     setMsg({ text: r.status === "success" ? "Rascunho salvo." : (r.message ?? "Erro"), errors: r.errors });
@@ -52,7 +55,7 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
   });
   const publish = () => save(() => start(async () => {
     const r = await publishFormAction(formId);
-    setMsg({ text: r.status === "success" ? `Publicado. Link: https://${publicHost}/${slug}` : (r.message ?? "Erro"), errors: r.errors });
+    setMsg({ text: r.status === "success" ? `Publicado. Link: ${formPublicUrl(publicHost, slug)}` : (r.message ?? "Erro"), errors: r.errors });
     if (r.status === "success") router.refresh();
   }));
 
@@ -71,7 +74,7 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
 
         <Section title="Geral">
           <Field label="Nome interno"><Input value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} /></Field>
-          <Field label="Slug (travado após a 1ª publicação)"><Input value={slug} onChange={(e) => { setSlug(e.target.value.toLowerCase()); setDirty(true); }} /></Field>
+          <Field label="Slug (travado após a 1ª publicação)"><Input value={slug} onChange={(e) => { setSlug(e.target.value); setDirty(true); }} onBlur={() => setSlug(slugifyForm(slug))} />{validateFormSlug(slug) ? <p className="mt-1 text-xs text-danger">{validateFormSlug(slug)}</p> : <p className="mt-1 break-all text-xs text-foreground-secondary">{formPublicUrl(publicHost, slug)}</p>}</Field>
           <Field label="Nicho"><Input value={cfg.niche} onChange={(e) => edit((c) => ({ ...c, niche: e.target.value }))} /></Field>
           <Field label="Origem padrão do lead (fonte)"><Select value={source} onChange={(e) => { setSource(e.target.value); setDirty(true); }}><option value="">Formulário Qarvon (padrão)</option>{sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
           <div className="grid grid-cols-3 gap-2">
