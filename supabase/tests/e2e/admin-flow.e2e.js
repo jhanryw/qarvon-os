@@ -9,7 +9,7 @@ const APP = process.env.E2E_APP_PORT || 3100;
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.E2E_CHROME || undefined });
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
-  const session = { access_token: keys.user, refresh_token: "x", expires_at: 4102444800, expires_in: 3600, token_type: "bearer", user: { id: "00000000-0000-0000-0000-0000000000a1", email: "owner@e2e.test", aud: "authenticated" } };
+  const session = { access_token: keys.user, refresh_token: "x", expires_at: 4102444800, expires_in: 3600, token_type: "bearer", user: { id: "00000000-0000-4000-8000-0000000000a1", email: "owner@e2e.test", aud: "authenticated" } };
   await ctx.addCookies([{ name: "sb-127-auth-token", value: "base64-" + Buffer.from(JSON.stringify(session)).toString("base64url"), domain: "127.0.0.1", path: "/" }]);
   const p = await ctx.newPage();
   await p.goto(`http://127.0.0.1:${APP}/forms`);

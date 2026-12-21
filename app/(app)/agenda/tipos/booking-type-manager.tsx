@@ -20,7 +20,8 @@ interface Profile { id: string; name: string; googleConnected: boolean }
 
 const DAYS = [["1", "Segunda"], ["2", "Terça"], ["3", "Quarta"], ["4", "Quinta"], ["5", "Sexta"], ["6", "Sábado"], ["0", "Domingo"]] as const;
 const blank = (ownerId: string): TypeRow => ({ id: "", slug: "", name: "", description: "", owner_profile_id: ownerId, duration_minutes: 30, weekly_hours: { "1": [["09:00", "12:00"], ["14:00", "18:00"]], "2": [["09:00", "12:00"], ["14:00", "18:00"]], "3": [["09:00", "12:00"], ["14:00", "18:00"]], "4": [["09:00", "12:00"], ["14:00", "18:00"]], "5": [["09:00", "12:00"], ["14:00", "18:00"]] }, buffer_before_minutes: 0, buffer_after_minutes: 10, min_notice_hours: 12, max_days_ahead: 30, slot_interval_minutes: 30, daily_limit: null, timezone: "America/Sao_Paulo", modality: "ONLINE", location: "", create_meet: true, event_title_template: "Reunião Qarvon — {{invitee_name}}", active: true, exceptions: [] });
-const num = (v: string) => (v === "" ? 0 : Number(v));
+// Campo apagado fica vazio (nunca vira 0): o servidor pede o valor em vez de validar um zero inexistente.
+const num = (v: string): number => (v === "" ? ("" as unknown as number) : Number(v));
 
 export function BookingTypeManager({ types, profiles, publicHost }: { types: TypeRow[]; profiles: Profile[]; publicHost: string }) {
   const [editing, setEditing] = useState<TypeRow | null>(null);
@@ -120,7 +121,7 @@ export function BookingTypeManager({ types, profiles, publicHost }: { types: Typ
               <div><Label htmlFor="bt-si">Intervalo entre horários (min)</Label><Input id="bt-si" type="number" value={editing.slot_interval_minutes} onChange={(e) => set("slot_interval_minutes", num(e.target.value))} /></div>
               <div><Label htmlFor="bt-mn">Antecedência mínima (h)</Label><Input id="bt-mn" type="number" value={editing.min_notice_hours} onChange={(e) => set("min_notice_hours", num(e.target.value))} /></div>
               <div><Label htmlFor="bt-md">Limite de dias futuros</Label><Input id="bt-md" type="number" value={editing.max_days_ahead} onChange={(e) => set("max_days_ahead", num(e.target.value))} /></div>
-              <div><Label htmlFor="bt-dl">Limite diário (opcional)</Label><Input id="bt-dl" type="number" value={editing.daily_limit ?? ""} onChange={(e) => set("daily_limit", e.target.value === "" ? null : num(e.target.value))} /></div>
+              <div><Label htmlFor="bt-dl">Limite diário (opcional)</Label><Input id="bt-dl" type="number" value={editing.daily_limit ?? ""} onChange={(e) => set("daily_limit", e.target.value === "" ? null : Number(e.target.value))} /></div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">

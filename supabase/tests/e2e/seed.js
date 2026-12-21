@@ -4,7 +4,7 @@ const W = process.argv[2], secret = process.env.E2E_JWT_SECRET;
 const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const mk = (claims) => { const h = b({ alg: "HS256", typ: "JWT" }) + "." + b({ iss: "e2e", exp: 4102444800, ...claims }); return h + "." + c.createHmac("sha256", secret).update(h).digest("base64url"); };
 fs.writeFileSync(W + "/keys.json", JSON.stringify({ service: mk({ role: "service_role" }), anon: mk({ role: "anon" }),
-  user: mk({ role: "authenticated", aud: "authenticated", sub: "00000000-0000-0000-0000-0000000000a1", email: "owner@e2e.test" }) }));
+  user: mk({ role: "authenticated", aud: "authenticated", sub: "00000000-0000-4000-8000-0000000000a1", email: "owner@e2e.test" }) }));
 const cfg = { id: "e2e-form", slug: "e2e-form", niche: "E2E", version: "draft",
   theme: { primaryColor: "#0a7", primaryColorHover: "#085", onPrimaryColor: "#fff" },
   cover: { headline: "E2E", subtitle: "s", bullets: ["a"], qualificationFooter: "f", buttonText: "Começar" },
@@ -15,7 +15,7 @@ const cfg = { id: "e2e-form", slug: "e2e-form", niche: "E2E", version: "draft",
   disqualifiedScreen: { title: "Obrigado", body: "Não é o momento." }, qualifiedScreen: { title: "Perfeito", body: "Agende", buttonText: "Agendar" },
   scheduling: { mode: "native", bookingType: "diagnostico" } };
 const days = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), [["09:00", "17:00"]]]));
-const O = "00000000-0000-0000-0000-000000000001", U = "00000000-0000-0000-0000-0000000000a1";
+const O = "00000000-0000-0000-0000-000000000001", U = "00000000-0000-4000-8000-0000000000a1";
 console.log(`
 insert into public.organizations (id, name) values ('${O}','Qarvon E2E');
 insert into auth.users (id,email) values ('${U}','owner@e2e.test');

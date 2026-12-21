@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { schedulingErrorMessage } from "@/lib/scheduling/validation-messages";
 import {
   createAppointmentSchema,
   updateAppointmentSchema,
@@ -66,7 +67,7 @@ export async function createAppointmentAction(input: unknown): Promise<Appointme
     return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+      return { status: "error", message: schedulingErrorMessage(error) };
     }
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("createAppointmentAction: erro inesperado", error);
@@ -83,7 +84,7 @@ export async function updateAppointmentAction(input: unknown): Promise<Appointme
     return { status: "success", appointment, notice: "notice" in sync ? sync.notice : undefined };
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+      return { status: "error", message: schedulingErrorMessage(error) };
     }
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("updateAppointmentAction: erro inesperado", error);
@@ -100,7 +101,7 @@ export async function cancelAppointmentAction(input: unknown): Promise<Appointme
     return { status: "success", appointment, notice: "notice" in sync ? sync.notice : undefined };
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+      return { status: "error", message: schedulingErrorMessage(error) };
     }
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("cancelAppointmentAction: erro inesperado", error);
@@ -145,7 +146,7 @@ export async function upsertCommercialAvailabilityRulesAction(input: unknown): P
     return { status: "success", rules };
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+      return { status: "error", message: schedulingErrorMessage(error) };
     }
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     console.error("upsertCommercialAvailabilityRulesAction: erro inesperado", error);
@@ -190,7 +191,7 @@ export async function scheduleRecordingAction(input: unknown): Promise<Appointme
     const sync = appointment.google_event_id ? await updateAppointmentOnGoogle(appointment) : await syncAppointmentToGoogle(appointment);
     return { status: "success", appointment, notice: sync.notice };
   } catch (error) {
-    if (error instanceof z.ZodError) return { status: "error", message: error.issues[0]?.message ?? "Dados inválidos." };
+    if (error instanceof z.ZodError) return { status: "error", message: schedulingErrorMessage(error) };
     if (error instanceof AppError) return { status: "error", message: friendlyMessage(error) };
     throw error;
   }

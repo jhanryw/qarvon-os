@@ -42,7 +42,7 @@ sleep 3
 
 echo "# fluxo de sincronização Meta (código real do OS × PostgREST/Postgres descartáveis; só a API da Meta é simulada)"
 cd "$ROOT"
-E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts 2>&1 | tail -40
+E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts 2>&1 | tail -120
 [ "${E2E_ONLY:-}" = sync ] && exit 0
 
 echo "# app (next build + start) — TODAS as variáveis externas fixadas; nada de produção/Google/Meta/e-mail"

@@ -9,24 +9,28 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getValidGoogleAccessToken } from "@/lib/google/connection";
 import { getGoogleFreeBusy } from "@/lib/google/calendar";
 import { syncBooking } from "@/lib/scheduling/booking-sync";
+import { schedulingErrorMessage } from "@/lib/scheduling/validation-messages";
 
 export interface AdminActionResult { status: "success" | "error"; message?: string }
 
+// Campo numérico: vazio/nulo vira "ausente" (nunca zero) para a mensagem pedir o valor, em vez de acusar "mínimo 5".
+const toNumber = (v: unknown) => (v === "" || v === null || v === undefined ? undefined : Number(v));
+const intField = (min: number, max: number) => z.preprocess(toNumber, z.number().int().min(min).max(max));
 const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
 const typeSchema = z.object({
   id: z.string().uuid().nullable(),
-  slug: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,39}$/, "Endereço: 2 a 40 caracteres (minúsculas, números e hífen)."),
-  name: z.string().trim().min(2, "Informe o nome da reunião.").max(120),
+  slug: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
+  name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(600).optional().nullable(),
-  ownerProfileId: z.string().uuid("Selecione o responsável."),
-  durationMinutes: z.coerce.number().int().min(5).max(480),
+  ownerProfileId: z.string().uuid(),
+  durationMinutes: intField(5, 480),
   weeklyHours: z.record(z.string().regex(/^[0-6]$/), z.array(z.tuple([hhmm, hhmm])).max(6)),
-  bufferBeforeMinutes: z.coerce.number().int().min(0).max(240),
-  bufferAfterMinutes: z.coerce.number().int().min(0).max(240),
-  minNoticeHours: z.coerce.number().int().min(0).max(720),
-  maxDaysAhead: z.coerce.number().int().min(1).max(365),
-  slotIntervalMinutes: z.coerce.number().int().min(5).max(480),
-  dailyLimit: z.coerce.number().int().min(1).max(100).nullable().optional(),
+  bufferBeforeMinutes: intField(0, 240),
+  bufferAfterMinutes: intField(0, 240),
+  minNoticeHours: intField(0, 720),
+  maxDaysAhead: intField(1, 365),
+  slotIntervalMinutes: intField(5, 480),
+  dailyLimit: z.preprocess((v) => (v === "" ? null : toNumber(v)), z.number().int().min(1).max(100).nullable().optional()),
   timezone: z.string().trim().min(3).max(60),
   modality: z.enum(["ONLINE", "IN_PERSON"]),
   location: z.string().trim().max(300).optional().nullable(),
@@ -43,7 +47,7 @@ export async function saveBookingTypeAction(input: unknown): Promise<AdminAction
   const { profile } = await getTenantContext();
   if (!can(profile.role, "booking.manage")) return { status: "error", message: "Apenas administradores configuram tipos de agendamento." };
   const parsed = typeSchema.safeParse(input);
-  if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  if (!parsed.success) return { status: "error", message: schedulingErrorMessage(parsed.error) };
   const v = parsed.data;
   if (!validTimezone(v.timezone)) return { status: "error", message: "Fuso horário inválido." };
   for (const ranges of Object.values(v.weeklyHours)) for (const [a, b] of ranges) if (a >= b) return { status: "error", message: "Em cada intervalo de atendimento o início deve ser anterior ao fim." };

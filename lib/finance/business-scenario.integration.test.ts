@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.user }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 const ORG = "00000000-0000-0000-0000-000000000001";
 vi.mock("@/lib/auth/tenant-context", () => ({
-  getTenantContext: async () => ({ organizationId: ORG, organization: { timezone: "America/Sao_Paulo" }, profile: { id: "00000000-0000-0000-0000-0000000000a1", role: "ADMIN" } }),
+  getTenantContext: async () => ({ organizationId: ORG, organization: { timezone: "America/Sao_Paulo" }, profile: { id: "00000000-0000-4000-8000-0000000000a1", role: "ADMIN" } }),
 }));
 
 describe.skipIf(!live)("cenário financeiro/comercial representativo (banco real descartável)", () => {
@@ -130,7 +130,7 @@ describe.skipIf(!live)("cenário financeiro/comercial representativo (banco real
     const { getCockpitSnapshot } = await import("@/lib/cockpit/queries");
     // sem concessão (executive_access) o Cockpit é negado — a regra vale também para ADMIN
     await expect(getCockpitSnapshot(undefined, new Date("2026-12-20T15:00:00Z"))).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await admin.from("executive_access").upsert({ profile_id: "00000000-0000-0000-0000-0000000000a1", organization_id: ORG });
+    await admin.from("executive_access").upsert({ profile_id: "00000000-0000-4000-8000-0000000000a1", organization_id: ORG });
     const snap = await getCockpitSnapshot(undefined, new Date("2026-12-20T15:00:00Z"));
     const all = snap.sections.flatMap((x) => x.indicators);
     expect(all.length).toBeGreaterThan(5);
