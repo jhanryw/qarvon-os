@@ -19,7 +19,8 @@ import {
   deleteAdAccountMetrics,
 } from "@/lib/meta-marketing/mutations";
 import { listSyncLogForAccount } from "@/lib/meta-marketing/queries";
-import { runHistoricalImport, runIncrementalSync } from "@/lib/meta-marketing/sync";
+import { after } from "next/server";
+import { requestManualSync, runHistoricalImport, runIncrementalSync } from "@/lib/meta-marketing/sync";
 import type { AdAccount, SyncLog } from "@/lib/meta-marketing/types";
 
 interface ActionResult<T = undefined> {
@@ -135,14 +136,16 @@ export async function unlinkAdAccountFromClientAction(
   }
 }
 
-export async function triggerManualSyncAction(adAccountId: string): Promise<ActionResult<SyncLog>> {
+export async function triggerManualSyncAction(adAccountId: string): Promise<ActionResult<{ requested: true }>> {
   try {
     await requirePermission("traffic.write");
-    const data = await runIncrementalSync(adAccountId);
-    if (data.status === "FAILED") {
-      return { success: false, message: data.error ?? "A sincronização falhou.", data };
-    }
-    return { success: true, data };
+    // Solicitação durável (marcador na conta) + processamento logo após a resposta. Se o processo cair, o job
+    // meta-marketing-sync atende o marcador. A interface não espera a Meta.
+    const context = await requestManualSync(adAccountId);
+    after(async () => {
+      try { await runIncrementalSync(adAccountId, context); } catch (e) { console.error("sync manual em segundo plano falhou", e instanceof Error ? e.message : "erro"); }
+    });
+    return { success: true, data: { requested: true } };
   } catch (error) {
     return mapError(error, "triggerManualSyncAction");
   }

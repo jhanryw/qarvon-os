@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { createAdminClient, sendMetaEvent } = vi.hoisted(() => ({ createAdminClient: vi.fn(), sendMetaEvent: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 vi.mock("@/lib/integrations/meta/capi", () => ({ sendMetaEvent }));
-const { dispatchFormMetaEvent } = await import("@/lib/public-forms/meta-capi");
+const { dispatchFormMetaEvent, retryFailedFormMetaEvents } = await import("@/lib/public-forms/meta-capi");
 
 interface Scenario { pixel?: string; events?: Record<string, boolean>; integrationPixel?: string; existing?: { id: string; status: string; attempts: number } | null }
 let updates: Array<Record<string, unknown>>;
@@ -72,5 +72,53 @@ describe("dispatchFormMetaEvent", () => {
     setup({ pixel: "123456789", events: { schedule: true }, existing: { id: "r", status: "FAILED", attempts: 1 } });
     expect(await dispatchFormMetaEvent({ leadId: "l", milestone: "SCHEDULED" })).toBe("failed");
     expect(updates.at(-1)).toMatchObject({ status: "FAILED", attempts: 2, last_error: "boom" });
+  });
+  it("Lead vai ao Pixel do formulário; QualifiedLead e Schedule usam o nome correto e só se habilitados", async () => {
+    setup({ pixel: "123456789", events: { lead: true, qualified: true, schedule: true } });
+    await dispatchFormMetaEvent({ leadId: "l", milestone: "QUALIFIED" });
+    await dispatchFormMetaEvent({ leadId: "l", milestone: "SCHEDULED" });
+    expect(sendMetaEvent.mock.calls.map((c) => [c[0].eventName, c[0].pixelId, c[0].eventId])).toEqual([
+      ["QualifiedLead", "123456789", "forms:qualified:sess"],
+      ["Schedule", "123456789", "forms:scheduled:sess"],
+    ]);
+  });
+  it("preserva fbc e fbp da sessão de origem no envio", async () => {
+    setup({ pixel: "123456789", events: { lead: true } });
+    await dispatchFormMetaEvent({ leadId: "l", milestone: "IDENTIFIED" });
+    expect(sendMetaEvent.mock.calls[0][0]).toMatchObject({ fbc: "fc.1", fbp: "fb.1" });
+  });
+  it("integração Meta trocada depois: Pixel diferente do formulário NÃO recebe o evento (nem token usado)", async () => {
+    setup({ pixel: "123456789", events: { lead: true }, integrationPixel: "555555555" });
+    expect(await dispatchFormMetaEvent({ leadId: "l", milestone: "IDENTIFIED" })).toBe("pixel-mismatch");
+    expect(sendMetaEvent).not.toHaveBeenCalled();
+    expect(inserts).toHaveLength(0);
+  });
+  it("limite de tentativas: após 5 falhas não chama a Meta de novo", async () => {
+    setup({ pixel: "123456789", events: { lead: true }, existing: { id: "r", status: "FAILED", attempts: 5 } });
+    expect(await dispatchFormMetaEvent({ leadId: "l", milestone: "IDENTIFIED" })).toBe("max-attempts");
+    expect(sendMetaEvent).not.toHaveBeenCalled();
+  });
+  it("retry: reenvia só FAILED com menos de 5 tentativas e o mesmo event_id (sem duplicar)", async () => {
+    const rows = [
+      { organization_id: "org1", lead_id: "l1", milestone: "IDENTIFIED", attempts: 2 },
+      { organization_id: "org1", lead_id: "l2", milestone: "SCHEDULED", attempts: 5 },
+      { organization_id: "org1", lead_id: null, milestone: "QUALIFIED", attempts: 0 },
+    ];
+    setup({ pixel: "123456789", events: { lead: true, schedule: true }, existing: { id: "r", status: "FAILED", attempts: 2 } });
+    const client = createAdminClient();
+    let listed = false;
+    createAdminClient.mockReturnValue({ ...client, from: (t: string) => {
+      if (t === "form_meta_events" && !listed) { listed = true; return { select: () => ({ eq: () => ({ limit: async () => ({ data: rows }) }) }) }; }
+      return client.from(t);
+    } });
+    const out = await retryFailedFormMetaEvents(10);
+    expect(out).toEqual([{ organizationId: "org1", processed: 1 }]);
+    expect(sendMetaEvent).toHaveBeenCalledTimes(1);
+    expect(sendMetaEvent.mock.calls[0][0].eventId).toBe("forms:identified:sess");
+  });
+  it("falha de envio nunca lança (não derruba o fluxo de resposta/lead)", async () => {
+    sendMetaEvent.mockRejectedValue(new Error("rede"));
+    setup({ pixel: "123456789", events: { lead: true } });
+    await expect(dispatchFormMetaEvent({ leadId: "l", milestone: "IDENTIFIED" })).resolves.toBe("failed");
   });
 });

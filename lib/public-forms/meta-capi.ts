@@ -22,7 +22,10 @@ interface Chain extends PromiseLike<{ data: unknown; error: { message?: string }
   insert(v: Row): Chain; update(v: Row): Chain;
 }
 
-export type FormMetaDispatchResult = "disabled" | "no-session" | "event-off" | "pixel-mismatch" | "no-integration" | "already-sent" | "sent" | "failed";
+export type FormMetaDispatchResult = "disabled" | "no-session" | "event-off" | "pixel-mismatch" | "no-integration" | "already-sent" | "max-attempts" | "sent" | "failed";
+
+/** Teto de tentativas por evento: depois disso o marco fica FAILED para análise manual (não martela a Meta). */
+export const FORM_META_MAX_ATTEMPTS = 5;
 
 export async function dispatchFormMetaEvent(params: { leadId: string; milestone: FormMilestone; now?: Date }): Promise<FormMetaDispatchResult> {
   if (!formMetaEventsEnabled()) return "disabled";
@@ -42,6 +45,7 @@ export async function dispatchFormMetaEvent(params: { leadId: string; milestone:
     const eventId = formMetaEventId(params.milestone, String(session.session_key));
     const { data: existing } = await db.from("form_meta_events").select("id, status, attempts").eq("organization_id", organizationId).eq("event_id", eventId).maybeSingle();
     if (existing?.status === "SENT") return "already-sent";
+    if (existing && Number(existing.attempts ?? 0) >= FORM_META_MAX_ATTEMPTS) return "max-attempts";
     let rowId = existing?.id as string | undefined;
     const attempts = Number(existing?.attempts ?? 0);
     if (!rowId) {
@@ -82,7 +86,7 @@ export async function retryFailedFormMetaEvents(limit = 50): Promise<{ organizat
   if (!formMetaEventsEnabled()) return [];
   const db = createAdminClient() as unknown as Db;
   const { data } = await (db.from("form_meta_events").select("organization_id, lead_id, milestone, attempts").eq("status", "FAILED").limit(limit * 4) as unknown as PromiseLike<{ data: Row[] | null }>);
-  const rows = (data ?? []).filter((r) => Number(r.attempts) < 5 && r.lead_id).slice(0, limit);
+  const rows = (data ?? []).filter((r) => Number(r.attempts) < FORM_META_MAX_ATTEMPTS && r.lead_id).slice(0, limit);
   const perOrg = new Map<string, number>();
   for (const r of rows) {
     await dispatchFormMetaEvent({ leadId: String(r.lead_id), milestone: r.milestone as FormMilestone });

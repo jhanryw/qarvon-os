@@ -901,6 +901,7 @@ export type Database = {
           organization_id: string
           removed_at: string | null
           status: string
+          sync_requested_at: string | null
           timezone: string
           updated_at: string
         }
@@ -916,6 +917,7 @@ export type Database = {
           organization_id: string
           removed_at?: string | null
           status: string
+          sync_requested_at?: string | null
           timezone: string
           updated_at?: string
         }
@@ -931,6 +933,7 @@ export type Database = {
           organization_id?: string
           removed_at?: string | null
           status?: string
+          sync_requested_at?: string | null
           timezone?: string
           updated_at?: string
         }
@@ -1713,6 +1716,457 @@ export type Database = {
           },
         ]
       }
+      form_sessions: {
+        Row: {
+          answers: Json
+          attribution_first: Json | null
+          attribution_last: Json | null
+          calendar_redirect_at: string | null
+          completed_at: string | null
+          contact_name: string | null
+          contact_whatsapp: string | null
+          contactable: boolean
+          created_at: string
+          crm_status: string
+          current_step_index: number
+          disqualification_reason: string | null
+          form_id: string
+          form_version_id: string
+          forwarded_at: string | null
+          forwarded_by: string | null
+          id: string
+          last_activity_at: string
+          last_client_updated_at: string | null
+          last_completed_step_id: string | null
+          lead_id: string | null
+          organization_id: string
+          qualification_status: string
+          session_key: string
+          started_at: string
+          whatsapp_normalized: string | null
+        }
+        Insert: {
+          answers?: Json
+          attribution_first?: Json | null
+          attribution_last?: Json | null
+          calendar_redirect_at?: string | null
+          completed_at?: string | null
+          contact_name?: string | null
+          contact_whatsapp?: string | null
+          contactable?: boolean
+          created_at?: string
+          crm_status?: string
+          current_step_index?: number
+          disqualification_reason?: string | null
+          form_id: string
+          form_version_id: string
+          forwarded_at?: string | null
+          forwarded_by?: string | null
+          id?: string
+          last_activity_at?: string
+          last_client_updated_at?: string | null
+          last_completed_step_id?: string | null
+          lead_id?: string | null
+          organization_id: string
+          qualification_status?: string
+          session_key: string
+          started_at: string
+          whatsapp_normalized?: string | null
+        }
+        Update: {
+          answers?: Json
+          attribution_first?: Json | null
+          attribution_last?: Json | null
+          calendar_redirect_at?: string | null
+          completed_at?: string | null
+          contact_name?: string | null
+          contact_whatsapp?: string | null
+          contactable?: boolean
+          created_at?: string
+          crm_status?: string
+          current_step_index?: number
+          disqualification_reason?: string | null
+          form_id?: string
+          form_version_id?: string
+          forwarded_at?: string | null
+          forwarded_by?: string | null
+          id?: string
+          last_activity_at?: string
+          last_client_updated_at?: string | null
+          last_completed_step_id?: string | null
+          lead_id?: string | null
+          organization_id?: string
+          qualification_status?: string
+          session_key?: string
+          started_at?: string
+          whatsapp_normalized?: string | null
+        }
+        Relationships: []
+      }
+      form_events: {
+        Row: {
+          applied: boolean
+          client_qualification_status: string | null
+          client_updated_at: string | null
+          content_hash: string
+          disqualification_reason: string | null
+          event_id: string
+          event_type: string
+          id: string
+          organization_id: string
+          qualification_status: string
+          received_at: string
+          session_id: string
+          status_mismatch: boolean
+          step_index: number | null
+        }
+        Insert: {
+          applied?: boolean
+          client_qualification_status?: string | null
+          client_updated_at?: string | null
+          content_hash: string
+          disqualification_reason?: string | null
+          event_id: string
+          event_type: string
+          id?: string
+          organization_id: string
+          qualification_status: string
+          received_at?: string
+          session_id: string
+          status_mismatch?: boolean
+          step_index?: number | null
+        }
+        Update: {
+          applied?: boolean
+          client_qualification_status?: string | null
+          client_updated_at?: string | null
+          content_hash?: string
+          disqualification_reason?: string | null
+          event_id?: string
+          event_type?: string
+          id?: string
+          organization_id?: string
+          qualification_status?: string
+          received_at?: string
+          session_id?: string
+          status_mismatch?: boolean
+          step_index?: number | null
+        }
+        Relationships: []
+      }
+      form_meta_events: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_id: string
+          id: string
+          last_error: string | null
+          lead_id: string | null
+          milestone: string
+          organization_id: string
+          sent_at: string | null
+          status: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_id: string
+          id?: string
+          last_error?: string | null
+          lead_id?: string | null
+          milestone: string
+          organization_id: string
+          sent_at?: string | null
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_id?: string
+          id?: string
+          last_error?: string | null
+          lead_id?: string | null
+          milestone?: string
+          organization_id?: string
+          sent_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      public_form_versions: {
+        Row: {
+          config: Json
+          content_hash: string
+          created_at: string
+          created_by: string | null
+          form_id: string
+          id: string
+          label: string
+          organization_id: string
+          published_at: string | null
+          status: string
+          version_number: number
+        }
+        Insert: {
+          config: Json
+          content_hash: string
+          created_at?: string
+          created_by?: string | null
+          form_id: string
+          id?: string
+          label: string
+          organization_id: string
+          published_at?: string | null
+          status?: string
+          version_number: number
+        }
+        Update: {
+          config?: Json
+          content_hash?: string
+          created_at?: string
+          created_by?: string | null
+          form_id?: string
+          id?: string
+          label?: string
+          organization_id?: string
+          published_at?: string | null
+          status?: string
+          version_number?: number
+        }
+        Relationships: []
+      }
+      public_forms: {
+        Row: {
+          campaign_class: string | null
+          config_key: string
+          created_at: string
+          default_lead_source_id: string | null
+          id: string
+          macro_niche: string | null
+          name: string
+          organization_id: string
+          published_version_id: string | null
+          slug: string
+          specialty_question_id: string | null
+          status: string
+          sub_niche: string | null
+          updated_at: string
+        }
+        Insert: {
+          campaign_class?: string | null
+          config_key: string
+          created_at?: string
+          default_lead_source_id?: string | null
+          id?: string
+          macro_niche?: string | null
+          name: string
+          organization_id: string
+          published_version_id?: string | null
+          slug: string
+          specialty_question_id?: string | null
+          status?: string
+          sub_niche?: string | null
+          updated_at?: string
+        }
+        Update: {
+          campaign_class?: string | null
+          config_key?: string
+          created_at?: string
+          default_lead_source_id?: string | null
+          id?: string
+          macro_niche?: string | null
+          name?: string
+          organization_id?: string
+          published_version_id?: string | null
+          slug?: string
+          specialty_question_id?: string | null
+          status?: string
+          sub_niche?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      booking_types: {
+        Row: {
+          active: boolean
+          buffer_after_minutes: number
+          buffer_before_minutes: number
+          create_meet: boolean
+          created_at: string
+          daily_limit: number | null
+          description: string | null
+          duration_minutes: number
+          event_title_template: string
+          id: string
+          location: string | null
+          max_days_ahead: number
+          min_notice_hours: number
+          modality: string
+          name: string
+          organization_id: string
+          owner_profile_id: string
+          slot_interval_minutes: number
+          slug: string
+          timezone: string
+          updated_at: string
+          weekly_hours: Json
+        }
+        Insert: {
+          active?: boolean
+          buffer_after_minutes?: number
+          buffer_before_minutes?: number
+          create_meet?: boolean
+          created_at?: string
+          daily_limit?: number | null
+          description?: string | null
+          duration_minutes?: number
+          event_title_template?: string
+          id?: string
+          location?: string | null
+          max_days_ahead?: number
+          min_notice_hours?: number
+          modality?: string
+          name: string
+          organization_id: string
+          owner_profile_id: string
+          slot_interval_minutes?: number
+          slug: string
+          timezone?: string
+          updated_at?: string
+          weekly_hours?: Json
+        }
+        Update: {
+          active?: boolean
+          buffer_after_minutes?: number
+          buffer_before_minutes?: number
+          create_meet?: boolean
+          created_at?: string
+          daily_limit?: number | null
+          description?: string | null
+          duration_minutes?: number
+          event_title_template?: string
+          id?: string
+          location?: string | null
+          max_days_ahead?: number
+          min_notice_hours?: number
+          modality?: string
+          name?: string
+          organization_id?: string
+          owner_profile_id?: string
+          slot_interval_minutes?: number
+          slug?: string
+          timezone?: string
+          updated_at?: string
+          weekly_hours?: Json
+        }
+        Relationships: []
+      }
+      public_bookings: {
+        Row: {
+          appointment_id: string
+          attribution: Json
+          booking_type_id: string
+          created_at: string
+          form_session_id: string | null
+          id: string
+          idempotency_key: string
+          invitee_email: string
+          invitee_name: string
+          invitee_phone: string | null
+          last_sync_at: string | null
+          lead_id: string
+          manage_token_hash: string
+          organization_id: string
+          reschedule_count: number
+          rescheduled_at: string | null
+          status: string
+          sync_attempts: number
+          sync_error: string | null
+          sync_status: string
+          updated_at: string
+        }
+        Insert: {
+          appointment_id: string
+          attribution?: Json
+          booking_type_id: string
+          created_at?: string
+          form_session_id?: string | null
+          id?: string
+          idempotency_key: string
+          invitee_email: string
+          invitee_name: string
+          invitee_phone?: string | null
+          last_sync_at?: string | null
+          lead_id: string
+          manage_token_hash: string
+          organization_id: string
+          reschedule_count?: number
+          rescheduled_at?: string | null
+          status?: string
+          sync_attempts?: number
+          sync_error?: string | null
+          sync_status?: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string
+          attribution?: Json
+          booking_type_id?: string
+          created_at?: string
+          form_session_id?: string | null
+          id?: string
+          idempotency_key?: string
+          invitee_email?: string
+          invitee_name?: string
+          invitee_phone?: string | null
+          last_sync_at?: string | null
+          lead_id?: string
+          manage_token_hash?: string
+          organization_id?: string
+          reschedule_count?: number
+          rescheduled_at?: string | null
+          status?: string
+          sync_attempts?: number
+          sync_error?: string | null
+          sync_status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ad_budget_api_snapshots: {
+        Row: {
+          account_status: number | null
+          ad_account_id: string
+          amount_due: number | null
+          amount_spent: number | null
+          is_prepay: boolean | null
+          organization_id: string
+          spend_cap: number | null
+          synced_at: string
+        }
+        Insert: {
+          account_status?: number | null
+          ad_account_id: string
+          amount_due?: number | null
+          amount_spent?: number | null
+          is_prepay?: boolean | null
+          organization_id: string
+          spend_cap?: number | null
+          synced_at: string
+        }
+        Update: {
+          account_status?: number | null
+          ad_account_id?: string
+          amount_due?: number | null
+          amount_spent?: number | null
+          is_prepay?: boolean | null
+          organization_id?: string
+          spend_cap?: number | null
+          synced_at?: string
+        }
+        Relationships: []
+      }
+
     }
     Views: {
       [_ in never]: never

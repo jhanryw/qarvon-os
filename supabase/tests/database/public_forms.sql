@@ -52,9 +52,9 @@ select is((select count(*)::int from public.leads), 1, 'mesmo telefone não dupl
 select is((select stage_id::text from public.leads), '20000000-0000-4000-8000-000000000002', 'etapa trabalhada não é alterada');
 select is((select count(*)::int from public.form_sessions where lead_id is not null), 2, 'jornadas separadas preservadas');
 
--- desqualificada não cria lead
+-- desqualificada CONCLUÍDA com WhatsApp também é captada como lead (regra 20270113100000: captação ≠ qualificação)
 select public.ingest_form_event((select id from v), 's3', '{"event_id":"disqualified:s3:r","content_hash":"d1","event_type":"form_disqualified","qualification_status":"disqualified","disqualification_reason":"revenue_below_30000","step_index":3,"client_updated_at":"2026-01-02T11:00:00Z","answers":{"name":"Joao","whatsapp_e164":"+5511999990002"}}');
-select is((select count(*)::int from public.leads), 1, 'desqualificada não vira oportunidade');
+select is((select count(*)::int from public.leads), 2, 'desqualificada concluída com contato é captada (não perde o contato)');
 
 -- acesso
 set local role anon;

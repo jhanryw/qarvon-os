@@ -163,7 +163,7 @@ export function classifyMetaMarketingDbError(error: {
     return {
       code: "CONFIGURATION_ERROR",
       category: "configuration",
-      safeMessage: "Estrutura de banco da Meta Marketing API ausente ou pendente de migration.",
+      safeMessage: "Estrutura de banco ausente (migration pendente) ou cache de esquema do PostgREST desatualizado. Se a migration já foi aplicada, execute no SQL Editor: notify pgrst, 'reload schema';",
       pgCode,
     };
   }

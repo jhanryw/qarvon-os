@@ -3685,3 +3685,10 @@ Host `calculadora.qarvon.com` (`PUBLIC_CALCULATOR_HOST`), UI mobile-first, API p
 
 ## Forms — slug e URL canônica (2026-12-20)
 - Slug sugerido a partir do nome, normalizado (acentos/espaços/hífens), validado (vazio, formato, reservados) na UI e no servidor; link copiado/publicado agora é `https://form.qarvon.com/f/{slug}` (`lib/public-forms/slug.ts`). Sem migration. Homologação em produção pendente.
+
+## Forms/Meta — rodada de estabilização (working tree, 2026-12-20)
+- Captação ≠ qualificação (migration 20270113100000), sync manual assíncrono durável (20270113110000), insights Meta em janelas com divisão adaptativa, recuperação de lacunas em lotes, job form-capi-retry, E2E local do fluxo público (supabase/tests/e2e). Entrega: docs/stabilization-2027/17-final.md.
+
+### Fechamento das edições locais (2026-12-20)
+Tipagem do banco atualizada (sem `any` novo), testes de CAPI/Pixel/Schedule/Purchase, fluxo de sync Meta e verba/performance contra Postgres+PostgREST reais descartáveis (`supabase/tests/e2e/run.sh`), cenário financeiro representativo, SQL 15 com veredito por migration. Detalhes e ordem de implantação: `docs/stabilization-2027/17-final.md`. Nada commitado nem aplicado em produção.
+

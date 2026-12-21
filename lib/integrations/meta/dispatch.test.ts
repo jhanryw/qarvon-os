@@ -241,4 +241,42 @@ describe("dispatchWonConversion", () => {
     const update = fake.updateCalls.find((call) => call.table === "conversion_events");
     expect(update?.payload).toMatchObject({ status: "SENT" });
   });
+
+  it("Purchase vai ao Pixel de ORIGEM do lead; se a integração Meta mudou depois, marca FAILED e não envia", async () => {
+    const fake = fakeAdminClient({
+      meta_integrations: [{ pixel_id: "NOVO-PIXEL", conversion_value_mode: "TCV", active: true }],
+      conversion_events: [{ id: "event-1", status: "PENDING", attempts: 0 }],
+      deals: [{ lead_id: "lead-1", mrr: 2500, tcv: 15000, closed_at: "2026-01-01T00:00:00.000Z" }],
+      leads: [{ whatsapp_normalized: "+5511999999999" }],
+      lead_submissions: [null],
+      form_sessions: [{ form_version_id: "v1", attribution_last: { fbc: "fb.1.sess", fbp: "fb.1.sessp" } }],
+      public_form_versions: [{ config: { tracking: { metaPixelId: "PIXEL-ORIGEM" } } }],
+    });
+    createAdminClient.mockReturnValue(fake.client);
+
+    await dispatchWonConversion({ organizationId: ORG_ID, dealId: DEAL_ID });
+
+    expect(sendMetaPurchaseEvent).not.toHaveBeenCalled();
+    const update = fake.updateCalls.find((c) => c.table === "conversion_events");
+    expect(update?.payload).toMatchObject({ status: "FAILED", attempts: 1 });
+    expect(String(update?.payload.last_error)).toMatch(/Pixel de origem/);
+  });
+
+  it("Purchase com Pixel de origem igual ao da integração envia e preserva fbc/fbp da sessão do formulário", async () => {
+    sendMetaPurchaseEvent.mockResolvedValue({ ok: true, metaEventId: "t" });
+    const fake = fakeAdminClient({
+      meta_integrations: [{ pixel_id: "PIXEL-ORIGEM", conversion_value_mode: "TCV", active: true }],
+      conversion_events: [{ id: "event-1", status: "PENDING", attempts: 0 }],
+      deals: [{ lead_id: "lead-1", mrr: 2500, tcv: 15000, closed_at: "2026-01-01T00:00:00.000Z" }],
+      leads: [{ whatsapp_normalized: "+5511999999999" }],
+      lead_submissions: [null],
+      form_sessions: [{ form_version_id: "v1", attribution_last: { fbc: "fb.1.sess", fbp: "fb.1.sessp" } }],
+      public_form_versions: [{ config: { tracking: { metaPixelId: "PIXEL-ORIGEM" } } }],
+    });
+    createAdminClient.mockReturnValue(fake.client);
+
+    await dispatchWonConversion({ organizationId: ORG_ID, dealId: DEAL_ID });
+
+    expect(sendMetaPurchaseEvent).toHaveBeenCalledWith(expect.objectContaining({ pixelId: "PIXEL-ORIGEM", fbc: "fb.1.sess", fbp: "fb.1.sessp" }));
+  });
 });

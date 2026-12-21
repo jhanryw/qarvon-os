@@ -82,6 +82,8 @@ export interface FormConfig {
   /** Rastreamento do PROPRIETÁRIO deste formulário. Sem Pixel ID, nenhum pixel é carregado (nunca usa o pixel de outra empresa). */
   tracking?: { metaPixelId?: string; capiEvents?: { lead?: boolean; qualified?: boolean; schedule?: boolean } };
   privacy?: { noticeVersion: string; noticeText: string; promotionalOption: boolean };
+  /** Alimenta o CRM (padrão: sim). Com false, as respostas são gravadas mas nenhum lead é criado. */
+  crm?: { enabled: boolean };
   scheduling?: {
     mode: "external" | "native" | "none";
     /** Destino externo (https, host autorizado). */

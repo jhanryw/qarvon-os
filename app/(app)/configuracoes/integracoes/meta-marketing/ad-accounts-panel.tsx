@@ -154,7 +154,7 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
   function handleSync(accountId: string) {
     runAction(accountId, async () => {
       const result = await triggerManualSyncAction(accountId);
-      return result.success ? { success: true, message: "Sincronização concluída." } : result;
+      return result.success ? { success: true, message: "Atualização solicitada. Os dados são atualizados em segundo plano; os valores atuais continuam visíveis até concluir." } : result;
     });
   }
 

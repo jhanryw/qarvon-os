@@ -108,16 +108,40 @@ export async function dispatchWonConversion(params: {
     .limit(1)
     .maybeSingle();
 
+  // Pixel de ORIGEM do lead: se veio de um formulário com Pixel próprio (versão publicada, imutável), a conversão só
+  // pode ir para esse mesmo Pixel. Se a integração Meta da organização foi trocada depois, não envia ao Pixel errado.
+  const { data: originSession } = await supabase
+    .from("form_sessions")
+    .select("form_version_id, attribution_last")
+    .eq("lead_id", deal.lead_id)
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  let originPixel: string | null = null;
+  if (originSession) {
+    const { data: version } = await supabase.from("public_form_versions").select("config").eq("id", originSession.form_version_id).maybeSingle();
+    originPixel = ((version?.config as { tracking?: { metaPixelId?: string } } | null)?.tracking?.metaPixelId) ?? null;
+  }
+  if (originPixel && originPixel !== integration.pixel_id) {
+    await supabase
+      .from("conversion_events")
+      .update({ status: "FAILED", attempts: event.attempts + 1, last_error: "Pixel de origem do lead (formulário) difere do Pixel da integração Meta atual; evento não enviado para não contaminar outro Pixel." })
+      .eq("id", event.id);
+    return;
+  }
+
   let fbc: string | null = null;
   let fbp: string | null = null;
+  const sessionAttr = (originSession?.attribution_last ?? null) as { fbc?: string; fbp?: string } | null;
+  if (sessionAttr) { fbc = sessionAttr.fbc ?? null; fbp = sessionAttr.fbp ?? null; }
   if (submission) {
     const { data: attribution } = await supabase
       .from("lead_attribution")
       .select("fbc, fbp")
       .eq("submission_id", submission.id)
       .maybeSingle();
-    fbc = attribution?.fbc ?? null;
-    fbp = attribution?.fbp ?? null;
+    fbc = attribution?.fbc ?? fbc;
+    fbp = attribution?.fbp ?? fbp;
   }
 
   const { data: accessToken, error: decryptError } = await supabase.rpc(

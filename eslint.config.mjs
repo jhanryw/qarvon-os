@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "supabase/tests/e2e/**", // scripts de homologação local (Node/CJS), fora do app
   ]),
 ]);
 

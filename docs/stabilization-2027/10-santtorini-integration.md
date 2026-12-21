@@ -12,5 +12,5 @@ Chaves iniciais (só as que o ERP conseguir calcular com confiança): `gross_rev
 Idempotência: `snapshot_id` único; reenvio com o mesmo id não duplica. Erros: 401/403/429/5xx; OS faz retry com backoff e mantém o último snapshot válido. Frequência sugerida: 1x/hora.
 
 ## Estado
-- Não há código do ERP neste repositório; **nada foi criado no ERP nem dados fictícios**.
-- Falta (precisa de você): confirmar quais indicadores o ERP calcula, autorizar guardar snapshots agregados (exigirá migration `external_kpi_snapshots` + job de coleta no OS, ainda não escritos) e emitir o token no ERP.
+- Lado OS implementado e testado com mocks: contrato (`lib/external-kpis/contract.ts`), coleta/snapshots (`lib/external-kpis/sync.ts`), job `POST /api/jobs/santtorini-kpis` (segredo `SANTTORINI_JOBS_SECRET`), painel no Cockpit com último snapshot válido e "desatualizado". Indisponibilidade do ERP nunca bloqueia o cockpit.
+- Não há código do ERP neste repositório; **nada foi criado no ERP nem dados fictícios**. Dependem de você: o ERP expor `GET /api/v1/kpis` conforme o contrato, emitir o token somente leitura e configurar no OS a URL/token (variáveis do job). Sem isso o painel mostra "indisponível" (nunca zero).

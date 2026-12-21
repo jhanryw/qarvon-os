@@ -28,8 +28,12 @@ export async function POST(request: NextRequest) {
     const { leadId, qualification } = await (await getFormEventSink()).accept(result.data);
     // CAPI por evento (desligada por padrão; nunca bloqueia a resposta nem lança).
     if (leadId) {
-      await dispatchFormMetaEvent({ leadId, milestone: "IDENTIFIED" });
-      if (qualification === "qualified") await dispatchFormMetaEvent({ leadId, milestone: "QUALIFIED" });
+      try {
+        await dispatchFormMetaEvent({ leadId, milestone: "IDENTIFIED" });
+        if (qualification === "qualified") await dispatchFormMetaEvent({ leadId, milestone: "QUALIFIED" });
+      } catch {
+        // resposta e lead já estão gravados; falha de CAPI é reenviada pelo job form-capi-retry
+      }
     }
     return NextResponse.json({ success: true, lead_id: leadId, session_id: result.data.session_id });
   } catch (error) {

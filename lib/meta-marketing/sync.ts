@@ -467,10 +467,6 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function maxIso(a: string, b: string): string {
-  return a > b ? a : b;
-}
-
 function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -516,8 +512,7 @@ async function touchLastSyncedAt(
 async function syncAccountFunding(supabase: SupabaseServerClient, organizationId: string, adAccount: AdAccount, client: MetaMarketingClient) {
   try {
     const raw = await client.getAccountFunding(adAccount.meta_account_id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tabela fora de types/database.ts
-    const { error } = await (supabase as any).from("ad_budget_api_snapshots").upsert(
+    const { error } = await supabase.from("ad_budget_api_snapshots").upsert(
       { ad_account_id: adAccount.id, organization_id: organizationId, ...normalizeFunding(raw, adAccount.currency), synced_at: new Date().toISOString() },
       { onConflict: "ad_account_id" },
     );
@@ -525,6 +520,14 @@ async function syncAccountFunding(supabase: SupabaseServerClient, organizationId
   } catch (error) {
     console.error("sync: falha ao consultar verba da conta", error instanceof Error ? error.message : "erro");
   }
+}
+
+// A solicitação manual só é baixada quando a execução TERMINA (SUCCESS ou FAILED registrado) e só se foi feita antes
+// do início desta execução: se o processo morrer no meio, o marcador permanece e o job refaz; um novo pedido feito
+// durante a execução também permanece.
+async function clearSyncRequest(supabase: SupabaseServerClient, organizationId: string, adAccountId: string, startedAt: string): Promise<void> {
+  const { error } = await supabase.from("ad_accounts").update({ sync_requested_at: null }).eq("id", adAccountId).eq("organization_id", organizationId).lte("sync_requested_at", startedAt);
+  if (error) console.error("sync: falha ao baixar a solicitação manual", error.code);
 }
 
 // Orquestra uma sincronização incremental completa: entidades + métricas
@@ -551,17 +554,31 @@ export async function runIncrementalSync(adAccountId: string, trusted?: TrustedS
     const lastSynced = adAccount.last_synced_at
       ? dateInTimezone(organizationTimezone, new Date(adAccount.last_synced_at))
       : today;
-    // Teto de 90 dias: sem ele, falhas repetidas (last_synced_at não avança) fazem a janela crescer e piorar o timeout.
-    const since = maxIso(addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS), addDays(today, -HISTORICAL_CHUNK_DAYS));
-    await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, today);
+    // Janela por execução limitada a 90 dias (cada passada fica leve). Se a conta ficou parada por mais tempo, a
+    // recuperação é em lotes: grava a janela mais antiga, avança last_synced_at só até o fim dela e a próxima
+    // execução (job) continua dali — sem lacuna permanente.
+    const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
+    const windowEnd = addDays(since, HISTORICAL_CHUNK_DAYS) < today ? addDays(since, HISTORICAL_CHUNK_DAYS) : today;
+    await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, windowEnd);
 
     await syncAccountFunding(supabase, organizationId, adAccount, client);
-    await touchLastSyncedAt(supabase, organizationId, adAccountId);
+    if (windowEnd < today) {
+      // recuperação em andamento: o próximo `since` será windowEnd (= marcador − lookback)
+      const marker = new Date(`${addDays(windowEnd, ATTRIBUTION_LOOKBACK_DAYS)}T12:00:00Z`).toISOString();
+      const { error: markerError } = await supabase.from("ad_accounts").update({ last_synced_at: marker }).eq("id", adAccountId).eq("organization_id", organizationId);
+      if (markerError) dbFail("runIncrementalSync", "Falha ao registrar o avanço da recuperação.", markerError);
+    } else {
+      await touchLastSyncedAt(supabase, organizationId, adAccountId);
+    }
 
-    return await finishSync(syncLog.id, { status: "SUCCESS" }, context);
+    const finished = await finishSync(syncLog.id, { status: "SUCCESS" }, context);
+    await clearSyncRequest(supabase, organizationId, adAccountId, syncLog.started_at);
+    return finished;
   } catch (error) {
     const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na sincronização.");
-    return await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
+    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
+    await clearSyncRequest(supabase, organizationId, adAccountId, syncLog.started_at);
+    return finished;
   }
 }
 
@@ -687,7 +704,7 @@ export async function listAllAdAccountsDueForSync(intervalMinutes: number): Prom
     .not("client_id", "is", null)
     .eq("auto_sync_enabled", true)
     .is("removed_at", null)
-    .or(`last_synced_at.is.null,last_synced_at.lt.${threshold}`);
+    .or(`last_synced_at.is.null,last_synced_at.lt.${threshold},sync_requested_at.not.is.null`);
   if (error) {
     throw new AppError(
       "DATABASE_ERROR",
@@ -723,8 +740,20 @@ export async function listAllAdAccountsDueForSync(intervalMinutes: number): Prom
   }
   const attempted = new Set((recent ?? []).map((row) => row.ad_account_id));
 
-  return accounts.filter((account) => !attempted.has(account.id)).map((account) => ({
+  // Solicitação manual (sync_requested_at) fura a espera do intervalo; o índice único de RUNNING evita duplicidade.
+  const requested = (account: { sync_requested_at?: string | null }) => !!account.sync_requested_at;
+  return accounts.filter((account) => requested(account as { sync_requested_at?: string | null }) || !attempted.has(account.id)).map((account) => ({
     adAccount: account,
     organizationTimezone: timezoneByOrganizationId.get(account.organization_id) ?? "America/Sao_Paulo",
   }));
+}
+
+/** Solicitação durável de atualização manual (não bloqueia a interface). Atendida logo após a resposta e, se o processo cair, pelo job. */
+export async function requestManualSync(adAccountId: string, trusted?: TrustedSyncContext): Promise<TrustedSyncContext> {
+  const context = await resolveSyncContext(trusted);
+  const supabase = createAdminClient();
+  await assertAdAccountUsable(supabase, context.organizationId, adAccountId);
+  const { error } = await supabase.from("ad_accounts").update({ sync_requested_at: new Date().toISOString() }).eq("id", adAccountId).eq("organization_id", context.organizationId);
+  if (error) dbFail("requestManualSync", "Falha ao registrar a solicitação de atualização.", error);
+  return context;
 }

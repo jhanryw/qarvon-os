@@ -98,6 +98,12 @@ describe("createBooking", () => {
     mockRpc(); h.sync.mockResolvedValue({ status: "FAILED", error: "x" });
     expect((await createBooking(input, NOW)).sync).toBe("FAILED");
   });
+  it("Schedule significa reunião confirmada no OS: é enviado mesmo com Google FAILED, e a resposta continua dizendo FAILED (não prova convite)", async () => {
+    mockRpc(); h.sync.mockResolvedValue({ status: "FAILED", error: "sem Google" });
+    const r = await createBooking(input, NOW);
+    expect(h.meta).toHaveBeenCalledWith({ leadId: "L1", milestone: "SCHEDULED" });
+    expect(r.sync).toBe("FAILED");
+  });
   it("Schedule da Meta falhando não derruba a confirmação", async () => {
     mockRpc(); h.meta.mockImplementation(async () => { throw new Error("capi"); });
     expect((await createBooking(input, NOW)).bookingId).toBe("B1");

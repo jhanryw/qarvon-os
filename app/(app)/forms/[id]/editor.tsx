@@ -166,6 +166,11 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
           <Field label="Qualificado — título"><Input value={cfg.qualifiedScreen.title} onChange={(e) => edit((c) => { c.qualifiedScreen.title = e.target.value; return c; })} /></Field>
           <Field label="Qualificado — texto"><Textarea value={cfg.qualifiedScreen.body} onChange={(e) => edit((c) => { c.qualifiedScreen.body = e.target.value; return c; })} /></Field>
           <Field label="Qualificado — botão"><Input value={cfg.qualifiedScreen.buttonText} onChange={(e) => edit((c) => { c.qualifiedScreen.buttonText = e.target.value; return c; })} /></Field>
+          <Field label="Alimenta o CRM">
+            <Select value={cfg.crm?.enabled === false ? "no" : "yes"} onChange={(e) => edit((c) => { c.crm = { enabled: e.target.value !== "no" }; return c; })}>
+              <option value="yes">Sim — toda submissão concluída com WhatsApp válido vira lead (qualificado ou não)</option><option value="no">Não — só grava as respostas</option>
+            </Select>
+          </Field>
           <Field label="Agendamento">
             <Select value={cfg.scheduling?.mode ?? "none"} onChange={(e) => edit((c) => { c.scheduling = { ...c.scheduling, mode: e.target.value as "external" | "native" | "none" }; return c; })}>
               <option value="none">Nenhum</option><option value="external">Redirecionamento externo autorizado</option><option value="native">Agendamento nativo (tipo de agendamento da Agenda do OS)</option>

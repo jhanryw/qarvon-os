@@ -66,10 +66,10 @@ select throws_ok($$ select public.set_form_state((select id from t), 'ARCHIVE') 
 
 -- encaminhamento manual
 reset role;
-select public.ingest_form_event((select (public.get_published_form('novo')->>'version_id')::uuid), 'sess2', '{"event_id":"d1","content_hash":"h","event_type":"form_disqualified","qualification_status":"disqualified","disqualification_reason":"r","step_index":1,"answers":{"name":"Bia","whatsapp_e164":"+5511999990009"}}');
+select public.ingest_form_event((select (public.get_published_form('novo')->>'version_id')::uuid), 'sess2', '{"event_id":"d1","content_hash":"h","event_type":"form_progress","qualification_status":"pending","step_index":1,"answers":{"name":"Bia","whatsapp_e164":"+5511999990009"}}');
 select public.ingest_form_event((select (public.get_published_form('novo')->>'version_id')::uuid), 'sess3', '{"event_id":"p1","content_hash":"h","event_type":"form_progress","qualification_status":"pending","step_index":0,"answers":{"name":"Anon"}}');
 set local role authenticated; set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
-select is(public.forward_session_to_crm((select id from public.form_sessions where session_key = 'sess2')), 'LINKED_NEW', 'SALES encaminha identificado desqualificado');
+select is(public.forward_session_to_crm((select id from public.form_sessions where session_key = 'sess2')), 'LINKED_NEW', 'SALES encaminha identificado incompleto (desqualificado concluído já entra sozinho — 20270113100000)');
 select throws_ok($$ select public.forward_session_to_crm((select id from public.form_sessions where session_key = 'sess2')) $$, 'QARVON_ALREADY_LINKED', 'não duplica');
 select throws_ok($$ select public.forward_session_to_crm((select id from public.form_sessions where session_key = 'sess3')) $$, 'QARVON_NOT_IDENTIFIED', 'anônimo não encaminha');
 select * from finish();

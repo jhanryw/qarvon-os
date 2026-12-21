@@ -97,71 +97,44 @@ export interface ManagerialOperationalIndicators {
 
 export interface ManagerialDashboardData {
   period: PeriodRange;
-  financial: ManagerialFinancialIndicators;
-  commercial: ManagerialCommercialIndicators;
-  operational: ManagerialOperationalIndicators;
+  // Seção indisponível = null (nunca zero): uma fonte com falha não derruba o painel inteiro.
+  financial: ManagerialFinancialIndicators | null;
+  commercial: ManagerialCommercialIndicators | null;
+  operational: ManagerialOperationalIndicators | null;
+  sectionErrors: Partial<Record<"financial" | "commercial" | "operational", string>>;
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; message: string };
+async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  try { return { ok: true, value: await promise }; }
+  catch (error) { return { ok: false, message: error instanceof Error ? error.message : "Falha ao consultar." }; }
 }
 
 export async function getManagerialDashboard(period: PeriodRange): Promise<ManagerialDashboardData> {
   const { organization } = await getTenantContext();
   const today = dateInTimezone(organization.timezone);
+  const sectionErrors: ManagerialDashboardData["sectionErrors"] = {};
 
-  const [
-    receivedRevenue,
-    competenceRevenue,
-    competenceExpenses,
-    overdueReceivables,
-    cashBalance,
-    dre,
-    mrr,
-    nonContractMrr,
-    recurringReceived,
-    cashForecast,
-    portfolio,
-    clientProfitability,
-    crm,
-    overview,
-    productionTasks,
-    agenda,
-    contractsNeedingAttention,
-    clientsOverdueForFollowUp,
-  ] = await Promise.all([
-    tag("getReceivedRevenue", getReceivedRevenue(period)),
-    tag("getCompetenceRevenue", getCompetenceRevenue(period)),
-    tag("getCompetenceExpenses", getCompetenceExpenses(period)),
-    tag("getOverdueReceivables", getOverdueReceivables(today)),
-    tag("getCashBalance", getCashBalance(today)),
-    tag("getDre", getDre(period)),
-    tag("getMrr", getMrr()),
-    tag("getNonContractMrr", getNonContractMrr()),
-    tag("getReceivedRecurringRevenue", getReceivedRecurringRevenue(period)),
-    tag("getCashForecast", getCashForecast()),
-    tag("getPortfolio", getPortfolio()),
-    tag("getClientProfitability", getClientProfitability(period)),
-    tag("getCrmDashboardData", getCrmDashboardData(period)),
-    tag("getDashboardOverview", getDashboardOverview()),
-    tag("listProductionTasks", listProductionTasks()),
-    tag("getAgendaRangeData", getAgendaRangeData(period.from, period.to)),
-    tag("listContractsNeedingAttention", listContractsNeedingAttention()),
-    tag("listClientsOverdueForFollowUp", listClientsOverdueForFollowUp()),
-  ]);
+  const overviewP = settle(tag("getDashboardOverview", getDashboardOverview()));
 
-  const taskIndicators = computeProductionTaskIndicators(
-    productionTasks.map((t) => ({ productionDeadline: t.productionDeadline, isFinalStage: t.isFinalStage })),
-    today,
-  );
-
-  const upcomingRecordingsCount = agenda.productionOverlay.filter((item) => item.kind === "CAPTURE").length;
-  const upcomingDeliveriesCount = agenda.productionOverlay.filter((item) => item.kind === "DEADLINE").length;
-  const upcomingMeetingsCount = agenda.appointments.filter((a) => a.status !== "CANCELLED").length;
-
-  return {
-    period,
-    financial: {
+  const financialP = settle((async (): Promise<ManagerialFinancialIndicators> => {
+    const [receivedRevenue, competenceRevenue, competenceExpenses, overdueReceivables, cashBalance, dre, mrr, nonContractMrr, recurringReceived, cashForecast, portfolio, clientProfitability] = await Promise.all([
+      tag("getReceivedRevenue", getReceivedRevenue(period)),
+      tag("getCompetenceRevenue", getCompetenceRevenue(period)),
+      tag("getCompetenceExpenses", getCompetenceExpenses(period)),
+      tag("getOverdueReceivables", getOverdueReceivables(today)),
+      tag("getCashBalance", getCashBalance(today)),
+      tag("getDre", getDre(period)),
+      tag("getMrr", getMrr()),
+      tag("getNonContractMrr", getNonContractMrr()),
+      tag("getReceivedRecurringRevenue", getReceivedRecurringRevenue(period)),
+      tag("getCashForecast", getCashForecast()),
+      tag("getPortfolio", getPortfolio()),
+      tag("getClientProfitability", getClientProfitability(period)),
+    ]);
+    return {
       mrr,
       // ARR = MRR × 12 (mesma derivação de getArr, lib/finance/metrics.ts)
-      // calculado aqui em vez de chamar getArr(), que faria getMrr() de
-      // novo — auditoria de performance fase 2.
       arr: mrr * 12,
       nonContractMrr,
       recurringTotal: sumMoney([mrr, nonContractMrr]),
@@ -178,8 +151,14 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
       clientProfitability,
       revenueByCategory: summarizeRevenueByCategory(dre),
       dre,
-    },
-    commercial: {
+    };
+  })());
+
+  const commercialP = settle((async (): Promise<ManagerialCommercialIndicators> => {
+    const [crm, ov] = await Promise.all([tag("getCrmDashboardData", getCrmDashboardData(period)), overviewP]);
+    if (!ov.ok) throw new Error(ov.message);
+    const overview = ov.value;
+    return {
       leadsReceived: crm.leadsReceived,
       proposalsInPeriod: crm.proposalsCount,
       dealsCount: crm.dealsCount,
@@ -187,16 +166,39 @@ export async function getManagerialDashboard(period: PeriodRange): Promise<Manag
       averageTicket: crm.averageTicket,
       openOpportunitiesValue: overview.openPipeline.totalEstimatedValue,
       openOpportunitiesCount: overview.openPipeline.count,
-    },
-    operational: {
+    };
+  })());
+
+  const operationalP = settle((async (): Promise<ManagerialOperationalIndicators> => {
+    const [productionTasks, agenda, contractsNeedingAttention, clientsOverdueForFollowUp, ov] = await Promise.all([
+      tag("listProductionTasks", listProductionTasks()),
+      tag("getAgendaRangeData", getAgendaRangeData(period.from, period.to)),
+      tag("listContractsNeedingAttention", listContractsNeedingAttention()),
+      tag("listClientsOverdueForFollowUp", listClientsOverdueForFollowUp()),
+      overviewP,
+    ]);
+    if (!ov.ok) throw new Error(ov.message);
+    const overview = ov.value;
+    const taskIndicators = computeProductionTaskIndicators(
+      productionTasks.map((t) => ({ productionDeadline: t.productionDeadline, isFinalStage: t.isFinalStage })),
+      today,
+    );
+    return {
       activeClientsCount: overview.activeClientsCount,
       overdueTasksCount: taskIndicators.overdue,
-      upcomingDeliveriesCount,
-      upcomingRecordingsCount,
-      upcomingMeetingsCount,
+      upcomingDeliveriesCount: agenda.productionOverlay.filter((item) => item.kind === "DEADLINE").length,
+      upcomingRecordingsCount: agenda.productionOverlay.filter((item) => item.kind === "CAPTURE").length,
+      upcomingMeetingsCount: agenda.appointments.filter((a) => a.status !== "CANCELLED").length,
       contractsNeedingAttention,
       clientsOverdueForFollowUp,
       activeTrafficAlertsCount: overview.activeTrafficAlertsCount,
-    },
-  };
+    };
+  })());
+
+  const [f, c, o] = await Promise.all([financialP, commercialP, operationalP]);
+  if (!f.ok) sectionErrors.financial = f.message;
+  if (!c.ok) sectionErrors.commercial = c.message;
+  if (!o.ok) sectionErrors.operational = o.message;
+  if (!f.ok && !c.ok && !o.ok) throw new AppError("DATABASE_ERROR", f.message);
+  return { period, financial: f.ok ? f.value : null, commercial: c.ok ? c.value : null, operational: o.ok ? o.value : null, sectionErrors };
 }

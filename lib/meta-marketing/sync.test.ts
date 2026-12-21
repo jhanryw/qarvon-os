@@ -32,6 +32,7 @@ function fakeSupabase(responses: FakeResponse[]) {
     select: () => chain,
     eq: () => chain,
     lt: () => chain,
+    lte: () => chain,
     gte: () => chain,
     not: () => chain,
     is: () => chain,
@@ -171,6 +172,7 @@ describe("runIncrementalSync", () => {
         { data: [], error: null }, // metaIdMap ads
         { data: null, error: null }, // touchLastSyncedAt
         { data: { id: SYNC_LOG_ID, status: "SUCCESS" }, error: null }, // finishSync
+        { data: null, error: null }, // baixa sync_requested_at (só no fim)
       ]),
     );
 
@@ -193,6 +195,7 @@ describe("runIncrementalSync", () => {
           data: { id: SYNC_LOG_ID, status: "FAILED", error: "A integração com a Meta Marketing API não está ativa para esta organização." },
           error: null,
         }, // finishSync
+        { data: null, error: null }, // baixa sync_requested_at
       ]),
     );
 

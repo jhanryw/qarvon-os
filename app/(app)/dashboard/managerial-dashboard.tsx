@@ -50,6 +50,9 @@ export function ManagerialDashboard() {
     });
   }, [preset, today, customFrom, customTo]);
 
+  const fin = data?.financial ?? null;
+  const com = data?.commercial ?? null;
+  const ops = data?.operational ?? null;
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -86,28 +89,31 @@ export function ManagerialDashboard() {
         <p className="text-sm text-foreground-muted">Carregando...</p>
       ) : (
         <div className="space-y-8">
+          {data.sectionErrors.financial ? (
+            <section><h2 className="mb-3 text-sm font-semibold text-foreground">Financeiro</h2><p className="text-sm text-foreground-muted">Indisponível agora (nenhum valor foi substituído por zero): {data.sectionErrors.financial}</p></section>
+          ) : fin && (
           <section>
             <h2 className="mb-3 text-sm font-semibold text-foreground">Financeiro</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi label="MRR contratual" value={formatMoney(data.financial.mrr)} href="/financeiro" />
-              <Kpi label="Recorrente não contratual" value={formatMoney(data.financial.nonContractMrr)} href="/financeiro/recorrencias" />
-              <Kpi label="Recorrente total" value={formatMoney(data.financial.recurringTotal)} href="/financeiro" />
-              <Kpi label="Recorrente recebida no período" value={formatMoney(data.financial.recurringReceived)} href="/financeiro" />
-              <Kpi label="ARR" value={formatMoney(data.financial.arr)} href="/financeiro" />
-              <Kpi label="Receita por competência" value={formatMoney(data.financial.competenceRevenue)} href="/financeiro" />
-              <Kpi label="Receita recebida" value={formatMoney(data.financial.receivedRevenue)} href="/financeiro" />
-              <Kpi label="Despesas (competência)" value={formatMoney(data.financial.competenceExpenses)} href="/financeiro" />
-              <Kpi label="Resultado gerencial" value={formatMoney(data.financial.operatingResult)} href="/financeiro" />
+              <Kpi label="MRR contratual" value={formatMoney(fin.mrr)} href="/financeiro" />
+              <Kpi label="Recorrente não contratual" value={formatMoney(fin.nonContractMrr)} href="/financeiro/recorrencias" />
+              <Kpi label="Recorrente total" value={formatMoney(fin.recurringTotal)} href="/financeiro" />
+              <Kpi label="Recorrente recebida no período" value={formatMoney(fin.recurringReceived)} href="/financeiro" />
+              <Kpi label="ARR" value={formatMoney(fin.arr)} href="/financeiro" />
+              <Kpi label="Receita por competência" value={formatMoney(fin.competenceRevenue)} href="/financeiro" />
+              <Kpi label="Receita recebida" value={formatMoney(fin.receivedRevenue)} href="/financeiro" />
+              <Kpi label="Despesas (competência)" value={formatMoney(fin.competenceExpenses)} href="/financeiro" />
+              <Kpi label="Resultado gerencial" value={formatMoney(fin.operatingResult)} href="/financeiro" />
               <Kpi
                 label="Inadimplência"
-                value={formatMoney(data.financial.overdueReceivables)}
+                value={formatMoney(fin.overdueReceivables)}
                 href="/financeiro/receber"
-                tone={data.financial.overdueReceivables > 0 ? "warn" : "default"}
+                tone={fin.overdueReceivables > 0 ? "warn" : "default"}
               />
-              <Kpi label="Saldo das contas" value={formatMoney(data.financial.cashBalance)} href="/financeiro/contas" />
+              <Kpi label="Saldo das contas" value={formatMoney(fin.cashBalance)} href="/financeiro/contas" />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
-              {data.financial.forecast.map((h) => (
+              {fin.forecast.map((h) => (
                 <Kpi
                   key={h.days}
                   label={`Caixa projetado em ${h.days} dias`}
@@ -118,11 +124,11 @@ export function ManagerialDashboard() {
               ))}
             </div>
             <div className="mt-4">
-              <PortfolioPanel data={data.financial.portfolio} />
+              <PortfolioPanel data={fin.portfolio} />
             </div>
-            {data.financial.dre.pendingClassificationRevenue > 0 && (
+            {fin.dre.pendingClassificationRevenue > 0 && (
               <p role="alert" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                {formatMoney(data.financial.dre.pendingClassificationRevenue)} em receita do período está pendente de
+                {formatMoney(fin.dre.pendingClassificationRevenue)} em receita do período está pendente de
                 classificação financeira.
               </p>
             )}
@@ -130,11 +136,11 @@ export function ManagerialDashboard() {
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Card>
                 <h3 className="mb-3 text-sm font-semibold text-foreground">Margem de contribuição por cliente</h3>
-                {data.financial.clientProfitability.length === 0 ? (
+                {fin.clientProfitability.length === 0 ? (
                   <Empty message="Nenhum dado de margem de contribuição no período." />
                 ) : (
                   <ul className="space-y-2 text-sm">
-                    {data.financial.clientProfitability.map((row) => (
+                    {fin.clientProfitability.map((row) => (
                       <li key={row.clientId} className="flex items-center justify-between">
                         <Link href={`/clientes/${row.clientId}`} className="text-foreground-secondary hover:text-accent">
                           {row.clientName}
@@ -147,11 +153,11 @@ export function ManagerialDashboard() {
               </Card>
               <Card>
                 <h3 className="mb-3 text-sm font-semibold text-foreground">Receita por categoria de serviço</h3>
-                {data.financial.revenueByCategory.length === 0 ? (
+                {fin.revenueByCategory.length === 0 ? (
                   <Empty message="Nenhuma receita classificada no período." />
                 ) : (
                   <ul className="space-y-2 text-sm">
-                    {data.financial.revenueByCategory.map((row) => (
+                    {fin.revenueByCategory.map((row) => (
                       <li key={row.categoryId} className="flex items-center justify-between">
                         <span className="text-foreground-secondary">{row.categoryName}</span>
                         <span className="font-medium text-foreground">{formatMoney(row.amount)}</span>
@@ -162,64 +168,72 @@ export function ManagerialDashboard() {
               </Card>
             </div>
           </section>
+          )}
 
+          {data.sectionErrors.commercial ? (
+            <section><h2 className="mb-3 text-sm font-semibold text-foreground">Comercial</h2><p className="text-sm text-foreground-muted">Indisponível agora (nenhum valor foi substituído por zero): {data.sectionErrors.commercial}</p></section>
+          ) : com && (
           <section>
             <h2 className="mb-3 text-sm font-semibold text-foreground">Comercial</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi label="Leads recebidos" value={formatNumber(data.commercial.leadsReceived)} href="/crm" />
-              <Kpi label="Propostas no período" value={formatNumber(data.commercial.proposalsInPeriod)} href="/crm/pipeline" />
-              <Kpi label="Fechamentos" value={formatNumber(data.commercial.dealsCount)} href="/crm/pipeline" />
-              <Kpi label="Taxa de conversão (coorte)" value={formatPercent(data.commercial.conversionRate)} href="/crm/dashboard" />
+              <Kpi label="Leads recebidos" value={formatNumber(com.leadsReceived)} href="/crm" />
+              <Kpi label="Propostas no período" value={formatNumber(com.proposalsInPeriod)} href="/crm/pipeline" />
+              <Kpi label="Fechamentos" value={formatNumber(com.dealsCount)} href="/crm/pipeline" />
+              <Kpi label="Taxa de conversão (coorte)" value={formatPercent(com.conversionRate)} href="/crm/dashboard" />
               <Kpi
                 label="Ticket médio"
-                value={data.commercial.averageTicket === null ? "—" : formatMoney(data.commercial.averageTicket)}
+                value={com.averageTicket === null ? "—" : formatMoney(com.averageTicket)}
                 href="/crm/dashboard"
               />
               <Kpi
                 label="Valor das oportunidades abertas"
-                value={formatMoney(data.commercial.openOpportunitiesValue)}
+                value={formatMoney(com.openOpportunitiesValue)}
                 href="/crm/pipeline"
               />
             </div>
           </section>
+          )}
 
+          {data.sectionErrors.operational ? (
+            <section><h2 className="mb-3 text-sm font-semibold text-foreground">Operacional</h2><p className="text-sm text-foreground-muted">Indisponível agora (nenhum valor foi substituído por zero): {data.sectionErrors.operational}</p></section>
+          ) : ops && (
           <section>
             <h2 className="mb-3 text-sm font-semibold text-foreground">Operacional</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi label="Clientes ativos" value={formatNumber(data.operational.activeClientsCount)} href="/clientes" />
+              <Kpi label="Clientes ativos" value={formatNumber(ops.activeClientsCount)} href="/clientes" />
               <Kpi
                 label="Tarefas atrasadas"
-                value={formatNumber(data.operational.overdueTasksCount)}
+                value={formatNumber(ops.overdueTasksCount)}
                 href="/producao/todas"
-                tone={data.operational.overdueTasksCount > 0 ? "warn" : "default"}
+                tone={ops.overdueTasksCount > 0 ? "warn" : "default"}
               />
-              <Kpi label="Entregas próximas" value={formatNumber(data.operational.upcomingDeliveriesCount)} href="/producao/calendario" />
-              <Kpi label="Gravações" value={formatNumber(data.operational.upcomingRecordingsCount)} href="/producao/gravacoes" />
-              <Kpi label="Reuniões" value={formatNumber(data.operational.upcomingMeetingsCount)} href="/agenda" />
+              <Kpi label="Entregas próximas" value={formatNumber(ops.upcomingDeliveriesCount)} href="/producao/calendario" />
+              <Kpi label="Gravações" value={formatNumber(ops.upcomingRecordingsCount)} href="/producao/gravacoes" />
+              <Kpi label="Reuniões" value={formatNumber(ops.upcomingMeetingsCount)} href="/agenda" />
               <Kpi
                 label="Contratos próximos do vencimento"
-                value={formatNumber(data.operational.contractsNeedingAttention.length)}
+                value={formatNumber(ops.contractsNeedingAttention.length)}
                 href="/contratos"
-                tone={data.operational.contractsNeedingAttention.length > 0 ? "warn" : "default"}
+                tone={ops.contractsNeedingAttention.length > 0 ? "warn" : "default"}
               />
               <Kpi
                 label="Alertas de tráfego pago"
-                value={formatNumber(data.operational.activeTrafficAlertsCount)}
+                value={formatNumber(ops.activeTrafficAlertsCount)}
                 href="/trafego-pago"
-                tone={data.operational.activeTrafficAlertsCount > 0 ? "warn" : "default"}
+                tone={ops.activeTrafficAlertsCount > 0 ? "warn" : "default"}
               />
               <Kpi
                 label="Clientes sem alinhamento recente"
-                value={formatNumber(data.operational.clientsOverdueForFollowUp.length)}
+                value={formatNumber(ops.clientsOverdueForFollowUp.length)}
                 href="/clientes"
-                tone={data.operational.clientsOverdueForFollowUp.length > 0 ? "warn" : "default"}
+                tone={ops.clientsOverdueForFollowUp.length > 0 ? "warn" : "default"}
               />
             </div>
-            {data.operational.clientsOverdueForFollowUp.length > 0 && (
+            {ops.clientsOverdueForFollowUp.length > 0 && (
               <Card className="mt-3">
                 <h3 className="mb-2 text-xs font-semibold text-foreground">Clientes com acompanhamento atrasado</h3>
                 <ul className="space-y-1 text-sm">
-                  {data.operational.clientsOverdueForFollowUp.map((c) => (
+                  {ops.clientsOverdueForFollowUp.map((c) => (
                     <li key={c.clientId}>
                       <Link href={`/clientes/${c.clientId}`} className="text-foreground-secondary hover:text-accent">
                         {c.clientName}
@@ -230,6 +244,7 @@ export function ManagerialDashboard() {
               </Card>
             )}
           </section>
+          )}
         </div>
       )}
     </div>
