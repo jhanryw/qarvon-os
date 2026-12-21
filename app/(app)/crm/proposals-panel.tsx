@@ -5,14 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import {
   listProposalsByLeadAction,
   listServiceTypesForProposalAction,
   createProposalAction,
   updateProposalAction,
   updateProposalStatusAction,
-  deleteProposalAction,
 } from "@/lib/proposals/actions";
 import type { ProposalWithItems, ProposalStatus } from "@/lib/proposals/queries";
 import type { ServiceType } from "@/lib/clients/queries";
@@ -57,7 +56,6 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
   const [note, setNote] = useState("");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [error, setError] = useState<string | null>(null);
-  const [deletingProposalId, setDeletingProposalId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // Carga inicial via useEffect (não durante o render): chamar
@@ -158,20 +156,6 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
         reload();
       } else {
         setError(result.message ?? "Falha ao salvar proposta.");
-      }
-    });
-  }
-
-  function handleDelete() {
-    if (!deletingProposalId) return;
-    setError(null);
-    startTransition(async () => {
-      const result = await deleteProposalAction(deletingProposalId);
-      setDeletingProposalId(null);
-      if (result.status === "success") {
-        reload();
-      } else {
-        setError(result.message ?? "Falha ao excluir proposta.");
       }
     });
   }
@@ -295,6 +279,7 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
             {proposal.note && <p className="mt-1 text-xs text-neutral-500">{proposal.note}</p>}
 
             <div className="mt-2 flex gap-2">
+              <DeleteRecordButton entity="proposal" id={proposal.id} onDeleted={reload} />
               {proposal.status === "DRAFT" && (
                 <>
                   <Button
@@ -312,14 +297,6 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
                     disabled={isPending}
                   >
                     Marcar como enviada
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    onClick={() => setDeletingProposalId(proposal.id)}
-                    disabled={isPending}
-                  >
-                    Excluir
                   </Button>
                 </>
               )}
@@ -347,15 +324,6 @@ export function ProposalsPanel({ leadId }: { leadId: string }) {
         ))}
       </ul>
 
-      <ConfirmDialog
-        open={deletingProposalId !== null}
-        title="Excluir proposta"
-        description="Tem certeza que deseja excluir este rascunho de proposta? Esta ação não pode ser desfeita."
-        confirmLabel="Excluir"
-        pending={isPending}
-        onConfirm={handleDelete}
-        onClose={() => setDeletingProposalId(null)}
-      />
     </div>
   );
 }

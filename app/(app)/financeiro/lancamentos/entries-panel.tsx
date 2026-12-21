@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -120,11 +121,7 @@ export function EntriesPanel(props: Props) {
                       Cancelar
                     </Button>
                   )}
-                  {(e.source === "MANUAL" || e.source === "IMPORTED") && e.payments.length === 0 && (
-                    <Button type="button" variant="ghost" onClick={() => setReasoned({ kind: "delete", entry: e })}>
-                      Excluir
-                    </Button>
-                  )}
+                  <DeleteRecordButton entity={e.type === "REVENUE" ? "receivable" : "payable"} id={e.id} variant="ghost" />
     </>
   );
 

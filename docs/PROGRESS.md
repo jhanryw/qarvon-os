@@ -3708,3 +3708,10 @@ Tipagem do banco atualizada (sem `any` novo), testes de CAPI/Pixel/Schedule/Purc
 - **Nichos da calculadora:** migration `20270114100000_growth_niches_new_orgs.sql` (função `_seed_growth_niches` + gatilho em `organizations` + backfill só de orgs sem nenhum nicho; `on conflict do nothing` preserva personalizações).
 - **Cadastros-base pela UI:** contas/categorias financeiras, etapas comerciais e de produção (`setup-registers.e2e.js`). Defeito corrigido: etapa comercial criada só aparecia após recarregar a página.
 - **Falhas:** `failure-handling.e2e.js` (deploy novo e rede fora; dados preservados, mensagem adequada, retentativa manual).
+
+### Exclusão controlada (2026-12-21)
+- Migration `20270115100000_controlled_deletion.sql`: `deletion_preview` / `deletion_execute` (SECURITY DEFINER, só ADMIN da própria organização), impressão digital do impacto revalidada na confirmação (mudou → nova confirmação), execução atômica por entidade (lead, formulário, cliente, receber/pagar, compromisso, contrato, serviço, tarefa, conta de anúncios, aditivo, proposta), tabela `deletion_audit` (ids, contagens e valores; sem nomes). Nenhum grant/policy de DELETE direto foi criado.
+- Regra financeira: lançamento manual é excluído com seus pagamentos; gerado por contrato/recorrência ou com movimentação conciliada é estornado e cancelado (histórico mantido). Cliente: cobranças sem pagamento saem; com pagamento são mantidas e desvinculadas.
+- Compromisso com evento no Google: cancela externamente antes; se falhar, nada é excluído, a falha é auditada e há retentativa ou "excluir mesmo assim".
+- UI: `components/ui/delete-record-button.tsx` (prévia detalhada ou confirmação simples, Cancelar / Confirmar exclusão, toast, refresh/redirect). Defeito corrigido: quadro do CRM não atualizava após excluir/criar lead.
+- Teste: `supabase/tests/e2e/deletion.e2e.js`.

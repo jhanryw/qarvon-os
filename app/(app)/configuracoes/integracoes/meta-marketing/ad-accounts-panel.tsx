@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -393,6 +394,7 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                         >
                           Remover localmente
                         </Button>
+                        <DeleteRecordButton entity="ad_account" id={account.id} label="Excluir conta definitivamente" />
                       </div>
                     </td>
                   </tr>

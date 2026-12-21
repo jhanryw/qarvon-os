@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Sheet } from "@/components/ui/sheet";
 import { NewClientServiceForm } from "@/app/(app)/clientes/[id]/new-client-service-form";
 import { changeClientServiceAmountAction, endClientServiceAction } from "@/lib/clients/actions";
@@ -110,6 +111,7 @@ export function ClientServicesSection({
                     {service.ends_at ? ` até ${service.ends_at}` : ""}
                   </td>
                   <td className="px-3 py-2 text-right text-xs">
+                    <DeleteRecordButton entity="client_service" id={service.id} label="Excluir" variant="ghost" />
                     {(!service.ends_at || service.active) && (
                       <>
                         <button type="button" className="mr-3 text-accent hover:underline" onClick={() => manage(service, "amount")}>Alterar valor</button>

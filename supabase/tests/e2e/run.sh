@@ -81,6 +81,8 @@ want calculator && node "$HERE/calculator.e2e.js"
 want agenda-production && node "$HERE/agenda-production.e2e.js"
 want traffic && node "$HERE/traffic.e2e.js"
 want dashboards && node "$HERE/dashboards.e2e.js"
+want deletion-entities && node "$HERE/deletion-entities.e2e.js"
+want deletion && node "$HERE/deletion.e2e.js"
 want smoke-pages && E2E_ROUTES="$(cd "$ROOT" && find "app/(app)" -name page.tsx | grep -v "\[" | sed 's|app/(app)||; s|/page.tsx||' | sort | paste -sd, -)" node "$HERE/smoke-pages.e2e.js"
 cd "$ROOT" && git checkout AGENTS.md 2>/dev/null || true   # o next dev reescreve AGENTS.md
 

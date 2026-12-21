@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -229,6 +230,7 @@ export function AppointmentDrawer({ appointment, attendeeIds, profiles, clients,
               <Button type="button" variant="secondary" onClick={() => setIsCancelling(true)}>
                 Cancelar compromisso
               </Button>
+              <DeleteRecordButton entity="appointment" id={appointment.id} label="Excluir" onDeleted={onClose} />
             </div>
           )}
 

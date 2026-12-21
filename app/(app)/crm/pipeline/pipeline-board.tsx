@@ -33,6 +33,12 @@ interface PendingClose {
 export function PipelineBoardClient({ board: initialBoard, lostReasons, serviceTypes }: PipelineBoardClientProps) {
   const router = useRouter();
   const [board, setBoard] = useState(initialBoard);
+  // router.refresh() traz `initialBoard` novo (lead criado/excluído em outro fluxo); sem isto o quadro ficava desatualizado até recarregar.
+  const [prevInitialBoard, setPrevInitialBoard] = useState(initialBoard);
+  if (initialBoard !== prevInitialBoard) {
+    setPrevInitialBoard(initialBoard);
+    setBoard(initialBoard);
+  }
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
   const [pendingWon, setPendingWon] = useState<PendingClose | null>(null);
   const [pendingLost, setPendingLost] = useState<PendingClose | null>(null);
@@ -168,6 +174,10 @@ export function PipelineBoardClient({ board: initialBoard, lostReasons, serviceT
       <EditLeadDrawer
         leadId={editingLeadId}
         onClose={() => setEditingLeadId(null)}
+        onDeleted={() => {
+          setEditingLeadId(null);
+          router.refresh();
+        }}
         onSuccess={() => {
           setEditingLeadId(null);
           showToast("Lead atualizado com sucesso.", "success");

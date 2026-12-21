@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { registerContractAmendmentAction } from "@/lib/contracts/actions";
@@ -92,6 +93,7 @@ export function ContractAmendmentsPanel({ contractId, active, services, amendmen
             <li key={a.id} className="rounded-md border border-neutral-200 p-2 text-xs">
               <span className="font-medium">Aditivo {a.number}</span> · {KIND_LABEL[a.kind]} · {summarize(a)} · vigência {a.effective_on}
               <div className="text-foreground-muted">{a.description}</div>
+              <DeleteRecordButton entity="amendment" id={a.id} label="Excluir aditivo" variant="ghost" />
             </li>
           ))}
         </ul>

@@ -17,6 +17,7 @@ interface EditLeadDrawerProps {
   leadId: string | null;
   onClose: () => void;
   onSuccess: () => void;
+  onDeleted?: () => void;
 }
 
 interface LoadedData {
@@ -32,6 +33,7 @@ export function EditLeadDrawer({
   leadId,
   onClose,
   onSuccess,
+  onDeleted,
 }: EditLeadDrawerProps) {
   const [data, setData] = useState<LoadedData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -134,7 +136,7 @@ export function EditLeadDrawer({
               leadName={data.lead.name}
               onDeleted={() => {
                 dirtyRef.current = false;
-                onSuccess();
+                (onDeleted ?? onSuccess)();
               }}
             />
           </div>

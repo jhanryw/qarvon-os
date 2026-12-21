@@ -5,12 +5,12 @@ import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import {
   loadProductionTaskAction,
   addProductionTaskCommentAction,
   archiveProductionTaskAction,
   unarchiveProductionTaskAction,
-  deleteProductionTaskAction,
   deleteProductionTaskCommentAction,
   type ProductionTaskFormActionState,
 } from "@/lib/production/actions";
@@ -43,8 +43,6 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isArchivePending, setIsArchivePending] = useState(false);
-  const [isDeletingTask, setIsDeletingTask] = useState(false);
-  const [confirmDeleteTask, setConfirmDeleteTask] = useState(false);
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [isDeletingComment, setIsDeletingComment] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -100,21 +98,6 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
     if (result.success) {
       reload();
       onArchiveChanged?.();
-    }
-  }
-
-  async function handleDeleteTask() {
-    if (!task) return;
-    setIsDeletingTask(true);
-    setActionError(null);
-    const result = await deleteProductionTaskAction(task.id, task.client_id);
-    setIsDeletingTask(false);
-    setConfirmDeleteTask(false);
-    if (result.success) {
-      onArchiveChanged?.();
-      onClose();
-    } else {
-      setActionError(result.message ?? "Não foi possível excluir a tarefa.");
     }
   }
 
@@ -197,9 +180,7 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
                   ? "Arquivando..."
                   : "Arquivar"}
             </Button>
-            <Button type="button" variant="danger" onClick={() => setConfirmDeleteTask(true)}>
-              Excluir
-            </Button>
+            {task && <DeleteRecordButton entity="production_task" id={task.id} onDeleted={() => { onArchiveChanged?.(); onClose(); }} />}
           </div>
 
           {task.description && (
@@ -275,16 +256,6 @@ export function TaskDrawer({ taskId, profiles, onClose, onCommentAdded, onArchiv
           </div>
         </div>
       )}
-
-      <ConfirmDialog
-        open={confirmDeleteTask}
-        title="Excluir tarefa"
-        description="Tem certeza que deseja excluir esta tarefa? Esta ação não pode ser desfeita."
-        confirmLabel="Excluir"
-        pending={isDeletingTask}
-        onConfirm={handleDeleteTask}
-        onClose={() => setConfirmDeleteTask(false)}
-      />
 
       <ConfirmDialog
         open={deletingCommentId !== null}

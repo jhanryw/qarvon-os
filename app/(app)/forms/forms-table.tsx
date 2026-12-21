@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/ui/delete-record-button";
 import { Input } from "@/components/ui/input";
 import { formPublicUrl, slugifyForm, validateFormSlug } from "@/lib/public-forms/slug";
 import { createFormAction, duplicateFormAction, importFormsAction, setFormStateAction } from "@/lib/public-forms/manager";
@@ -52,6 +53,7 @@ export function FormsTable({ rows, publicHost }: { rows: FormRow[]; publicHost: 
                 {f.status === "PUBLISHED" && <button className="underline" disabled={pending} onClick={() => act(() => setFormStateAction(f.id, "UNPUBLISH"))}>Despublicar</button>}
                 {f.status === "DRAFT" && f.published_version_id && <button className="underline" disabled={pending} onClick={() => act(() => setFormStateAction(f.id, "REPUBLISH"))}>Publicar versão atual</button>}
                 {f.status !== "ARCHIVED" && <button className="underline" disabled={pending} onClick={() => { const s = prompt("Slug do novo formulário (duplicata sem respostas):"); if (s) act(() => duplicateFormAction(f.id, { slug: s, name: `${f.name} (cópia)` })); }}>Duplicar</button>}
+                <span className="inline-block align-middle"><DeleteRecordButton entity="form" id={f.id} label="Excluir" variant="ghost" /></span>
                 {f.status === "ARCHIVED" ? <button className="underline" disabled={pending} onClick={() => act(() => setFormStateAction(f.id, "RESTORE"))}>Restaurar</button> : <button className="underline" disabled={pending} onClick={() => act(() => setFormStateAction(f.id, "ARCHIVE"))}>Arquivar</button>}
               </td>
             </tr>
