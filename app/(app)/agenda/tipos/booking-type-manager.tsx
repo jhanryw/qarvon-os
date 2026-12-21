@@ -1,5 +1,6 @@
 "use client";
 
+import { communicationFailureMessage } from "@/lib/observability/stale-deploy";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -42,10 +43,20 @@ export function BookingTypeManager({ types, profiles, publicHost }: { types: Typ
       exceptions: e.exceptions.map((x) => ({ kind: x.kind, onDate: x.on_date.slice(0, 10), startTime: x.start_time?.slice(0, 5) ?? null, endTime: x.end_time?.slice(0, 5) ?? null, note: x.note ?? null })),
     };
     start(async () => {
-      const r = await saveBookingTypeAction(input);
-      setMsg({ ok: r.status === "success", text: r.status === "success" ? "Tipo de agendamento salvo." : r.message ?? "Erro ao salvar." });
-      if (r.status === "success") { setEditing(null); router.refresh(); }
+      try {
+        const r = await saveBookingTypeAction(input);
+        setMsg({ ok: r.status === "success", text: r.status === "success" ? "Tipo de agendamento salvo." : r.message ?? "Erro ao salvar." });
+        if (r.status === "success") { setEditing(null); router.refresh(); }
+      } catch (error) {
+        // falha de comunicação com o servidor (rede, deploy novo, sessão): mantém o formulário preenchido e permite repetir
+        console.error("saveBookingTypeAction: falha de comunicação", error);
+        setMsg({ ok: false, text: communicationFailureMessage(error, "Não foi possível falar com o servidor (conexão instável). Seus dados foram mantidos: tente de novo.") });
+      }
     });
+  }
+  function copyLink(slug: string) {
+    const url = `https://${publicHost}/agendar/${slug}`;
+    navigator.clipboard.writeText(url).then(() => setMsg({ ok: true, text: `Link copiado: ${url}` }), () => setMsg({ ok: false, text: `Não foi possível copiar automaticamente. Copie manualmente: ${url}` }));
   }
   function check(id: string) { start(async () => { const r = await checkGoogleForTypeAction(id); setMsg({ ok: r.status === "success", text: r.message ?? "" }); }); }
 
@@ -71,6 +82,7 @@ export function BookingTypeManager({ types, profiles, publicHost }: { types: Typ
                   {!profiles.find((p) => p.id === t.owner_profile_id)?.googleConnected && <p className="text-xs text-amber-700">O responsável não conectou o Google Calendar: reservas ficam só no OS e o convite não é enviado.</p>}
                 </div>
                 <div className="flex gap-2">
+                  <Button variant="secondary" onClick={() => copyLink(t.slug)}>Copiar link</Button>
                   <Button variant="secondary" disabled={pending} onClick={() => check(t.id)}>Verificar Google</Button>
                   <Button variant="secondary" onClick={() => { setMsg(null); setEditing({ ...t, exceptions: t.exceptions ?? [] }); }}>Editar</Button>
                 </div>

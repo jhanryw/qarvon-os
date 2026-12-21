@@ -33,7 +33,13 @@ const settingsSchema = z.object({
 async function run(work: () => Promise<{ error: unknown } | void>, done: string): Promise<FormState> {
   try {
     const result = await work();
-    if (result?.error) { console.error("performance: falha ao gravar", result.error); return { ok: false, message: "Não foi possível salvar. Verifique os valores." }; }
+    if (result?.error) {
+      console.error("performance: falha ao gravar", result.error);
+      const e = result.error as { code?: string; message?: string };
+      // regra do banco: crítico > tolerância (também no modelo da conta) — diz qual campo e o que é esperado
+      if (e.code === "23514" && /bands/.test(e.message ?? "")) return { ok: false, message: "Crítico acima de (%) precisa ser maior que a Tolerância (%). Ajuste os dois valores." };
+      return { ok: false, message: "Não foi possível salvar. Verifique os valores." };
+    }
   } catch (e) {
     if (e instanceof z.ZodError) return { ok: false, message: e.issues[0]?.message ?? "Dados inválidos." };
     console.error("performance:", e);

@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getValidGoogleAccessToken } from "@/lib/google/connection";
 import { getGoogleFreeBusy } from "@/lib/google/calendar";
 import { syncBooking } from "@/lib/scheduling/booking-sync";
+import { guardAction, newDiagnosticId } from "@/lib/observability/action-guard";
 import { schedulingErrorMessage } from "@/lib/scheduling/validation-messages";
 
 export interface AdminActionResult { status: "success" | "error"; message?: string }
@@ -44,6 +45,10 @@ export type BookingTypeInput = z.input<typeof typeSchema>;
 function validTimezone(tz: string): boolean { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } }
 
 export async function saveBookingTypeAction(input: unknown): Promise<AdminActionResult> {
+  return guardAction("salvar tipo de agendamento", () => saveBookingType(input));
+}
+
+async function saveBookingType(input: unknown): Promise<AdminActionResult> {
   const { profile } = await getTenantContext();
   if (!can(profile.role, "booking.manage")) return { status: "error", message: "Apenas administradores configuram tipos de agendamento." };
   const parsed = typeSchema.safeParse(input);
@@ -69,8 +74,9 @@ export async function saveBookingTypeAction(input: unknown): Promise<AdminAction
   if (error) {
     if (error.code === "23505") return { status: "error", message: "Já existe um tipo de agendamento com esse endereço." };
     if (error.message === "QARVON_INVALID_OWNER") return { status: "error", message: "Responsável inválido." };
-    console.error("saveBookingTypeAction", error.code, error.message.slice(0, 120));
-    return { status: "error", message: "Não foi possível salvar o tipo de agendamento." };
+    const diag = newDiagnosticId();
+    console.error(`[action:salvar tipo de agendamento] banco recusou diag=${diag} code=${error.code ?? "?"} ${String(error.message ?? "").slice(0, 160)}`);
+    return { status: "error", message: `Não foi possível salvar o tipo de agendamento (o banco recusou a operação). Código de diagnóstico: ${diag}.` };
   }
   revalidatePath("/agenda/tipos");
   return { status: "success" };

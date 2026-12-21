@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Card } from "@/components/ui/card";
+import { isStaleDeployError, STALE_DEPLOY_MESSAGE } from "@/lib/observability/stale-deploy";
 
 // Hotfix P0 (digest "3164626847"): rede de segurança para qualquer erro não
 // tratado explicitamente dentro de uma rota operacional. Renderiza dentro de
@@ -14,6 +15,20 @@ export default function AppSectionError({ error, reset }: { error: Error & { dig
   useEffect(() => {
     console.error(`AppSectionError: erro não tratado (digest=${error.digest ?? "indisponível"})`, error);
   }, [error]);
+
+  if (isStaleDeployError(error)) {
+    return (
+      <div className="space-y-6">
+        <Card className="border-warning/30 bg-warning/5">
+          <p className="text-sm font-medium text-foreground">Nova versão do sistema disponível</p>
+          <p className="mt-1 text-sm text-foreground-secondary">{STALE_DEPLOY_MESSAGE}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-3 text-sm font-medium text-accent-strong hover:underline">
+            Atualizar a página
+          </button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

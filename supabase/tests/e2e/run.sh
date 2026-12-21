@@ -18,6 +18,8 @@ rm -rf "$W/pg"; initdb -D "$W/pg" -U postgres --locale=en_US.UTF-8 >/dev/null 2>
 pg_ctl -D "$W/pg" -o "-p $E2E_PG_PORT -k $W" -l "$W/pg.log" start >/dev/null 2>&1; sleep 2
 psql -h "$W" -p $E2E_PG_PORT -U postgres -q -c "create database e2e"
 psql -h "$W" -p $E2E_PG_PORT -U postgres -d e2e -q -f "$ROOT/supabase/tests/harness/stub.sql" 2>&1 | grep -v "already exists" || true
+# O Supabase hospeda o pgcrypto no schema extensions; o stub o instala em public — espelha as funções usadas pelas migrations.
+PSQL -c "create or replace function extensions.pgp_sym_encrypt(text,text) returns bytea language sql as \$\$ select public.pgp_sym_encrypt(\$1,\$2) \$\$; create or replace function extensions.pgp_sym_decrypt(bytea,text) returns text language sql as \$\$ select public.pgp_sym_decrypt(\$1,\$2) \$\$;" >/dev/null
 # PostgREST (v10+) publica os claims em request.jwt.claims (JSON); o stub do harness lê o GUC legado — compatibiliza só aqui.
 PSQL -c "create or replace function auth.uid() returns uuid language sql stable as \$\$ select coalesce(nullif(current_setting('request.jwt.claim.sub', true),''), nullif(current_setting('request.jwt.claims', true)::json->>'sub',''))::uuid \$\$;"
 for f in "$ROOT"/supabase/migrations/*.sql; do PSQL -f "$f" 2>&1 | grep ERROR | sed "s|^|$(basename "$f"): |" || true; done
@@ -40,17 +42,21 @@ postgrest "$W/pgrst.conf" > "$W/pgrst.log" 2>&1 & PIDS+=($!)
 node "$HERE/proxy.js" > "$W/proxy.log" 2>&1 & PIDS+=($!)
 sleep 3
 
-echo "# fluxo de sincronização Meta (código real do OS × PostgREST/Postgres descartáveis; só a API da Meta é simulada)"
 cd "$ROOT"
+if [ "${E2E_ONLY:-}" = sync ]; then
+[ -n "${E2E_SCRIPTS:-}" ] || true
 E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts 2>&1 | tail -120
-[ "${E2E_ONLY:-}" = sync ] && exit 0
+exit 0
+fi
 
+E2E_GRAPH_PORT=${E2E_GRAPH_PORT:-3199}
+node "$HERE/fake-graph.js" $E2E_GRAPH_PORT > "$W/graph.log" 2>&1 & PIDS+=($!)
 echo "# app (next build + start) — TODAS as variáveis externas fixadas; nada de produção/Google/Meta/e-mail"
 cd "$ROOT"
 APPENV=(NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:$E2E_PROXY_PORT SUPABASE_INTERNAL_URL=http://127.0.0.1:$E2E_PROXY_PORT
   NEXT_PUBLIC_SUPABASE_ANON_KEY=$AK SUPABASE_SERVICE_ROLE_KEY=$SK FORMS_META_EVENTS_ENABLED=false PUBLIC_FORMS_HOST=localhost
   PUBLIC_BOOKING_BASE_URL=http://localhost:$E2E_APP_PORT APP_BASE_URL=http://127.0.0.1:$E2E_APP_PORT GOOGLE_OAUTH_CLIENT_ID= GOOGLE_OAUTH_CLIENT_SECRET=
-  GOOGLE_OAUTH_REDIRECT_URI= GOOGLE_TOKEN_ENCRYPTION_KEY= RESEND_API_KEY= META_TOKEN_ENCRYPTION_KEY= INTEGRATION_TOKEN_PEPPER=e2e
+  GOOGLE_OAUTH_REDIRECT_URI= GOOGLE_TOKEN_ENCRYPTION_KEY= RESEND_API_KEY= META_TOKEN_ENCRYPTION_KEY=e2e-test-key-not-a-secret META_GRAPH_API_BASE=http://127.0.0.1:$E2E_GRAPH_PORT INTEGRATION_TOKEN_PEPPER=e2e
   FINANCIAL_JOBS_SECRET=e2e META_MARKETING_SYNC_SECRET=e2e PRODUCTION_JOBS_SECRET=e2e SANTTORINI_JOBS_SECRET=e2e NEXT_PUBLIC_CALCOM_URL=
   PUBLIC_CALCULATOR_HOST=calc.invalid)
 env "${APPENV[@]}" npx next build > "$W/build.log" 2>&1
@@ -60,8 +66,28 @@ for i in $(seq 1 40); do curl -s -o /dev/null "http://localhost:$E2E_APP_PORT/f/
 echo "# Playwright"
 [ -d "$W/node_modules/playwright-core" ] || npm i --prefix "$W" playwright-core >/dev/null 2>&1
 export NODE_PATH="$W/node_modules"
-node "$HERE/public-flow.e2e.js"
+# E2E_SCRIPTS="a b" roda só esses cenários (nomes sem .e2e.js); vazio = todos
+want() { [ -z "${E2E_SCRIPTS:-}" ] || [[ " $E2E_SCRIPTS " == *" $1 "* ]]; }
+want public-flow && node "$HERE/public-flow.e2e.js"
 PSQL -c "truncate public.public_bookings, public.appointments, public.form_sessions, public.leads cascade" 2>/dev/null || true
-node "$HERE/admin-flow.e2e.js"
-E2E_ROUTES="$(cd "$ROOT" && find "app/(app)" -name page.tsx | grep -v "\[" | sed 's|app/(app)||; s|/page.tsx||' | sort | paste -sd, -)" node "$HERE/smoke-pages.e2e.js"
+want admin-flow && node "$HERE/admin-flow.e2e.js"
+want agenda-types && node "$HERE/agenda-types.e2e.js"
+want forms-full && node "$HERE/forms-full.e2e.js"
+want setup-registers && node "$HERE/setup-registers.e2e.js"
+want failure-handling && node "$HERE/failure-handling.e2e.js"
+want core-flows && node "$HERE/core-flows.e2e.js"
+want contracts && node "$HERE/contracts.e2e.js"
+want calculator && node "$HERE/calculator.e2e.js"
+want agenda-production && node "$HERE/agenda-production.e2e.js"
+want traffic && node "$HERE/traffic.e2e.js"
+want dashboards && node "$HERE/dashboards.e2e.js"
+want smoke-pages && E2E_ROUTES="$(cd "$ROOT" && find "app/(app)" -name page.tsx | grep -v "\[" | sed 's|app/(app)||; s|/page.tsx||' | sort | paste -sd, -)" node "$HERE/smoke-pages.e2e.js"
 cd "$ROOT" && git checkout AGENTS.md 2>/dev/null || true   # o next dev reescreve AGENTS.md
+
+# Testes de integração (vitest) por último: gravam dados financeiros na mesma organização e alterariam os indicadores conferidos acima.
+if [ -z "${E2E_SCRIPTS:-}" ]; then
+PSQL -c "truncate public.clients, public.financial_accounts, public.financial_categories, public.leads cascade" >/dev/null # o cenário financeiro parte de organização sem lançamentos
+echo "# fluxo de sincronização Meta e integração (código real do OS × PostgREST/Postgres descartáveis; só a API da Meta é simulada)"
+cd "$ROOT"
+E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts 2>&1 | tail -120
+fi

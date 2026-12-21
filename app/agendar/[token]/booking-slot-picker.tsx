@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { communicationFailureMessage } from "@/lib/observability/stale-deploy";
 import { bookPublicAppointmentAction } from "@/lib/scheduling/public-actions";
 
 interface Slot {
@@ -63,7 +64,13 @@ export function BookingSlotPicker({ token, leadName, slots }: BookingSlotPickerP
     if (!selected) return;
     setError(null);
     startTransition(async () => {
-      const result = await bookPublicAppointmentAction(token, selected.startsAt, selected.endsAt);
+      let result: Awaited<ReturnType<typeof bookPublicAppointmentAction>>;
+      try {
+        result = await bookPublicAppointmentAction(token, selected.startsAt, selected.endsAt);
+      } catch (e) {
+        setError(communicationFailureMessage(e, "Não foi possível concluir agora (falha de comunicação). Tente novamente."));
+        return;
+      }
       if (result.status === "error") {
         setError(result.message ?? "Erro ao confirmar.");
         return;

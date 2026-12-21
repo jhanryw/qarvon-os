@@ -1,5 +1,6 @@
 "use client";
 
+import { communicationFailureMessage } from "@/lib/observability/stale-deploy";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -41,23 +42,37 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
   const [width, setWidth] = useState<375 | 1024>(375);
   const [previewKey, setPreviewKey] = useState(0);
   const [showCriteria, setShowCriteria] = useState(false);
+  const [publishedNow, setPublishedNow] = useState(false);
   const locked = status === "ARCHIVED";
   const edit = (fn: (c: FormConfig) => FormConfig) => { setCfg((c) => fn(structuredClone(c))); setDirty(true); };
   const setQ = (i: number, fn: (q: Question) => void) => edit((c) => { fn(c.questions[i]); return c; });
 
+  // Falha de comunicação/servidor nunca derruba a página: mantém o que foi preenchido e permite nova tentativa.
+  const failure = (what: string, error: unknown) => {
+    console.error(`FormEditor: falha ao ${what}`, error);
+    setMsg({ text: communicationFailureMessage(error, `Não foi possível ${what} agora (falha de comunicação com o servidor). Seus dados continuam nesta tela — tente novamente.`) });
+  };
   const save = (after?: () => void) => start(async () => {
     const slugErr = validateFormSlug(slug);
     if (slugErr) { setMsg({ text: slugErr }); return; }
-    await setFormDimensionsAction(formId, { macro: dims.macro, sub: dims.sub, specialtyQuestionId: dims.specialty });
-    const r = await saveDraftAction(formId, { config: cfg, name, slug, defaultSource: source || null });
-    setMsg({ text: r.status === "success" ? "Rascunho salvo." : (r.message ?? "Erro"), errors: r.errors });
-    if (r.status === "success") { setDirty(false); setPreviewKey((k) => k + 1); after?.(); }
+    try {
+      await setFormDimensionsAction(formId, { macro: dims.macro, sub: dims.sub, specialtyQuestionId: dims.specialty });
+      const r = await saveDraftAction(formId, { config: cfg, name, slug, defaultSource: source || null });
+      setMsg({ text: r.status === "success" ? "Rascunho salvo." : (r.message ?? "Erro"), errors: r.errors });
+      if (r.status === "success") { setDirty(false); setPreviewKey((k) => k + 1); after?.(); }
+    } catch (error) { failure("salvar o rascunho", error); }
   });
   const publish = () => save(() => start(async () => {
-    const r = await publishFormAction(formId);
-    setMsg({ text: r.status === "success" ? `Publicado. Link: ${formPublicUrl(publicHost, slug)}` : (r.message ?? "Erro"), errors: r.errors });
-    if (r.status === "success") router.refresh();
+    try {
+      const r = await publishFormAction(formId);
+      setMsg({ text: r.status === "success" ? `Publicado. Link: ${formPublicUrl(publicHost, slug)}` : (r.message ?? "Erro"), errors: r.errors });
+      if (r.status === "success") { setPublishedNow(true); router.refresh(); }
+    } catch (error) { failure("publicar", error); }
   }));
+  const copyPublicLink = () => {
+    const url = formPublicUrl(publicHost, slug);
+    navigator.clipboard.writeText(url).then(() => setMsg({ text: `Link copiado: ${url}` }), () => setMsg({ text: `Não foi possível copiar automaticamente. Copie manualmente: ${url}` }));
+  };
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
@@ -67,6 +82,7 @@ export function FormEditor({ formId, status, versions, sources, bookingTypes, pu
           <Button variant="secondary" disabled={pending || locked || !dirty} onClick={() => save()}>Salvar rascunho</Button>
           <Button variant="secondary" disabled={pending || locked} onClick={() => setShowCriteria((v) => !v)}>Revisar critérios</Button>
           <Button disabled={pending || locked} onClick={publish}>Publicar</Button>
+          {(status === "PUBLISHED" || publishedNow) && <Button variant="secondary" onClick={copyPublicLink}>Copiar link público</Button>}
         </div>
         {msg && <div role="status" className="rounded-md border border-border p-3 text-sm">{msg.text}{msg.errors && <ul className="mt-1 list-disc pl-5 text-danger">{msg.errors.map((e) => <li key={e}>{e}</li>)}</ul>}</div>}
         {showCriteria && <div className="rounded-md border border-border p-3 text-sm"><p className="mb-1 font-medium">Critérios de qualificação (rascunho atual)</p><ul className="list-disc pl-5">{qualificationCriteria(cfg).map((c) => <li key={c}>{c}</li>)}</ul></div>}

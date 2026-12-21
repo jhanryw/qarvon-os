@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { communicationFailureMessage } from "@/lib/observability/stale-deploy";
 import { cancelPublicAppointmentAction } from "@/lib/scheduling/public-actions";
 
 export function CancelAppointmentButton({ token }: { token: string }) {
@@ -19,7 +20,14 @@ export function CancelAppointmentButton({ token }: { token: string }) {
         disabled={pending}
         onClick={() =>
           startTransition(async () => {
-            const result = await cancelPublicAppointmentAction(token);
+            let result: Awaited<ReturnType<typeof cancelPublicAppointmentAction>>;
+            try {
+              result = await cancelPublicAppointmentAction(token);
+            } catch (e) {
+              setState("error");
+              setMessage(communicationFailureMessage(e, "Não foi possível concluir agora (falha de comunicação). Tente novamente."));
+              return;
+            }
             if (result.status === "error") {
               setState("error");
               setMessage(result.message ?? "Erro ao cancelar.");

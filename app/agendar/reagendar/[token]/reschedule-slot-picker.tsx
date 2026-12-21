@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { communicationFailureMessage } from "@/lib/observability/stale-deploy";
 import { reschedulePublicAppointmentAction } from "@/lib/scheduling/public-actions";
 
 interface Slot {
@@ -74,7 +75,13 @@ export function RescheduleSlotPicker({ token, slots }: { token: string; slots: S
         onClick={() =>
           startTransition(async () => {
             if (!selected) return;
-            const result = await reschedulePublicAppointmentAction(token, selected.startsAt, selected.endsAt);
+            let result: Awaited<ReturnType<typeof reschedulePublicAppointmentAction>>;
+            try {
+              result = await reschedulePublicAppointmentAction(token, selected.startsAt, selected.endsAt);
+            } catch (e) {
+              setError(communicationFailureMessage(e, "Não foi possível concluir agora (falha de comunicação). Tente novamente."));
+              return;
+            }
             if (result.status === "error") {
               setError(result.message ?? "Erro ao reagendar.");
               return;

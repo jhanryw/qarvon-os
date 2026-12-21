@@ -141,6 +141,13 @@ export function PipelineSettingsClient({
 }: PipelineSettingsClientProps) {
   const router = useRouter();
   const [stages, setStages] = useState(initialStages);
+  // router.refresh() traz `initialStages` novos, mas o useState não se resincroniza sozinho: sem isto,
+  // uma etapa recém-criada só aparecia após recarregar a página (mesmo padrão da tela de produção).
+  const [prevInitialStages, setPrevInitialStages] = useState(initialStages);
+  if (initialStages !== prevInitialStages) {
+    setPrevInitialStages(initialStages);
+    setStages(initialStages);
+  }
   const [newStageName, setNewStageName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);

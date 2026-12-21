@@ -8,7 +8,10 @@ import type { RawAd, RawAdAccount, RawAdSet, RawCampaign, RawInsightRow } from "
 // oficial e no connector Airbyte auditados em docs/REFERENCES.md);
 // confirmar/atualizar quando o app Meta for Developers existir.
 export const DEFAULT_META_API_VERSION = "v24.0";
-const GRAPH_API_BASE = "https://graph.facebook.com";
+// Só os testes de navegador apontam a Graph API para um servidor local simulado (META_GRAPH_API_BASE); qualquer
+// valor que não seja http(s) em localhost/127.0.0.1 é ignorado, então um valor errado nunca desvia o token.
+const LOCAL_GRAPH = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const GRAPH_API_BASE = LOCAL_GRAPH.test(process.env.META_GRAPH_API_BASE ?? "") ? process.env.META_GRAPH_API_BASE! : "https://graph.facebook.com";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 5;
