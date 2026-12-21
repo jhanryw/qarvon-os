@@ -40,7 +40,7 @@ export async function dispatchFormMetaEvent(params: { leadId: string; milestone:
 
     const { data: integration } = await db.from("meta_integrations").select("pixel_id, active").eq("organization_id", organizationId).maybeSingle();
     if (!integration?.active || !integration.pixel_id) return "no-integration";
-    if (integration.pixel_id !== tracking.metaPixelId) return "pixel-mismatch";
+    if (String(integration.pixel_id).trim() !== tracking.metaPixelId.trim()) return "pixel-mismatch";
 
     const eventId = formMetaEventId(params.milestone, String(session.session_key));
     const { data: existing } = await db.from("form_meta_events").select("id, status, attempts").eq("organization_id", organizationId).eq("event_id", eventId).maybeSingle();

@@ -12,7 +12,7 @@ export function blankForm(slug: string, name: string): FormConfig {
       { id: "whatsapp", type: "phone", question: "Qual é o seu WhatsApp?", defaultCountry: "BR" },
     ],
     disqualifiedScreen: { title: "Obrigado pelo interesse", body: "No momento não temos uma solução adequada ao seu perfil." },
-    qualifiedScreen: { title: "Tudo certo!", body: "Escolha o melhor horário para conversarmos.", buttonText: "ESCOLHER MEU HORÁRIO" },
+    qualifiedScreen: { title: "Tudo certo!", body: "Recebemos suas respostas.", buttonText: "ESCOLHER MEU HORÁRIO" },
     scheduling: { mode: "none" },
   };
 }

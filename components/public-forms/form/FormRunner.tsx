@@ -125,7 +125,11 @@ export function FormRunner({ form }: { form: FormConfig }) {
       )}
 
       {context.state === "finished" && isNativeScheduling && (
-        <SchedulingRedirectScreen status={scheduleStatus} onRetry={() => void handleScheduleClick()} />
+        <SchedulingRedirectScreen
+          status={scheduleStatus}
+          onRetry={() => void handleScheduleClick()}
+          fallbackHref={form.scheduling?.bookingType ? `/agendar/${form.scheduling.bookingType}` : undefined}
+        />
       )}
 
       {context.state === "finished" && !isNativeScheduling && (

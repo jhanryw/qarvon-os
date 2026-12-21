@@ -6,7 +6,12 @@ const APP = process.env.E2E_APP_PORT || 3100;
 const results = [];
 const PSQL = (q) => execSync(`psql -h ${process.env.E2E_DIR} -p ${process.env.E2E_PG_PORT} -U postgres -d e2e -Atc "${q.replace(/"/g, '\\"')}"`).toString().trim();
 const check = (name, cond, extra) => { results.push([name, !!cond]); console.log((cond ? "PASS " : "FAIL ") + name + (!cond && extra ? "  → " + extra : "")); };
-async function launch() { return chromium.launch({ executablePath: process.env.E2E_CHROME || undefined }); }
+async function launch() {
+  const b = await chromium.launch({ executablePath: process.env.E2E_CHROME || undefined });
+  const newContext = b.newContext.bind(b); // o Pixel do navegador nunca fala com a Meta real nos testes
+  b.newContext = async (o) => { const c = await newContext(o); await c.route(/facebook\.(com|net)/, (r) => r.abort()); return c; };
+  return b;
+}
 async function adminContext(b, viewport = { width: 1280, height: 900 }) {
   const ctx = await b.newContext({ viewport });
   const session = { access_token: keys.user, refresh_token: "x", expires_at: 4102444800, expires_in: 3600, token_type: "bearer", user: { id: "00000000-0000-4000-8000-0000000000a1", email: "owner@e2e.test", aud: "authenticated" } };

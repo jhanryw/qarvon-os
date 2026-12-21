@@ -5,6 +5,7 @@ const days = (since, until) => { const o = []; for (let d = new Date(`${since}T1
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   const send = (o, s = 200) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+  if (/\/\d+\/events$/.test(u.pathname)) { let b = ""; req.on("data", (c) => (b += c)); return req.on("end", () => { const names = (JSON.parse(b || "{}").data || []).map((e) => e.event_name).join(","); console.log(`CAPI ${u.pathname.split("/")[2]} ${names}`); send({ events_received: 1 }); }); }
   if (!u.searchParams.get("access_token")) return send({ error: { message: "sem token", code: 190 } }, 401);
   if (/\/me\/adaccounts$/.test(u.pathname)) return send({ data: [{ id: "act_555", account_id: "555", name: "Conta Meta E2E", currency: "BRL", timezone_name: "America/Sao_Paulo", account_status: 1 }] });
   if (/\/insights$/.test(u.pathname)) {

@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/auth/require-permission";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formConfigSchema } from "@/lib/public-forms/config-schema";
-import { qualificationCriteria, validateForPublish } from "@/lib/public-forms/publish-validation";
+import { qualificationCriteria, capiPixelError, validateForPublish } from "@/lib/public-forms/publish-validation";
 import { validateFormSlug } from "@/lib/public-forms/slug";
 import { blankForm } from "@/lib/public-forms/template";
 import { importStaticForms } from "@/lib/public-forms/import";
@@ -79,14 +79,17 @@ export async function publishFormAction(formId: string) {
     const v = validateForPublish(data.config);
     if (!v.ok) return { status: "error", message: "A configuração não pode ser publicada.", errors: v.errors };
     if (v.config.scheduling?.mode === "native") {
-      const { data: bt } = await client.from("booking_types").select("slug, active").eq("slug", v.config.scheduling.bookingType ?? "").maybeSingle();
+      const { data: bt, error: btError } = await client.from("booking_types").select("slug, active").eq("slug", v.config.scheduling.bookingType ?? "").maybeSingle();
+      if (btError) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["Não foi possível consultar o tipo de agendamento. Tente publicar novamente."] };
       if (!bt) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["O tipo de agendamento selecionado não existe. Crie-o em Agenda → Tipos."] };
       if (!bt.active) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["O tipo de agendamento selecionado está inativo. Ative-o em Agenda → Tipos."] };
     }
     const tr = v.config.tracking;
     if (tr?.metaPixelId && Object.values(tr.capiEvents ?? {}).some(Boolean)) {
-      const { data: mi } = await client.from("meta_integrations").select("pixel_id, active").maybeSingle();
-      if (!mi?.active || mi.pixel_id !== tr.metaPixelId) return { status: "error", message: "A configuração não pode ser publicada.", errors: ["Eventos de servidor (CAPI) exigem que o Pixel do formulário seja o mesmo da integração Meta da organização (Configurações → Integrações, ativa). Corrija o Pixel ou desligue os eventos de servidor."] };
+      const { data: mi, error: miError } = await client.rpc("get_meta_integration_settings");
+      if (miError) console.error(`forms: consulta da integração Meta falhou code=${miError.code}`);
+      const blocked = capiPixelError(tr.metaPixelId, miError ? null : (mi?.[0] ?? null));
+      if (blocked) return { status: "error", message: "A configuração não pode ser publicada.", errors: [blocked] };
     }
     const { error: e2 } = await client.rpc("publish_form_draft", { p_form_id: formId, p_expected_hash: data.content_hash });
     revalidatePath(`/forms/${formId}`);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { listStaticForms } from "@/lib/public-forms/forms";
 import { blankForm } from "@/lib/public-forms/template";
-import { qualificationCriteria, validateForPublish } from "@/lib/public-forms/publish-validation";
+import { capiPixelError, qualificationCriteria, validateForPublish } from "@/lib/public-forms/publish-validation";
 import { evaluateAnswers } from "@/lib/public-forms/evaluate";
 import { buildWebhookPayload } from "@/lib/public-forms/webhook/payload";
 import { webhookPayloadSchema } from "@/lib/public-forms/validation/webhookPayload";
@@ -70,5 +70,19 @@ describe("permissões", () => {
     expect(can("SALES", "forms.manage")).toBe(false);
     expect(can("SALES", "forms.responses")).toBe(true);
     expect(can("PRODUCTION", "forms.responses")).toBe(false);
+  });
+});
+
+describe("trava do Pixel para eventos de servidor", () => {
+  const PX = "1234567890123456";
+  it("aceita integração ativa com o mesmo Pixel, inclusive com espaços", () => {
+    expect(capiPixelError(PX, { pixel_id: PX, active: true })).toBeNull();
+    expect(capiPixelError(PX, { pixel_id: ` ${PX}\n`, active: true })).toBeNull();
+  });
+  it("diferencia consulta falha, integração ausente, inativa e Pixel divergente", () => {
+    expect(capiPixelError(PX, null)).toMatch(/consultar/);
+    expect(capiPixelError(PX, { pixel_id: null, active: false })).toMatch(/não há Pixel/);
+    expect(capiPixelError(PX, { pixel_id: PX, active: false })).toMatch(/inativa/);
+    expect(capiPixelError(PX, { pixel_id: "9999999999999999", active: true })).toMatch(/diferente/);
   });
 });

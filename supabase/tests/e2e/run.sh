@@ -54,13 +54,14 @@ node "$HERE/fake-graph.js" $E2E_GRAPH_PORT > "$W/graph.log" 2>&1 & PIDS+=($!)
 echo "# app (next build + start) — TODAS as variáveis externas fixadas; nada de produção/Google/Meta/e-mail"
 cd "$ROOT"
 APPENV=(NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:$E2E_PROXY_PORT SUPABASE_INTERNAL_URL=http://127.0.0.1:$E2E_PROXY_PORT
-  NEXT_PUBLIC_SUPABASE_ANON_KEY=$AK SUPABASE_SERVICE_ROLE_KEY=$SK FORMS_META_EVENTS_ENABLED=false PUBLIC_FORMS_HOST=localhost
+  NEXT_PUBLIC_SUPABASE_ANON_KEY=$AK SUPABASE_SERVICE_ROLE_KEY=$SK FORMS_META_EVENTS_ENABLED=true META_STUB_URL=http://127.0.0.1:$E2E_GRAPH_PORT PUBLIC_FORMS_HOST=localhost
   PUBLIC_BOOKING_BASE_URL=http://localhost:$E2E_APP_PORT APP_BASE_URL=http://127.0.0.1:$E2E_APP_PORT GOOGLE_OAUTH_CLIENT_ID= GOOGLE_OAUTH_CLIENT_SECRET=
   GOOGLE_OAUTH_REDIRECT_URI= GOOGLE_TOKEN_ENCRYPTION_KEY= RESEND_API_KEY= META_TOKEN_ENCRYPTION_KEY=e2e-test-key-not-a-secret META_GRAPH_API_BASE=http://127.0.0.1:$E2E_GRAPH_PORT INTEGRATION_TOKEN_PEPPER=e2e
   FINANCIAL_JOBS_SECRET=e2e META_MARKETING_SYNC_SECRET=e2e PRODUCTION_JOBS_SECRET=e2e SANTTORINI_JOBS_SECRET=e2e NEXT_PUBLIC_CALCOM_URL=
   PUBLIC_CALCULATOR_HOST=calc.invalid)
 env "${APPENV[@]}" npx next build > "$W/build.log" 2>&1
-env "${APPENV[@]}" npx next start -p $E2E_APP_PORT > "$W/next.log" 2>&1 & PIDS+=($!)
+cp "$HERE/meta-stub.js" "$W/meta-stub.js" # NODE_OPTIONS não aceita caminho com espaço
+env "${APPENV[@]}" NODE_OPTIONS="--require $W/meta-stub.js" npx next start -p $E2E_APP_PORT > "$W/next.log" 2>&1 & PIDS+=($!)
 for i in $(seq 1 40); do curl -s -o /dev/null "http://localhost:$E2E_APP_PORT/f/e2e-form" && break; sleep 1; done
 
 echo "# Playwright"
@@ -73,6 +74,7 @@ PSQL -c "truncate public.public_bookings, public.appointments, public.form_sessi
 want admin-flow && node "$HERE/admin-flow.e2e.js"
 want agenda-types && node "$HERE/agenda-types.e2e.js"
 want forms-full && node "$HERE/forms-full.e2e.js"
+want forms-homolog && node "$HERE/forms-homolog.e2e.js"
 want setup-registers && node "$HERE/setup-registers.e2e.js"
 want failure-handling && node "$HERE/failure-handling.e2e.js"
 want core-flows && node "$HERE/core-flows.e2e.js"

@@ -60,3 +60,17 @@ export function qualificationCriteria(c: FormConfig): string[] {
   for (const q of c.questions) if (q.type === "choice") for (const o of q.options) if (o.disqualifies) out.push(`${q.question} → "${o.label}" desqualifica (${o.disqualificationReason ?? "sem motivo"})`);
   return out.length ? out : ["Nenhuma alternativa desqualifica: todo preenchimento completo qualifica."];
 }
+
+/**
+ * Trava dos eventos de servidor: o Pixel do formulário precisa ser o da integração Meta (CAPI) ativa da organização.
+ * `integration` vem de get_meta_integration_settings (meta_integrations não tem policy de SELECT: leitura direta
+ * volta vazia). null = a consulta falhou. Devolve a mensagem de bloqueio, ou null quando pode publicar.
+ */
+export function capiPixelError(formPixelId: string, integration: { pixel_id: string | null; active: boolean } | null): string | null {
+  if (!integration) return "Não foi possível consultar a integração Meta da organização. Tente publicar novamente; nada foi alterado.";
+  const pixel = String(integration.pixel_id ?? "").trim();
+  if (!pixel) return "Eventos de servidor (CAPI) ligados, mas não há Pixel em Configurações → Integrações → Meta. Configure a integração ou desligue os eventos de servidor.";
+  if (!integration.active) return "A integração Meta (CAPI) está inativa. Ative-a em Configurações → Integrações → Meta ou desligue os eventos de servidor.";
+  if (pixel !== formPixelId.trim()) return `O Pixel do formulário (final ${formPixelId.trim().slice(-4)}) é diferente do Pixel da integração Meta (final ${pixel.slice(-4)}). Corrija o Pixel ou desligue os eventos de servidor.`;
+  return null;
+}

@@ -3715,3 +3715,9 @@ Tipagem do banco atualizada (sem `any` novo), testes de CAPI/Pixel/Schedule/Purc
 - Compromisso com evento no Google: cancela externamente antes; se falhar, nada é excluído, a falha é auditada e há retentativa ou "excluir mesmo assim".
 - UI: `components/ui/delete-record-button.tsx` (prévia detalhada ou confirmação simples, Cancelar / Confirmar exclusão, toast, refresh/redirect). Defeito corrigido: quadro do CRM não atualizava após excluir/criar lead.
 - Teste: `supabase/tests/e2e/deletion.e2e.js`.
+
+## Homologação do Forms (2026-12-21) — aguardando commit
+- Publicação: a trava do Pixel lia `meta_integrations` direto (RLS sem policy → sempre vazio → bloqueio). Passa a usar `get_meta_integration_settings` e diferencia consulta falha, integração ausente, inativa e Pixel divergente.
+- Sem redirecionamento: a versão no ar era anterior ao agendamento (publicação bloqueada). Formulário sem agenda não promete mais horário; no erro de redirecionamento há link para `/agendar/<tipo>`.
+- Navegação do Forms: aba Analytics duplicada removida.
+- Testes: cenário `forms-homolog` (Pixel do navegador bloqueado e Graph falso). Sem migration.

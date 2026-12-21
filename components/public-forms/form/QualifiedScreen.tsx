@@ -1,6 +1,10 @@
 import type { FormConfig } from "@/lib/public-forms/forms";
 import type { ScheduleRedirectStatus } from "@/lib/public-forms/hooks/useScheduleRedirect";
 
+// Texto padrão antigo do esqueleto: promete escolher horário mesmo sem agenda configurada.
+const LEGACY_DEFAULT_BODY = "Escolha o melhor horário para conversarmos.";
+const NO_SCHEDULE_BODY = "Recebemos suas respostas. Entraremos em contato em breve.";
+
 interface QualifiedScreenProps {
   screen: FormConfig["qualifiedScreen"];
   status: ScheduleRedirectStatus;
@@ -21,7 +25,7 @@ export function QualifiedScreen({ screen, status, onScheduleClick, hideSchedule 
       <h2 className="text-xl leading-snug font-bold text-neutral-900 sm:text-2xl">
         {screen.title}
       </h2>
-      <p className="text-neutral-600">{screen.body}</p>
+      <p className="text-neutral-600">{hideSchedule && screen.body === LEGACY_DEFAULT_BODY ? NO_SCHEDULE_BODY : screen.body}</p>
       {!hideSchedule && (<button
         type="button"
         onClick={onScheduleClick}

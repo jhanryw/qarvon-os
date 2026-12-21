@@ -1,5 +1,5 @@
 // Forms de ponta a ponta pela interface: editor → publicar → link anônimo → qualificado e não qualificado → CRM/Respostas/Agenda/Analytics.
-// SIMULADO: GoTrue (sessão local), Google (sem conexão → convite não enviado), Meta (FORMS_META_EVENTS_ENABLED=false). Todo o resto é o código real.
+// SIMULADO: GoTrue (sessão local), Google (sem conexão → convite não enviado), Meta (navegador bloqueado; servidor redirecionado ao Graph falso). Todo o resto é o código real.
 const { APP, PSQL, check, launch, adminContext, openPage, errorScreen, finish } = require("./lib");
 const field = (p, label) => p.locator("label", { hasText: new RegExp("^" + label) }).locator("select, input, textarea").first();
 const body = (p) => p.locator("body").innerText();
