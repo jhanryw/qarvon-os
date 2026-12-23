@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { schedulePush } from "@/lib/notifications/schedule";
 import { createBooking } from "@/lib/scheduling/booking-service";
 import { bookingErrorResponse, rateLimited } from "@/lib/scheduling/booking-http";
 
@@ -24,6 +25,7 @@ export async function POST(request: NextRequest) {
   const attribution = Object.fromEntries(Object.entries(parsed.data.attribution ?? {}).filter(([k]) => (UTM_KEYS as readonly string[]).includes(k)));
   try {
     const result = await createBooking({ ...parsed.data, attribution });
+    schedulePush();
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     return bookingErrorResponse(e);

@@ -18,7 +18,7 @@ const days = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), [["
 const O = "00000000-0000-0000-0000-000000000001", U = "00000000-0000-4000-8000-0000000000a1";
 console.log(`
 insert into public.organizations (id, name) values ('${O}','Qarvon E2E');
-insert into auth.users (id,email) values ('${U}','owner@e2e.test');
+insert into auth.users (id,email) values ('${U}','owner@e2e.test'), ('00000000-0000-4000-8000-0000000000f1','x@e2e.test');
 insert into public.profiles (id, organization_id, name, email, role) values ('${U}','${O}','Dono','owner@e2e.test','ADMIN');
 insert into public.pipelines (id, organization_id, name, is_default, active) values ('10000000-0000-4000-8000-000000000001','${O}','P',true,true);
 insert into public.pipeline_stages (id, organization_id, pipeline_id, name, position, probability, stage_type, active) values ('20000000-0000-4000-8000-000000000001','${O}','10000000-0000-4000-8000-000000000001','Novo',1,5,'OPEN',true);

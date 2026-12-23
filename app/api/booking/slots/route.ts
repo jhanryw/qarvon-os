@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   try {
     const type = await getBookingTypePublic(slug);
     if (!type) throw new BookingError("NOT_FOUND", "Link de agendamento indisponível.");
-    return NextResponse.json({ slots: await listSlots(type) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ slots: await listSlots(type), serverNow: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return bookingErrorResponse(e);
   }

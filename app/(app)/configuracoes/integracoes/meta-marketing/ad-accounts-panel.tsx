@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   discoverAdAccountsAction,
-  getLatestSyncLogAction,
+  getSyncStatusesAction,
   linkAdAccountToClientAction,
   runHistoricalImportAction,
   unlinkAdAccountFromClientAction,
@@ -19,17 +19,14 @@ import {
   deleteAdAccountMetricsAction,
 } from "@/app/(app)/configuracoes/integracoes/meta-marketing/actions";
 import type { AdAccount } from "@/lib/meta-marketing/types";
+import type { AccountSyncStatus } from "@/lib/meta-marketing/sync-status";
+import { SyncStatusView } from "@/components/meta-marketing/sync-status-view";
 
 type PendingDialog =
   | { kind: "remove"; account: AdAccount }
   | { kind: "deleteMetrics"; account: AdAccount };
 
-const IMPORT_PROGRESS_POLL_MS = 2000;
-
-interface ImportProgress {
-  completed: number;
-  total: number;
-}
+const SYNC_POLL_MS = 4000;
 
 interface ClientOption {
   id: string;
@@ -40,10 +37,8 @@ export interface AdAccountsPanelProps {
   adAccounts: AdAccount[];
   clients: ClientOption[];
   integrationActive: boolean;
-}
-
-function formatLastSync(value: string | null): string {
-  return value ? new Date(value).toLocaleString("pt-BR") : "Nunca";
+  initialStatuses: Record<string, AccountSyncStatus>;
+  timeZone: string;
 }
 
 // Painel de configuração de contas de anúncio (docs/specs/03-meta-marketing.md
@@ -51,30 +46,27 @@ function formatLastSync(value: string | null): string {
 // disparar uma sincronização manual — tudo via server actions que chamam
 // diretamente lib/meta-marketing/{integration,mutations,sync}.ts. Nunca
 // expõe o token: esta tela só manipula metadados das contas.
-export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAccountsPanelProps) {
+export function AdAccountsPanel({ adAccounts, clients, integrationActive, initialStatuses, timeZone }: AdAccountsPanelProps) {
   const router = useRouter();
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [selectedClientByAccount, setSelectedClientByAccount] = useState<Record<string, string>>({});
   const [isPending, startTransition] = useTransition();
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
-  const [importingAccountId, setImportingAccountId] = useState<string | null>(null);
-  const [importProgressByAccount, setImportProgressByAccount] = useState<Record<string, ImportProgress>>({});
   const [importMonthsByAccount, setImportMonthsByAccount] = useState<Record<string, number>>({});
-  const importPollRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
+  const [statuses, setStatuses] = useState(initialStatuses);
   const [pendingDialog, setPendingDialog] = useState<PendingDialog | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [dialogPending, setDialogPending] = useState(false);
 
-  // Nunca deixa um polling de progresso rodando depois que o componente
-  // desmonta (ex.: navegação para outra tela no meio de uma importação
-  // histórica longa) — cada handleHistoricalImport registra seu próprio
-  // intervalo aqui para que este cleanup os encontre.
+  // O processamento é do servidor; a tela só acompanha enquanto houver trabalho aberto. Fechar não interrompe.
+  const active = Object.values(statuses).some((x) => x.active);
   useEffect(() => {
-    const activePolls = importPollRef.current;
-    return () => {
-      Object.values(activePolls).forEach(clearInterval);
-    };
-  }, []);
+    if (!active) return;
+    const timer = setInterval(() => {
+      void getSyncStatusesAction().then((r) => { if (r.success && r.data) setStatuses(r.data); });
+    }, SYNC_POLL_MS);
+    return () => clearInterval(timer);
+  }, [active]);
 
   const clientNameById = new Map(clients.map((client) => [client.id, client.tradeName]));
 
@@ -89,6 +81,8 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
           : { kind: "error", text: result.message ?? "Falha na operação." },
       );
       setPendingAccountId(null);
+      const current = await getSyncStatusesAction();
+      if (current.success && current.data) setStatuses(current.data);
       router.refresh();
     });
   }
@@ -159,48 +153,10 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
     });
   }
 
-  // Importação histórica roda inteira dentro de uma única Server Action
-  // (sem fila/job assíncrono — CLAUDE.md §13/§17), então o progresso
-  // (chunks_completed/chunks_total) é acompanhado por polling da linha
-  // mais recente de sync_log desta conta ENQUANTO a action está em voo —
-  // nunca precisa conhecer o id da sincronização de antemão.
   function handleHistoricalImport(accountId: string) {
-    setMessage(null);
-    setPendingAccountId(accountId);
-    setImportingAccountId(accountId);
-    setImportProgressByAccount((current) => {
-      return Object.fromEntries(Object.entries(current).filter(([key]) => key !== accountId));
-    });
-
-    importPollRef.current[accountId] = setInterval(() => {
-      void getLatestSyncLogAction(accountId).then((result) => {
-        if (!result.success || !result.data) return;
-        const { status, chunks_completed, chunks_total } = result.data;
-        if (status === "RUNNING" && chunks_total != null && chunks_completed != null) {
-          setImportProgressByAccount((current) => ({
-            ...current,
-            [accountId]: { completed: chunks_completed, total: chunks_total },
-          }));
-        }
-      });
-    }, IMPORT_PROGRESS_POLL_MS);
-
-    const months = importMonthsByAccount[accountId] ?? 12;
-    startTransition(async () => {
-      const result = await runHistoricalImportAction(accountId, { months });
-      clearInterval(importPollRef.current[accountId]);
-      delete importPollRef.current[accountId];
-      setImportProgressByAccount((current) => {
-        return Object.fromEntries(Object.entries(current).filter(([key]) => key !== accountId));
-      });
-      setMessage(
-        result.success
-          ? { kind: "success", text: result.message ?? "Importação histórica concluída." }
-          : { kind: "error", text: result.message ?? "Falha na importação histórica." },
-      );
-      setPendingAccountId(null);
-      setImportingAccountId(null);
-      router.refresh();
+    runAction(accountId, async () => {
+      const result = await runHistoricalImportAction(accountId, { months: importMonthsByAccount[accountId] ?? 12 });
+      return result.success ? { success: true, message: "Importação histórica registrada. Ela avança em lotes no servidor; você pode fechar esta tela." } : result;
     });
   }
 
@@ -235,14 +191,14 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
           Nenhuma conta de anúncio importada ainda. Use &quot;Buscar contas na Meta&quot; após configurar o token.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-md border border-border">
+        <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-background-subtle text-left text-xs font-medium uppercase tracking-wide text-foreground-muted">
                 <th className="px-3 py-2">Conta</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2">Cliente</th>
-                <th className="px-3 py-2">Última sync</th>
+                <th className="px-3 py-2">Sincronização</th>
                 <th className="px-3 py-2">Ações</th>
               </tr>
             </thead>
@@ -310,7 +266,7 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-foreground-secondary">{formatLastSync(account.last_synced_at)}</td>
+                    <td className="px-3 py-2 align-top">{statuses[account.id] && <SyncStatusView status={statuses[account.id]} timeZone={timeZone} />}</td>
                     <td className="px-3 py-2">
                       {account.client_id && (
                         <div className="flex flex-wrap items-center gap-2">
@@ -346,11 +302,7 @@ export function AdAccountsPanel({ adAccounts, clients, integrationActive }: AdAc
                             disabled={isPending || !integrationActive}
                             title="Importa o histórico de métricas desta conta no período selecionado (aproximado por mês, limitado à retenção da Meta)"
                           >
-                            {importingAccountId === account.id
-                              ? importProgressByAccount[account.id]
-                                ? `Importando ${importProgressByAccount[account.id].completed} de ${importProgressByAccount[account.id].total}...`
-                                : "Importando..."
-                              : "Importar histórico"}
+                            Importar histórico
                           </Button>
                           <Button
                             type="button"

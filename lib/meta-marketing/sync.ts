@@ -5,15 +5,32 @@ import { AppError } from "@/lib/errors";
 import { dateInTimezone } from "@/lib/meta-marketing/dates";
 import { getMetaMarketingClientForOrganization } from "@/lib/meta-marketing/integration";
 import { toAppError } from "@/lib/meta-marketing/errors";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { createCorrelationId, logMetaMarketingFailure } from "@/lib/meta-marketing/observability";
-import { MetaMarketingClient } from "@/lib/meta-marketing/client";
+import { addDaysIso, MetaMarketingClient, type RequestScope } from "@/lib/meta-marketing/client";
 import {
   normalizeAd,
   normalizeAdSet,
   normalizeCampaign,
   normalizeInsightRow,
   type NormalizedMetricRow,
+  type RawAd,
+  type RawAdSet,
+  type RawCampaign,
 } from "@/lib/meta-marketing/normalize";
+import {
+  buildPlan,
+  classify,
+  incrementalSince,
+  maxAttempts,
+  progressOf,
+  retryDelaySeconds,
+  shrink,
+  unitLabel,
+  type SyncKind,
+  type SyncState,
+  type Unit,
+} from "@/lib/meta-marketing/sync-plan";
 import type { AdAccount, MetricEntityType, SyncLog } from "@/lib/meta-marketing/types";
 
 // createAdminClient() aqui é obrigatório e correto, pelo mesmo motivo
@@ -49,33 +66,28 @@ function dbFail(operation: string, message: string, cause: unknown): never {
   throw new AppError("DATABASE_ERROR", message, cause, correlationId);
 }
 
-// Esqueleto de sincronização (docs/specs/03-meta-marketing.md §4).
+// Sincronização retomável (docs/specs/03-meta-marketing.md §4).
 //
-// Lock de concorrência: o índice único parcial
-// `sync_log_one_running_per_ad_account` (migration 20261204101000) é a
-// garantia real contra duas sincronizações simultâneas da mesma conta —
-// a verificação abaixo só existe para devolver um erro amigável em vez de
-// deixar a constraint do banco estourar como DATABASE_ERROR genérico.
+// Uma linha de sync_log é um TRABALHO que pode atravessar várias execuções e reinícios do servidor:
+//  - a fila de lotes e o ponto de retomada ficam no banco (state);
+//  - quem executa detém uma reserva curta, renovada por heartbeat; reserva vencida = processo morto;
+//  - cada lote grava dados e ponto de retomada na mesma transação, e só se a reserva ainda for sua
+//    (um processo antigo não grava nada);
+//  - cada execução tem orçamento de tempo; o que faltar continua na próxima (job ou o processo interno).
 const UNIQUE_VIOLATION = "23505";
 
-// Recuperação de lock travado (auditoria — docs/DECISIONS.md): sem isso,
-// um processo interrompido de forma anormal (crash, OOM, restart de
-// deploy) no meio de uma sincronização deixa a linha RUNNING para sempre,
-// bloqueando toda sincronização futura daquela conta (manual ou agendada)
-// até uma intervenção manual no banco. Nenhuma sincronização real desta
-// fundação deveria levar perto disso — limite generoso, não um timeout de
-// execução normal.
-export const STALE_SYNC_LOCK_TIMEOUT_MINUTES = 30;
+const envSeconds = (name: string, fallback: number) => {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+};
+const leaseSeconds = () => envSeconds("META_SYNC_LEASE_SECONDS", 120);
+const unitTimeoutSeconds = () => envSeconds("META_SYNC_UNIT_TIMEOUT_SECONDS", 240);
+export const runBudgetSeconds = () => envSeconds("META_SYNC_RUN_BUDGET_SECONDS", 240);
 
-// Janela de atribuição: a cada sync incremental, resincroniza os últimos N
-// dias já sincronizados (não só o dia seguinte ao último) porque dados de
-// atribuição do Meta podem mudar retroativamente (docs/DECISIONS.md Etapa
-// D continuação, item 8 — mesmo valor usado pelo connector Airbyte).
 export const ATTRIBUTION_LOOKBACK_DAYS = 28;
-// Limite de retenção de insights da própria API (~37 meses) e tamanho de
-// janela por chamada na importação histórica (docs/DECISIONS.md item 7).
+// Limite de retenção de insights da própria API (~37 meses) (docs/DECISIONS.md item 7).
 export const INSIGHTS_RETENTION_DAYS = 1123;
-export const HISTORICAL_CHUNK_DAYS = 90;
+const WRITE_BATCH = 500;
 
 // organizationId/organizationTimezone já resolvidos, vindos de uma fonte
 // confiável. Dois chamadores existem: o caminho interativo (nenhum
@@ -117,401 +129,106 @@ async function assertAdAccountUsable(
   return data;
 }
 
-// Marca como FAILED qualquer linha RUNNING desta conta mais antiga que
-// `STALE_SYNC_LOCK_TIMEOUT_MINUTES` — nunca toca uma linha RUNNING
-// recente (isso continua sendo um lock válido, rejeitado normalmente pela
-// constraint única). Seguro sob concorrência: duas chamadas resolvendo a
-// mesma linha travada fazem o mesmo UPDATE idempotente; só uma delas
-// consegue inserir a nova linha RUNNING depois (a constraint única
-// decide, não esta função).
-async function releaseStaleRunningLock(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccountId: string,
-): Promise<void> {
-  const staleThreshold = new Date(Date.now() - STALE_SYNC_LOCK_TIMEOUT_MINUTES * 60_000).toISOString();
-
-  const { error } = await supabase
-    .from("sync_log")
-    .update({
-      status: "FAILED",
-      finished_at: new Date().toISOString(),
-      error: `Sincronização interrompida inesperadamente (sem conclusão após ${STALE_SYNC_LOCK_TIMEOUT_MINUTES} minutos) — lock liberado automaticamente.`,
-    })
-    .eq("organization_id", organizationId)
-    .eq("ad_account_id", adAccountId)
-    .eq("status", "RUNNING")
-    .lt("started_at", staleThreshold);
-
-  if (error) {
-    dbFail("releaseStaleRunningLock", "Falha ao tentar liberar lock de sincronização expirado.", error);
-  }
+type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
+async function rpc<T>(supabase: SupabaseServerClient, fn: string, args: Record<string, unknown>): Promise<T> {
+  const call = (supabase as unknown as { rpc: Rpc }).rpc.bind(supabase);
+  const { data, error } = await call(fn, args);
+  if (error) dbFail(fn, "Falha ao registrar o andamento da sincronização.", error);
+  return data as T;
 }
 
-export async function startSync(adAccountId: string, trusted?: TrustedSyncContext): Promise<SyncLog> {
-  const { organizationId } = await resolveSyncContext(trusted);
+async function getRun(supabase: SupabaseServerClient, runId: string): Promise<SyncLog | null> {
+  const { data, error } = await supabase.from("sync_log").select("*").eq("id", runId).maybeSingle();
+  if (error) dbFail("getRun", "Falha ao consultar a sincronização.", error);
+  return data;
+}
+
+async function openRun(supabase: SupabaseServerClient, adAccountId: string, kind: SyncKind): Promise<SyncLog | null> {
+  const { data, error } = await supabase.from("sync_log").select("*").eq("ad_account_id", adAccountId).eq("kind", kind).eq("status", "RUNNING").maybeSingle();
+  if (error) dbFail("openRun", "Falha ao consultar a sincronização em andamento.", error);
+  return data;
+}
+
+/**
+ * Registra o trabalho (não executa). Já havendo um aberto do mesmo tipo, devolve-o — é isso que impede
+ * duas sincronizações concorrentes da mesma conta. `retryNow` antecipa uma nova tentativa agendada.
+ */
+export async function enqueueSync(
+  adAccountId: string,
+  kind: SyncKind,
+  trusted?: TrustedSyncContext,
+  options: { months?: number; retryNow?: boolean } = {},
+): Promise<SyncLog> {
+  const { organizationId, organizationTimezone } = await resolveSyncContext(trusted);
   const supabase = createAdminClient();
+  const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
 
-  await assertAdAccountUsable(supabase, organizationId, adAccountId);
-  await releaseStaleRunningLock(supabase, organizationId, adAccountId);
+  const reuse = async (open: SyncLog) => {
+    if (!options.retryNow || !open.next_attempt_at) return open;
+    const { error } = await supabase.from("sync_log").update({ next_attempt_at: null }).eq("id", open.id).eq("organization_id", organizationId);
+    if (error) dbFail("enqueueSync", "Falha ao antecipar a nova tentativa.", error);
+    return { ...open, next_attempt_at: null };
+  };
+  const existing = await openRun(supabase, adAccountId, kind);
+  if (existing) return reuse(existing);
 
+  // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do servidor.
+  const today = dateInTimezone(organizationTimezone);
+  const since =
+    kind === "HISTORICAL"
+      ? addDaysIso(today, -Math.min((options.months ?? 12) * 31, INSIGHTS_RETENTION_DAYS))
+      : incrementalSince(
+          adAccount.synced_until,
+          adAccount.last_synced_at ? dateInTimezone(organizationTimezone, new Date(adAccount.last_synced_at)) : null,
+          today,
+          ATTRIBUTION_LOOKBACK_DAYS,
+        );
+  const oldest = addDaysIso(today, -INSIGHTS_RETENTION_DAYS);
   const { data, error } = await supabase
     .from("sync_log")
-    .insert({
-      organization_id: organizationId,
-      ad_account_id: adAccountId,
-      status: "RUNNING",
-    })
+    .insert({ organization_id: organizationId, ad_account_id: adAccountId, status: "RUNNING", kind, range_since: since < oldest ? oldest : since, range_until: today })
     .select("*")
     .single();
-
   if (error) {
     if (error.code === UNIQUE_VIOLATION) {
-      throw new AppError(
-        "SYNC_ALREADY_RUNNING",
-        "Já existe uma sincronização em andamento para esta conta.",
-        error,
-      );
+      const winner = await openRun(supabase, adAccountId, kind);
+      if (winner) return reuse(winner);
     }
-    dbFail("startSync", "Falha ao iniciar sincronização.", error);
+    dbFail("enqueueSync", "Falha ao iniciar sincronização.", error);
   }
   return data;
 }
 
-export type FinishSyncInput = { status: "SUCCESS" } | { status: "FAILED"; error: string };
+// --- Execução de um lote ----------------------------------------------
 
-export async function finishSync(
-  syncLogId: string,
-  input: FinishSyncInput,
-  trusted?: TrustedSyncContext,
-): Promise<SyncLog> {
-  const { organizationId } = await resolveSyncContext(trusted);
-  const supabase = createAdminClient();
+interface Write { entity: "campaigns" | "ad_sets" | "ads" | "metrics" | null; rows: unknown[]; after?: string | null }
 
-  const { data, error } = await supabase
-    .from("sync_log")
-    .update({
-      status: input.status,
-      finished_at: new Date().toISOString(),
-      error: input.status === "FAILED" ? input.error : null,
-    })
-    .eq("id", syncLogId)
-    .eq("organization_id", organizationId)
-    .eq("status", "RUNNING")
-    .select("*")
-    .maybeSingle();
+const LEVEL_TYPE: Record<string, MetricEntityType> = { account: "AD_ACCOUNT", campaign: "CAMPAIGN", adset: "AD_SET", ad: "AD" };
 
-  if (error) {
-    dbFail("finishSync", "Falha ao concluir sincronização.", error);
-  }
-  if (!data) {
-    throw new AppError(
-      "NOT_FOUND",
-      "Sincronização não encontrada ou já concluída.",
-    );
-  }
-  return data;
-}
-
-// --- Sincronização de entidades (campanhas/conjuntos/anúncios) ---------
-
-// Upsert idempotente por `(organization_id, meta_id)` — nunca duplica uma
-// campanha já importada, nunca sobrescreve o `id` interno (as FKs
-// compostas de campaigns/ad_sets/ads/ad_metrics_daily dependem dele ser
-// estável entre sincronizações).
-async function upsertCampaigns(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccountId: string,
-  client: MetaMarketingClient,
-  adAccountMetaId: string,
-): Promise<Map<string, string>> {
-  const raw = await client.listCampaigns(adAccountMetaId);
-  const rows = raw.map(normalizeCampaign).map((c) => ({
-    organization_id: organizationId,
-    ad_account_id: adAccountId,
-    meta_id: c.metaId,
-    name: c.name,
-    status: c.status,
-    objective: c.objective,
-    meta_created_time: c.metaCreatedTime,
-    meta_updated_time: c.metaUpdatedTime,
-  }));
-  if (rows.length === 0) return new Map();
-
-  const { data, error } = await supabase
-    .from("campaigns")
-    .upsert(rows, { onConflict: "organization_id,meta_id" })
-    .select("id, meta_id");
-  if (error) {
-    dbFail("upsertCampaigns", "Falha ao sincronizar campanhas.", error);
-  }
-  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
-}
-
-async function upsertAdSets(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccountId: string,
-  client: MetaMarketingClient,
-  adAccountMetaId: string,
-  campaignIdByMetaId: Map<string, string>,
-): Promise<Map<string, string>> {
-  const raw = await client.listAdSets(adAccountMetaId);
-  const rows = raw
-    .map(normalizeAdSet)
-    .filter((adSet) => {
-      // Um ad set cuja campanha não foi sincronizada (ex.: resposta
-      // parcial, campanha arquivada fora do filtro) é ignorado nesta
-      // passada, nunca gravado com campaign_id inconsistente — fica para
-      // a próxima sincronização, quando a campanha existir.
-      return campaignIdByMetaId.has(adSet.metaCampaignId);
-    })
-    .map((adSet) => ({
-      organization_id: organizationId,
-      ad_account_id: adAccountId,
-      campaign_id: campaignIdByMetaId.get(adSet.metaCampaignId)!,
-      meta_id: adSet.metaId,
-      name: adSet.name,
-      status: adSet.status,
-      optimization_goal: adSet.optimizationGoal,
-      destination_type: adSet.destinationType,
-      promoted_custom_event_type: adSet.promotedCustomEvent,
-      meta_created_time: adSet.metaCreatedTime,
-      meta_updated_time: adSet.metaUpdatedTime,
-    }));
-  if (rows.length === 0) return new Map();
-
-  const { data, error } = await supabase
-    .from("ad_sets")
-    .upsert(rows, { onConflict: "organization_id,meta_id" })
-    .select("id, meta_id");
-  if (error) {
-    dbFail("upsertAdSets", "Falha ao sincronizar conjuntos de anúncios.", error);
-  }
-  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
-}
-
-async function upsertAds(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccountId: string,
-  client: MetaMarketingClient,
-  adAccountMetaId: string,
-  adSetIdByMetaId: Map<string, string>,
-): Promise<void> {
-  const raw = await client.listAds(adAccountMetaId);
-  const rows = raw
-    .map(normalizeAd)
-    .filter((ad) => adSetIdByMetaId.has(ad.metaAdSetId))
-    .map((ad) => ({
-      organization_id: organizationId,
-      ad_account_id: adAccountId,
-      ad_set_id: adSetIdByMetaId.get(ad.metaAdSetId)!,
-      meta_id: ad.metaId,
-      name: ad.name,
-      status: ad.status,
-      meta_created_time: ad.metaCreatedTime,
-      meta_updated_time: ad.metaUpdatedTime,
-    }));
-  if (rows.length === 0) return;
-
-  const { error } = await supabase.from("ads").upsert(rows, { onConflict: "organization_id,meta_id" });
-  if (error) {
-    dbFail("upsertAds", "Falha ao sincronizar anúncios.", error);
-  }
-}
-
-// Sincroniza a hierarquia (campanhas → conjuntos → anúncios) de uma conta
-// — sempre antes das métricas, para que ad_metrics_daily.entity_id tenha
-// uma entidade correspondente já gravada.
-export async function syncAdAccountEntities(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccount: AdAccount,
-  client: MetaMarketingClient,
-): Promise<void> {
-  const campaignIdByMetaId = await upsertCampaigns(supabase, organizationId, adAccount.id, client, adAccount.meta_account_id);
-  const adSetIdByMetaId = await upsertAdSets(
-    supabase,
-    organizationId,
-    adAccount.id,
-    client,
-    adAccount.meta_account_id,
-    campaignIdByMetaId,
-  );
-  await upsertAds(supabase, organizationId, adAccount.id, client, adAccount.meta_account_id, adSetIdByMetaId);
-}
-
-// --- Sincronização de métricas diárias ---------------------------------
-
-function entityIdForRow(
-  entityType: MetricEntityType,
-  row: NormalizedMetricRow,
-  adAccountId: string,
-  campaignIdByMetaId: Map<string, string>,
-  adSetIdByMetaId: Map<string, string>,
-  adIdByMetaId: Map<string, string>,
-): string | null {
-  switch (entityType) {
-    case "AD_ACCOUNT":
-      return adAccountId;
-    case "CAMPAIGN":
-      return row.metaCampaignId ? (campaignIdByMetaId.get(row.metaCampaignId) ?? null) : null;
-    case "AD_SET":
-      return row.metaAdSetId ? (adSetIdByMetaId.get(row.metaAdSetId) ?? null) : null;
-    case "AD":
-      return row.metaAdId ? (adIdByMetaId.get(row.metaAdId) ?? null) : null;
-    default:
-      return null;
-  }
-}
-
-async function metaIdMap(
-  supabase: SupabaseServerClient,
-  table: "campaigns" | "ad_sets" | "ads",
-  organizationId: string,
-  adAccountId: string,
-): Promise<Map<string, string>> {
-  const { data, error } = await supabase
-    .from(table)
-    .select("id, meta_id")
-    .eq("organization_id", organizationId)
-    .eq("ad_account_id", adAccountId);
-  if (error) {
-    dbFail("metaIdMap", `Falha ao consultar ${table} para sincronização de métricas.`, error);
-  }
-  return new Map((data ?? []).map((row) => [row.meta_id, row.id]));
-}
-
-const LEVELS: { level: "account" | "campaign" | "adset" | "ad"; entityType: MetricEntityType }[] = [
-  { level: "account", entityType: "AD_ACCOUNT" },
-  { level: "campaign", entityType: "CAMPAIGN" },
-  { level: "adset", entityType: "AD_SET" },
-  { level: "ad", entityType: "AD" },
-];
-
-// Busca e grava (upsert idempotente) as métricas diárias de todos os
-// níveis da hierarquia para o intervalo [since, until]. Linhas cuja
-// entidade ainda não existe localmente (não sincronizada nesta passada)
-// são ignoradas — nunca gravadas com entity_id inconsistente.
-export async function syncAdAccountMetrics(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccount: AdAccount,
-  client: MetaMarketingClient,
-  since: string,
-  until: string,
-): Promise<void> {
-  const [campaignIdByMetaId, adSetIdByMetaId, adIdByMetaId] = await Promise.all([
-    metaIdMap(supabase, "campaigns", organizationId, adAccount.id),
-    metaIdMap(supabase, "ad_sets", organizationId, adAccount.id),
-    metaIdMap(supabase, "ads", organizationId, adAccount.id),
-  ]);
-
-  // Falha em um nível não descarta os demais: o que já foi gravado fica, e o erro é levantado no fim.
-  const failedLevels: string[] = [];
-  let lastError: unknown = null;
-  for (const { level, entityType } of LEVELS) {
-    let raw;
-    try {
-      raw = await client.getInsights({ adAccountMetaId: adAccount.meta_account_id, level, since, until });
-    } catch (error) {
-      failedLevels.push(level);
-      lastError = error;
-      continue;
-    }
-    const rows = raw
-      .map(normalizeInsightRow)
-      .map((row) => ({
-        row,
-        entityId: entityIdForRow(entityType, row, adAccount.id, campaignIdByMetaId, adSetIdByMetaId, adIdByMetaId),
-      }))
-      .filter((item): item is { row: NormalizedMetricRow; entityId: string } => item.entityId !== null)
-      .map(({ row, entityId }) => ({
-        organization_id: organizationId,
-        ad_account_id: adAccount.id,
-        entity_type: entityType,
-        entity_id: entityId,
-        date: row.date,
-        currency: row.currency,
-        spend: row.spend,
-        impressions: row.impressions,
-        clicks: row.clicks,
-        reach: row.reach,
-        frequency: row.frequency,
-        leads: row.leads,
-        conversations_started: row.conversationsStarted,
-        purchases: row.purchases,
-        conversion_value: row.conversionValue,
-        add_to_cart: row.addToCart,
-        synced_at: new Date().toISOString(),
-      }));
-
-    if (rows.length === 0) continue;
-
-    const { error } = await supabase
-      .from("ad_metrics_daily")
-      .upsert(rows, { onConflict: "organization_id,entity_type,entity_id,date" });
-    if (error) {
-      dbFail("syncAdAccountMetrics", `Falha ao sincronizar métricas (nível ${level}).`, error);
-    }
-  }
-  if (failedLevels.length > 0) {
-    if (failedLevels.length === LEVELS.length) throw lastError;
-    throw new AppError("META_API_ERROR", `Sincronização parcial: falhou nos níveis ${failedLevels.join(", ")}; os demais foram gravados.`);
-  }
-}
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return isoDate(d);
-}
-
-// Progresso da importação histórica (chunks_total/chunks_completed) —
-// gravado na MESMA linha de sync_log a cada chunk concluído, para que a
-// UI acompanhe por polling enquanto a Server Action ainda está em
-// execução (ela só retorna quando TODOS os chunks terminam). Ver
-// migration 20261204120000.
-async function updateHistoricalImportProgress(
-  supabase: SupabaseServerClient,
-  syncLogId: string,
-  progress: { chunksTotal: number; chunksCompleted: number },
-): Promise<void> {
-  const { error } = await supabase
-    .from("sync_log")
-    .update({ chunks_total: progress.chunksTotal, chunks_completed: progress.chunksCompleted })
-    .eq("id", syncLogId);
-  if (error) {
-    dbFail("updateHistoricalImportProgress", "Falha ao atualizar progresso da importação histórica.", error);
-  }
-}
-
-async function touchLastSyncedAt(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  adAccountId: string,
-): Promise<void> {
-  const { error } = await supabase
-    .from("ad_accounts")
-    .update({ last_synced_at: new Date().toISOString() })
-    .eq("id", adAccountId)
-    .eq("organization_id", organizationId);
-  if (error) {
-    dbFail("touchLastSyncedAt", "Falha ao atualizar last_synced_at.", error);
-  }
+function metricRow(level: string, row: NormalizedMetricRow) {
+  return {
+    entity_type: LEVEL_TYPE[level],
+    entity_meta_id: level === "campaign" ? row.metaCampaignId : level === "adset" ? row.metaAdSetId : level === "ad" ? row.metaAdId : null,
+    date: row.date,
+    currency: row.currency,
+    spend: row.spend,
+    impressions: row.impressions,
+    clicks: row.clicks,
+    reach: row.reach,
+    frequency: row.frequency,
+    leads: row.leads,
+    conversations_started: row.conversationsStarted,
+    purchases: row.purchases,
+    conversion_value: row.conversionValue,
+    add_to_cart: row.addToCart,
+  };
 }
 
 // Verba da conta (Incremento 3): limite de gastos e tipo de pagamento. Falha aqui nunca
 // reprova a sincronização de métricas; o dado antigo expira pela data.
-async function syncAccountFunding(supabase: SupabaseServerClient, organizationId: string, adAccount: AdAccount, client: MetaMarketingClient) {
+async function syncAccountFunding(supabase: SupabaseServerClient, organizationId: string, adAccount: AdAccount, client: MetaMarketingClient, scope: RequestScope) {
   try {
-    const raw = await client.getAccountFunding(adAccount.meta_account_id);
+    const raw = await client.getAccountFunding(adAccount.meta_account_id, scope);
     const { error } = await supabase.from("ad_budget_api_snapshots").upsert(
       { ad_account_id: adAccount.id, organization_id: organizationId, ...normalizeFunding(raw, adAccount.currency), synced_at: new Date().toISOString() },
       { onConflict: "ad_account_id" },
@@ -522,138 +239,232 @@ async function syncAccountFunding(supabase: SupabaseServerClient, organizationId
   }
 }
 
-// A solicitação manual só é baixada quando a execução TERMINA (SUCCESS ou FAILED registrado) e só se foi feita antes
-// do início desta execução: se o processo morrer no meio, o marcador permanece e o job refaz; um novo pedido feito
-// durante a execução também permanece.
-async function clearSyncRequest(supabase: SupabaseServerClient, organizationId: string, adAccountId: string, startedAt: string): Promise<void> {
-  const { error } = await supabase.from("ad_accounts").update({ sync_requested_at: null }).eq("id", adAccountId).eq("organization_id", organizationId).lte("sync_requested_at", startedAt);
-  if (error) console.error("sync: falha ao baixar a solicitação manual", error.code);
+async function fetchUnit(supabase: SupabaseServerClient, adAccount: AdAccount, client: MetaMarketingClient, unit: Unit, scope: RequestScope): Promise<Write> {
+  if (unit.t === "funding") {
+    await syncAccountFunding(supabase, adAccount.organization_id, adAccount, client, scope);
+    return { entity: null, rows: [] };
+  }
+  if (unit.t === "metrics") {
+    const raw = await client.getInsightsWindow({ adAccountMetaId: adAccount.meta_account_id, level: unit.level, since: unit.since, until: unit.until, limit: unit.limit }, scope);
+    return { entity: "metrics", rows: raw.map((r) => metricRow(unit.level, normalizeInsightRow(r))) };
+  }
+  const page = await client.getEntityPage<RawCampaign | RawAdSet | RawAd>(adAccount.meta_account_id, unit.e, unit.after, unit.limit ?? 100, scope);
+  const base = (e: { metaId: string; name: string; status: string; metaCreatedTime: string | null; metaUpdatedTime: string | null }) => ({
+    meta_id: e.metaId, name: e.name, status: e.status, meta_created_time: e.metaCreatedTime, meta_updated_time: e.metaUpdatedTime,
+  });
+  if (unit.e === "campaigns") {
+    return { entity: "campaigns", after: page.after, rows: (page.data as RawCampaign[]).map(normalizeCampaign).map((c) => ({ ...base(c), objective: c.objective })) };
+  }
+  if (unit.e === "adsets") {
+    return {
+      entity: "ad_sets", after: page.after,
+      rows: (page.data as RawAdSet[]).map(normalizeAdSet).map((a) => ({
+        ...base(a), campaign_meta_id: a.metaCampaignId, optimization_goal: a.optimizationGoal, destination_type: a.destinationType, promoted_custom_event_type: a.promotedCustomEvent,
+      })),
+    };
+  }
+  return { entity: "ads", after: page.after, rows: (page.data as RawAd[]).map(normalizeAd).map((a) => ({ ...base(a), ad_set_meta_id: a.metaAdSetId })) };
 }
 
-// Orquestra uma sincronização incremental completa: entidades + métricas
-// desde a última sincronização (recuando ATTRIBUTION_LOOKBACK_DAYS),
-// sempre dentro de um startSync/finishSync (lock de concorrência +
-// histórico auditável). Nunca lança: qualquer falha fica registrada em
-// sync_log como FAILED, nunca propagada como exceção não tratada — quem
-// chamou decide se trata isso como erro de UI ou só exibe o histórico.
-export async function runIncrementalSync(adAccountId: string, trusted?: TrustedSyncContext): Promise<SyncLog> {
-  const context = await resolveSyncContext(trusted);
-  const { organizationId, organizationTimezone } = context;
-  const supabase = createAdminClient();
+/** Quem perdeu a reserva não pode gravar nem encerrar nada. */
+class LeaseLost extends Error {}
 
-  const syncLog = await startSync(adAccountId, context);
+interface Lease { supabase: SupabaseServerClient; runId: string; token: string }
+
+async function commit(lease: Lease, write: Write, state: SyncState | null, mark?: { since: string; until: string }): Promise<void> {
+  const send = async (rows: unknown[], final: boolean) => {
+    const ok = await rpc<boolean>(lease.supabase, "meta_sync_commit", {
+      p_run: lease.runId, p_token: lease.token, p_entity: rows.length ? write.entity : null, p_rows: rows,
+      p_state: final ? state : null,
+      p_completed: final && state ? progressOf(state).completed : null,
+      p_total: final && state ? progressOf(state).total : null,
+      p_synced_since: final && mark ? mark.since : null,
+      p_synced_until: final && mark ? mark.until : null,
+      p_lease_seconds: leaseSeconds(),
+    });
+    if (!ok) throw new LeaseLost();
+  };
+  let i = 0;
+  for (; i + WRITE_BATCH < write.rows.length; i += WRITE_BATCH) await send(write.rows.slice(i, i + WRITE_BATCH), false);
+  await send(write.rows.slice(i), true);
+}
+
+async function release(lease: Lease, outcome: "YIELD" | "RETRY" | "SUCCESS" | "FAILED", error?: string, retrySeconds?: number, state?: SyncState): Promise<void> {
+  await rpc<boolean>(lease.supabase, "meta_sync_release", {
+    p_run: lease.runId, p_token: lease.token, p_outcome: outcome, p_error: error ?? null, p_retry_seconds: retrySeconds ?? null, p_state: state ?? null,
+  });
+}
+
+/** Lote com prazo e heartbeat: trabalho que demora mas avança continua dono; travado é abortado. */
+async function withHeartbeat<T>(lease: Lease, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const lost = new LeaseLost();
+  const deadline = setTimeout(() => controller.abort(), unitTimeoutSeconds() * 1000);
+  const beat = setInterval(() => {
+    void Promise.resolve((lease.supabase as unknown as { rpc: Rpc }).rpc("meta_sync_heartbeat", { p_run: lease.runId, p_token: lease.token, p_lease_seconds: leaseSeconds() }))
+      .then(({ data, error }) => { if (!error && data === false) controller.abort(lost); })
+      .catch(() => undefined); // falha pontual do banco: o commit decide
+  }, (leaseSeconds() * 1000) / 4);
   try {
-    const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
-    const client = await getMetaMarketingClientForOrganization(organizationId);
+    return await work(controller.signal);
+  } catch (error) {
+    throw controller.signal.reason === lost ? lost : error;
+  } finally {
+    clearTimeout(deadline);
+    clearInterval(beat);
+  }
+}
 
-    await syncAdAccountEntities(supabase, organizationId, adAccount, client);
+const periodsText = (s: SyncState) => `${s.failed.length} intervalo(s) falharam: ${s.failed.map((f) => `${f.label}: ${f.error}`).join(" | ")}`;
 
-    // "Hoje" no fuso da organização (CLAUDE.md §8), nunca no fuso do
-    // servidor — ver lib/meta-marketing/dates.ts.
-    const today = dateInTimezone(organizationTimezone);
-    const lastSynced = adAccount.last_synced_at
-      ? dateInTimezone(organizationTimezone, new Date(adAccount.last_synced_at))
-      : today;
-    // Janela por execução limitada a 90 dias (cada passada fica leve). Se a conta ficou parada por mais tempo, a
-    // recuperação é em lotes: grava a janela mais antiga, avança last_synced_at só até o fim dela e a próxima
-    // execução (job) continua dali — sem lacuna permanente.
-    const since = addDays(lastSynced, -ATTRIBUTION_LOOKBACK_DAYS);
-    const windowEnd = addDays(since, HISTORICAL_CHUNK_DAYS) < today ? addDays(since, HISTORICAL_CHUNK_DAYS) : today;
-    await syncAdAccountMetrics(supabase, organizationId, adAccount, client, since, windowEnd);
+/** Tira da fila o lote que esgotou as tentativas. Sem a hierarquia não há como continuar. */
+function giveUp(state: SyncState, message: string): boolean {
+  const [unit, ...rest] = state.queue;
+  if (unit.t === "entities") return false;
+  state.queue = rest;
+  state.failed.push({ label: unitLabel(unit), error: message });
+  return true;
+}
 
-    await syncAccountFunding(supabase, organizationId, adAccount, client);
-    if (windowEnd < today) {
-      // recuperação em andamento: o próximo `since` será windowEnd (= marcador − lookback)
-      const marker = new Date(`${addDays(windowEnd, ATTRIBUTION_LOOKBACK_DAYS)}T12:00:00Z`).toISOString();
-      const { error: markerError } = await supabase.from("ad_accounts").update({ last_synced_at: marker }).eq("id", adAccountId).eq("organization_id", organizationId);
-      if (markerError) dbFail("runIncrementalSync", "Falha ao registrar o avanço da recuperação.", markerError);
-    } else {
-      await touchLastSyncedAt(supabase, organizationId, adAccountId);
-    }
-
-    const finished = await finishSync(syncLog.id, { status: "SUCCESS" }, context);
-    await clearSyncRequest(supabase, organizationId, adAccountId, syncLog.started_at);
-    return finished;
+async function execute(lease: Lease, run: SyncLog, deadline: number): Promise<void> {
+  const { supabase } = lease;
+  let adAccount: AdAccount;
+  let client: MetaMarketingClient;
+  try {
+    adAccount = await assertAdAccountUsable(supabase, run.organization_id, run.ad_account_id);
+    if (adAccount.removed_at) throw new AppError("NOT_FOUND", "Conta de anúncio removida do sistema.");
+    client = await getMetaMarketingClientForOrganization(run.organization_id);
   } catch (error) {
     const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na sincronização.");
-    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
-    await clearSyncRequest(supabase, organizationId, adAccountId, syncLog.started_at);
-    return finished;
+    if (classify(appError) === "fatal" || run.attempts + 1 >= maxAttempts("transient")) return release(lease, "FAILED", appError.message);
+    return release(lease, "RETRY", appError.message, retryDelaySeconds("transient", run.attempts));
   }
-}
 
-// Importação histórica, dividida em janelas de HISTORICAL_CHUNK_DAYS para
-// manter cada resposta pequena (docs/DECISIONS.md item 7). Resiliente a
-// interrupção: cada chunk é sincronizado (e comitado) independentemente —
-// uma falha em um chunk não desfaz os chunks já sincronizados, e fica
-// registrada para que a importação possa ser retomada a partir dali.
-export async function runHistoricalImport(
-  adAccountId: string,
-  options: { months?: number } = {},
-  trusted?: TrustedSyncContext,
-): Promise<{ syncLog: SyncLog; chunkErrors: string[] }> {
-  const context = await resolveSyncContext(trusted);
-  const { organizationId, organizationTimezone } = context;
-  const supabase = createAdminClient();
+  let state = run.state as unknown as SyncState | null;
+  let attempts = run.attempts;
+  if (!state) {
+    const today = run.range_until ?? dateInTimezone("America/Sao_Paulo");
+    state = buildPlan(run.kind as SyncKind, run.range_since ?? addDaysIso(today, -ATTRIBUTION_LOOKBACK_DAYS), today);
+    await commit(lease, { entity: null, rows: [] }, state);
+    attempts = 0;
+  }
+  // Processo morrendo sempre no mesmo lote (ex.: falta de memória): não repete para sempre.
+  if (attempts >= maxAttempts("rate_limit") || (attempts >= maxAttempts("transient") && run.last_error?.includes("interrompida"))) {
+    const message = "o processamento foi interrompido repetidamente neste lote.";
+    if (!state.queue.length || !giveUp(state, message)) return release(lease, "FAILED", `Sincronização encerrada: ${message}`);
+    await commit(lease, { entity: null, rows: [] }, state);
+    attempts = 0;
+  }
 
-  const syncLog = await startSync(adAccountId, context);
-  const chunkErrors: string[] = [];
-  try {
-    const adAccount = await assertAdAccountUsable(supabase, organizationId, adAccountId);
-    const client = await getMetaMarketingClientForOrganization(organizationId);
-
-    await syncAdAccountEntities(supabase, organizationId, adAccount, client);
-
-    const requestedDays = Math.min((options.months ?? 12) * 31, INSIGHTS_RETENTION_DAYS);
-    // "Hoje" no fuso da organização (CLAUDE.md §8) — ver runIncrementalSync.
-    const today = dateInTimezone(organizationTimezone);
-    let chunkEnd = today;
-    let remainingDays = requestedDays;
-
-    const chunksTotal = Math.ceil(requestedDays / HISTORICAL_CHUNK_DAYS);
-    let chunksCompleted = 0;
-    await updateHistoricalImportProgress(supabase, syncLog.id, { chunksTotal, chunksCompleted });
-
-    while (remainingDays > 0) {
-      const chunkDays = Math.min(HISTORICAL_CHUNK_DAYS, remainingDays);
-      const chunkStart = addDays(chunkEnd, -chunkDays);
-      try {
-        await syncAdAccountMetrics(supabase, organizationId, adAccount, client, chunkStart, chunkEnd);
-      } catch (error) {
-        const appError = error instanceof AppError ? error : toAppError(error, "Falha ao importar um intervalo histórico.");
-        chunkErrors.push(`${chunkStart}..${chunkEnd}: ${appError.message}`);
+  while (state.queue.length) {
+    if (Date.now() >= deadline) return release(lease, "YIELD");
+    const [unit, ...rest]: Unit[] = state.queue;
+    try {
+      const write = await withHeartbeat(lease, (signal) => fetchUnit(supabase, adAccount, client, unit, { signal, maxRetries: 2 }));
+      const next: SyncState = write.after && unit.t === "entities"
+        ? { ...state, queue: [{ ...unit, after: write.after }, ...rest] }
+        : { ...state, queue: rest, done: state.done + 1 };
+      await commit(lease, write, next, unit.t === "metrics" && !next.failed.length ? unit.mark : undefined);
+      state = next;
+      attempts = 0;
+    } catch (error) {
+      if (error instanceof LeaseLost) throw error;
+      const smaller: Unit[] | null = classify(error) === "fatal" ? null : shrink(unit, error);
+      if (smaller) {
+        console.warn(`[meta-marketing] lote ${unitLabel(unit)} dividido (diagnóstico ${run.diagnostic_id})`);
+        state = { ...state, queue: [...smaller, ...rest] };
+        await commit(lease, { entity: null, rows: [] }, state);
+        attempts = 0;
+        continue;
       }
-      chunksCompleted += 1;
-      await updateHistoricalImportProgress(supabase, syncLog.id, { chunksTotal, chunksCompleted });
-      chunkEnd = addDays(chunkStart, -1);
-      remainingDays -= chunkDays;
+      const appError = error instanceof AppError ? error : toAppError(error, "Falha ao consultar a Meta.", unitLabel(unit));
+      const message = `${appError.message} (lote: ${unitLabel(unit)})`;
+      const kind = classify(error);
+      if (kind === "fatal") return release(lease, "FAILED", message, undefined, state);
+      if (attempts + 1 < maxAttempts(kind)) return release(lease, "RETRY", message, retryDelaySeconds(kind, attempts), state);
+      if (!giveUp(state, appError.message)) return release(lease, "FAILED", message, undefined, state);
+      await commit(lease, { entity: null, rows: [] }, state);
+      attempts = 0;
     }
+  }
+  return state.failed.length ? release(lease, "FAILED", periodsText(state), undefined, state) : release(lease, "SUCCESS", undefined, undefined, state);
+}
 
-    // `last_synced_at` só avança quando TODOS os chunks tiveram sucesso —
-    // bug real encontrado nesta auditoria: a versão anterior chamava isto
-    // incondicionalmente, violando a regra explícita de que a data da
-    // última sincronização bem-sucedida nunca deve avançar quando a
-    // operação falha (docs/specs/03-meta-marketing.md §4), mesmo numa
-    // importação histórica apenas PARCIALMENTE com falha.
-    if (chunkErrors.length === 0) {
-      await touchLastSyncedAt(supabase, organizationId, adAccountId);
-    }
-
-    const finished = await finishSync(
-      syncLog.id,
-      {
-        status: chunkErrors.length === 0 ? "SUCCESS" : "FAILED",
-        ...(chunkErrors.length === 0 ? {} : { error: `${chunkErrors.length} intervalo(s) falharam: ${chunkErrors.join(" | ")}` }),
-      } as FinishSyncInput,
-      context,
-    );
-    return { syncLog: finished, chunkErrors };
+/**
+ * Executa um trabalho até concluir, até o prazo ou até precisar esperar. `claimed: false` = outro processo já
+ * está nele, há outra execução da mesma conta ou a nova tentativa ainda não venceu. Falha nunca é lançada
+ * para a fila: fica registrada no próprio sync_log.
+ */
+export async function processRun(runId: string, options: { deadline?: number } = {}): Promise<{ claimed: boolean; run: SyncLog | null }> {
+  const supabase = createAdminClient();
+  const claimed = await rpc<SyncLog[] | null>(supabase, "meta_sync_claim", { p_run: runId, p_lease_seconds: leaseSeconds() });
+  const run = claimed?.[0];
+  if (!run) return { claimed: false, run: await getRun(supabase, runId) };
+  const lease: Lease = { supabase, runId, token: run.lease_token! };
+  try {
+    await execute(lease, run, options.deadline ?? Date.now() + runBudgetSeconds() * 1000);
   } catch (error) {
-    const appError = error instanceof AppError ? error : toAppError(error, "Falha desconhecida na importação histórica.");
-    const finished = await finishSync(syncLog.id, { status: "FAILED", error: appError.message }, context);
-    return { syncLog: finished, chunkErrors };
+    if (!(error instanceof LeaseLost)) {
+      const message = error instanceof AppError ? error.message : "Falha inesperada durante a sincronização.";
+      console.error(`sync: execução interrompida (diagnóstico ${run.diagnostic_id})`, error instanceof Error ? error.message : "erro");
+      // se nem isto gravar (banco fora), a reserva vence e outra execução retoma
+      await release(lease, run.attempts + 1 >= maxAttempts("transient") ? "FAILED" : "RETRY", message, retryDelaySeconds("transient", run.attempts)).catch(() => undefined);
+    }
+  }
+  return { claimed: true, run: await getRun(supabase, runId) };
+}
+
+/** Trabalhos abertos prontos para executar (todas as organizações): incremental antes de histórico. */
+export async function processOpenSyncRuns(options: { deadline?: number; concurrency?: number; adAccountId?: string } = {}): Promise<SyncLog[]> {
+  const supabase = createAdminClient();
+  const deadline = options.deadline ?? Date.now() + runBudgetSeconds() * 1000;
+  let query = supabase.from("sync_log").select("id, kind, next_attempt_at, lease_expires_at, heartbeat_at, started_at").eq("status", "RUNNING");
+  if (options.adAccountId) query = query.eq("ad_account_id", options.adAccountId);
+  const { data, error } = await query;
+  if (error) dbFail("processOpenSyncRuns", "Falha ao consultar sincronizações em aberto.", error);
+  const now = Date.now();
+  const past = (iso: string | null) => !iso || Date.parse(iso) <= now;
+  const ready = (data ?? [])
+    .filter((r) => past(r.next_attempt_at) && past(r.lease_expires_at))
+    .sort((a, b) => (a.kind === b.kind ? (a.heartbeat_at ?? a.started_at).localeCompare(b.heartbeat_at ?? b.started_at) : a.kind === "INCREMENTAL" ? -1 : 1));
+  const results = await mapWithConcurrency(ready, options.concurrency ?? 1, async (r) => {
+    if (Date.now() >= deadline) return null;
+    try {
+      const { claimed, run } = await processRun(r.id, { deadline });
+      return claimed ? run : null;
+    } catch (error) {
+      console.error("sync: falha ao processar", error instanceof Error ? error.message : "erro");
+      return null;
+    }
+  });
+  return results.filter((r): r is SyncLog => r !== null);
+}
+
+/** Pedidos manuais que ficaram sem trabalho registrado (processo caiu logo após o clique). */
+export async function enqueueRequestedSyncs(): Promise<void> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase.from("ad_accounts").select("id, organization_id").not("sync_requested_at", "is", null).is("removed_at", null);
+  if (error) dbFail("enqueueRequestedSyncs", "Falha ao consultar solicitações pendentes.", error);
+  for (const account of data ?? []) {
+    const { data: org } = await supabase.from("organizations").select("timezone").eq("id", account.organization_id).maybeSingle();
+    await enqueueSync(account.id, "INCREMENTAL", { organizationId: account.organization_id, organizationTimezone: org?.timezone ?? "America/Sao_Paulo" });
   }
 }
+
+async function runNow(adAccountId: string, kind: SyncKind, trusted: TrustedSyncContext | undefined, options: { months?: number; deadline?: number }): Promise<SyncLog> {
+  const context = await resolveSyncContext(trusted);
+  const queued = await enqueueSync(adAccountId, kind, context, { months: options.months, retryNow: true });
+  const { claimed, run } = await processRun(queued.id, { deadline: options.deadline });
+  if (!claimed && run?.status === "RUNNING") {
+    throw new AppError("SYNC_ALREADY_RUNNING", "Já existe uma sincronização em andamento para esta conta.");
+  }
+  return run ?? queued;
+}
+
+export const runIncrementalSync = (adAccountId: string, trusted?: TrustedSyncContext, options: { deadline?: number } = {}) =>
+  runNow(adAccountId, "INCREMENTAL", trusted, options);
+export const runHistoricalImport = (adAccountId: string, options: { months?: number; deadline?: number } = {}, trusted?: TrustedSyncContext) =>
+  runNow(adAccountId, "HISTORICAL", trusted, options);
 
 // Estrutura para execução programada (docs/specs/03-meta-marketing.md §4
 // — "~1x/hora, configurável"). Não há cron/fila conectada a esta função
@@ -729,11 +540,13 @@ export async function listAllAdAccountsDueForSync(intervalMinutes: number): Prom
   const timezoneByOrganizationId = new Map((organizations ?? []).map((org) => [org.id, org.timezone]));
 
   // Quem tentou há pouco (inclusive com falha, que não avança last_synced_at) espera o
-  // intervalo: o job pode rodar a cada 15 min sem repetir chamadas à Meta.
+  // intervalo: o job pode rodar a cada 15 min sem repetir chamadas à Meta. Importação histórica
+  // não conta como tentativa incremental.
   const { data: recent, error: recentError } = await supabase
     .from("sync_log")
     .select("ad_account_id")
     .in("ad_account_id", accounts.map((account) => account.id))
+    .eq("kind", "INCREMENTAL")
     .gte("started_at", threshold);
   if (recentError) {
     throw new AppError("DATABASE_ERROR", "Falha ao consultar sincronizações recentes.", recentError);

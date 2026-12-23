@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { schedulePush } from "@/lib/notifications/schedule";
 import { cancelBooking, listRescheduleSlots, rescheduleBooking } from "@/lib/scheduling/booking-service";
 import { bookingErrorResponse, rateLimited } from "@/lib/scheduling/booking-http";
 
@@ -15,9 +16,10 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   try {
     const body = parsed.data;
-    if (body.action === "slots") return NextResponse.json({ slots: (await listRescheduleSlots(body.token)).slots });
-    if (body.action === "reschedule") return NextResponse.json({ ok: true, ...(await rescheduleBooking(body.token, body.startsAt)) });
-    return NextResponse.json({ ok: true, ...(await cancelBooking(body.token)) });
+    if (body.action === "slots") return NextResponse.json({ slots: (await listRescheduleSlots(body.token)).slots, serverNow: new Date().toISOString() });
+    const result = body.action === "reschedule" ? await rescheduleBooking(body.token, body.startsAt) : await cancelBooking(body.token);
+    schedulePush();
+    return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     return bookingErrorResponse(e);
   }

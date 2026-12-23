@@ -1,38 +1,75 @@
 // Regras puras das notificações: o que avisar, para onde levar e o que aparece na tela bloqueada.
-export type Topic = "SUMMARY" | "PERFORMANCE" | "BUDGET" | "SYNC" | "TEST";
+export type Topic = "SUMMARY" | "PERFORMANCE" | "BUDGET" | "SYNC" | "TEST" | "LEAD" | "BOOKING";
 export type Severity = "INFO" | "WARNING" | "CRITICAL";
-export interface Candidate { topic: Topic; severity: Severity; title: string; body: string; url: string; dedupeKey: string }
-export interface Preferences { summary: boolean; performance: boolean; budget: boolean; sync: boolean; hideDetails: boolean; quietStart: string | null; quietEnd: string | null }
-export const DEFAULT_PREFERENCES: Preferences = { summary: true, performance: true, budget: true, sync: true, hideDetails: true, quietStart: null, quietEnd: null };
-export const TOPIC_LABEL: Record<Topic, string> = { SUMMARY: "Resumo diário", PERFORMANCE: "Performance", BUDGET: "Verba", SYNC: "Operação", TEST: "Teste" };
-export const FILTERS = { unread: "Não lidas", all: "Todas", performance: "Performance", budget: "Verba", operation: "Operação", archived: "Arquivadas" } as const;
+export interface Candidate { topic: Topic; severity: Severity; title: string; body: string; publicBody?: string; url: string; dedupeKey: string }
+export interface Preferences { summary: boolean; performance: boolean; budget: boolean; sync: boolean; leads: boolean; bookings: boolean; leadName: boolean; hideDetails: boolean; quietStart: string | null; quietEnd: string | null }
+export const DEFAULT_PREFERENCES: Preferences = { summary: true, performance: true, budget: true, sync: true, leads: true, bookings: true, leadName: true, hideDetails: true, quietStart: null, quietEnd: null };
+export const TOPIC_LABEL: Record<Topic, string> = { SUMMARY: "Resumo diário", PERFORMANCE: "Performance", BUDGET: "Verba", SYNC: "Operação", TEST: "Teste", LEAD: "Novo lead", BOOKING: "Reunião" };
+export const FILTERS = { unread: "Não lidas", all: "Todas", commercial: "Comercial", performance: "Performance", budget: "Verba", operation: "Operação", archived: "Arquivadas" } as const;
 export type Filter = keyof typeof FILTERS;
-export const FILTER_TOPICS: Partial<Record<Filter, Topic[]>> = { performance: ["SUMMARY", "PERFORMANCE"], budget: ["BUDGET"], operation: ["SYNC"] };
+export const FILTER_TOPICS: Partial<Record<Filter, Topic[]>> = { commercial: ["LEAD", "BOOKING"], performance: ["SUMMARY", "PERFORMANCE"], budget: ["BUDGET"], operation: ["SYNC"] };
 
 export const fromBudgetEvent = (e: { id: string; kind: string; message: string; clientId: string }): Candidate => ({
   topic: "BUDGET", severity: e.kind === "LOW_3D" ? "WARNING" : "CRITICAL",
   title: e.kind === "DEPLETED" ? "Verba esgotada" : e.kind === "REMINDER" ? "Lembrete de verba" : "Verba acabando",
-  body: e.message, url: `/clientes/${e.clientId}?aba=verba`, dedupeKey: `budget:${e.id}`,
+  body: e.message, publicBody: "Uma conta de anúncios precisa de atenção na verba.", url: `/clientes/${e.clientId}?aba=verba`, dedupeKey: `budget:${e.id}`,
 });
 
 /** uma vez por dia por condição, mesmo que o alerta resolva e reabra */
 export function fromAlert(a: { type: string; contextKey: string; message: string; clientId: string; day: string }): Candidate | null {
-  if (a.type === "SYNC_FAILED") return { topic: "SYNC", severity: "CRITICAL", title: "Falha de sincronização", body: a.message, url: `/trafego-pago/${a.clientId}`, dedupeKey: `sync:${a.clientId}:${a.day}` };
+  if (a.type === "SYNC_FAILED") return { topic: "SYNC", severity: "CRITICAL", title: "Falha na sincronização Meta", body: a.message, publicBody: "A sincronização de uma conta de anúncios não foi concluída.", url: `/trafego-pago/${a.clientId}`, dedupeKey: `sync:${a.clientId}:${a.day}` };
   if (a.type !== "PERFORMANCE_CRITICAL" && a.type !== "SPEND_WITHOUT_RESULT") return null;
   return {
-    topic: "PERFORMANCE", severity: "CRITICAL", title: a.type === "PERFORMANCE_CRITICAL" ? "Desempenho crítico" : "Investimento sem resultado",
-    body: a.message, url: `/clientes/${a.clientId}?aba=performance`, dedupeKey: `perf:${a.clientId}:${a.type}:${a.contextKey}:${a.day}`,
+    topic: "PERFORMANCE", severity: "CRITICAL", title: a.type === "PERFORMANCE_CRITICAL" ? "Alerta de performance" : "Investimento sem resultado",
+    body: a.message, publicBody: a.type === "PERFORMANCE_CRITICAL" ? "Um cliente está com desempenho crítico." : "Há investimento sem resultado em um cliente.", url: `/clientes/${a.clientId}?aba=performance`, dedupeKey: `perf:${a.clientId}:${a.type}:${a.contextKey}:${a.day}`,
   };
 }
 
 export function fromReport(r: { date: string; monitored: number; critical: number; noResult: number; below: number; insufficient: number; budgetAccounts: number | null }): Candidate {
   const parts = [`${r.monitored} cliente(s)`, `${r.critical} crítico(s)`, `${r.noResult} modelo(s) com gasto sem resultado`, `${r.below} abaixo`, `${r.insufficient} sem dados suficientes`];
   if (r.budgetAccounts !== null) parts.push(`${r.budgetAccounts} conta(s) pedindo atenção na verba`);
-  return { topic: "SUMMARY", severity: "INFO", title: "Resumo diário de performance", body: parts.join(" · "), url: "/trafego-pago/performance", dedupeKey: `summary:${r.date}` };
+  return { topic: "SUMMARY", severity: "INFO", title: "Resumo diário de performance", body: parts.join(" · "), publicBody: "O resumo de hoje está disponível.", url: "/trafego-pago/performance", dedupeKey: `summary:${r.date}` };
 }
 
 export function wantsPush(p: Preferences, topic: Topic): boolean {
-  return topic === "TEST" ? true : { SUMMARY: p.summary, PERFORMANCE: p.performance, BUDGET: p.budget, SYNC: p.sync }[topic];
+  return topic === "TEST" ? true : { SUMMARY: p.summary, PERFORMANCE: p.performance, BUDGET: p.budget, SYNC: p.sync, LEAD: p.leads, BOOKING: p.bookings }[topic];
+}
+
+// ---- captação comercial (sem telefone, e-mail ou respostas no aviso) ----
+export type Qualification = "qualified" | "disqualified" | "pending";
+export function fromLead(l: { leadId: string; name: string | null; formName: string; qualification: Qualification }): Candidate {
+  return {
+    topic: "LEAD", severity: "INFO",
+    title: l.qualification === "qualified" ? "Novo lead qualificado" : l.qualification === "disqualified" ? "Novo lead desqualificado" : "Novo lead recebido",
+    body: `${l.name?.trim() || "Contato sem nome"} — ${l.formName}.`, publicBody: `${l.formName} — novo contato recebido pelo formulário.`,
+    url: `/crm?lead=${l.leadId}`, dedupeKey: `lead:${l.leadId}`,
+  };
+}
+
+/** lead que já existia preencheu de novo: uma vez por submissão (dedupeKey da sessão) */
+export function fromReturningLead(l: { leadId: string; name: string | null; formName: string; dedupeKey: string }): Candidate {
+  return {
+    topic: "LEAD", severity: "INFO", title: "Lead demonstrou interesse novamente",
+    body: `${l.name?.trim() || "Contato sem nome"} — ${l.formName}.`, publicBody: `${l.formName} — novo preenchimento recebido.`,
+    url: `/crm?lead=${l.leadId}`, dedupeKey: l.dedupeKey,
+  };
+}
+
+/** "hoje, às 10h" / "amanhã, às 10h30" / "23/12, às 9h" no fuso informado */
+export function meetingWhen(startsAt: string, timezone: string, now: Date): string {
+  const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(d);
+  const at = new Date(startsAt);
+  const [h, m] = new Intl.DateTimeFormat("pt-BR", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at).split(":");
+  const date = day(at);
+  const label = date === day(now) ? "hoje" : date === day(new Date(now.getTime() + 86_400_000)) ? "amanhã" : `${date.slice(8)}/${date.slice(5, 7)}`;
+  return `${label}, às ${Number(h)}h${m === "00" ? "" : m}`;
+}
+
+export function fromBooking(b: { kind: "BOOKING_CREATED" | "BOOKING_CANCELLED" | "BOOKING_RESCHEDULED"; bookingId: string; typeName: string; when: string; dedupeKey: string }): Candidate {
+  const [title, body] = b.kind === "BOOKING_CANCELLED" ? ["Reunião cancelada", `${b.typeName} — reunião de ${b.when} foi cancelada.`]
+    : b.kind === "BOOKING_RESCHEDULED" ? ["Reunião reagendada", `${b.typeName} — nova data: ${b.when}.`]
+    : ["Nova reunião agendada", `${b.typeName} — reunião confirmada para ${b.when}.`];
+  return { topic: "BOOKING", severity: b.kind === "BOOKING_CANCELLED" ? "WARNING" : "INFO", title, body, publicBody: body, url: `/agenda/agendamentos?id=${b.bookingId}`, dedupeKey: b.dedupeKey };
 }
 
 /** silêncio pode atravessar a meia-noite; verba crítica sempre passa */
@@ -42,10 +79,12 @@ export function isQuiet(p: Preferences, time: string, topic: Topic, severity: Se
   return from <= to ? time >= from && time < to : time >= from || time < to;
 }
 
-export function payload(n: { id: string; topic: Topic; title: string; body: string; url: string }, hideDetails: boolean, unread: number) {
+/** o título sempre identifica o evento (nunca leva cliente nem valor); o corpo respeita a preferência de privacidade */
+export function payload(n: { id: string; topic: Topic; title: string; body: string; public_body?: string | null; url: string }, p: Pick<Preferences, "hideDetails" | "leadName">, unread: number) {
+  const hide = n.topic === "LEAD" ? !p.leadName : n.topic === "BOOKING" ? false : p.hideDetails;
   return {
-    title: hideDetails ? `Qarvon OS · ${TOPIC_LABEL[n.topic]}` : n.title,
-    body: hideDetails ? "Há um novo aviso. Toque para abrir." : n.body.slice(0, 300),
+    title: n.title,
+    body: hide ? n.public_body ?? "Há um novo aviso. Toque para abrir." : n.body.slice(0, 300),
     // o endereço não leva nome nem valor; o conteúdo exige sessão
     url: n.url, tag: n.id, unread,
   };

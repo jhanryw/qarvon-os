@@ -31,7 +31,7 @@ const ok = []; const check = (n, c) => { ok.push([n, !!c]); console.log((c ? "PA
   await pg.waitForTimeout(2000);
   console.log("AGENDA:", (await pg.locator("body").innerText()).replace(/\n/g, " | ").slice(0, 300));
   await pg.screenshot({ path: process.env.E2E_DIR + "/agenda.png" });
-  await pg.getByRole("button", { name: "22", exact: true }).click();
+  await pg.locator("[data-date]:not([disabled])").nth(1).click();
   await pg.waitForTimeout(1500);
   const slots = await pg.locator("button:not([disabled])").allInnerTexts(); console.log("SLOTS:", slots.join(",").slice(0, 200));
   await pg.locator("button", { hasText: /^\d{2}:\d{2}$/ }).first().click();
@@ -53,7 +53,7 @@ const ok = []; const check = (n, c) => { ok.push([n, !!c]); console.log((c ? "PA
   console.log("GERENCIAR:", (await pg.locator("body").innerText()).replace(/\n/g, " | ").slice(0, 200), pg.url().replace(/[A-Za-z0-9_-]{30,}/, "<tok>"));
   const btns = await pg.locator("button:not([disabled])").allInnerTexts(); console.log("BTNS:", btns.join(",").slice(0, 150));
   await pg.getByRole("button", { name: /Reagendar/ }).first().click().catch(() => {}); await pg.waitForTimeout(1500);
-  await pg.getByRole("button", { name: "23", exact: true }).click().catch(() => {}); await pg.waitForTimeout(1200);
+  await pg.locator("[data-date]:not([disabled])").nth(2).click().catch(() => {}); await pg.waitForTimeout(1200);
   await pg.locator("button", { hasText: /^\d{2}:\d{2}$/ }).nth(2).click().catch(() => {}); await pg.waitForTimeout(500);
   await pg.getByRole("button", { name: /Confirmar/ }).click().catch(() => {}); await pg.waitForTimeout(2500);
   check("reagendamento registrado (mesma reserva, novo horário)", PSQL("select count(*) from public_bookings where invitee_email='visitante@e2e.test' and reschedule_count=1 and status='CONFIRMED'") === "1");

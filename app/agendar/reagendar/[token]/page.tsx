@@ -1,3 +1,4 @@
+import { BookingShell, bookingNotice } from "@/app/agendar/booking-shell";
 import { getRescheduleSlotsAction } from "@/lib/scheduling/public-actions";
 import { RescheduleSlotPicker } from "@/app/agendar/reagendar/[token]/reschedule-slot-picker";
 
@@ -10,19 +11,13 @@ export default async function ReschedulePage({
   const result = await getRescheduleSlotsAction(token);
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center px-4 py-12">
-      <div className="mb-8 text-center">
-        <h1 className="text-2xl font-semibold text-neutral-900">Reagendar reunião</h1>
-        <p className="text-sm text-neutral-500">Escolha um novo horário para sua conversa com a Qarvon Media</p>
+    <BookingShell width="max-w-2xl">
+      <div className="mb-5">
+        <h1 className="text-xl font-semibold text-foreground sm:text-2xl">Reagendar reunião</h1>
+        <p className="mt-1 text-sm text-foreground-secondary">Escolha um novo horário para sua conversa (Horário de Brasília).</p>
       </div>
-
-      {result.status === "error" && (
-        <div className="w-full rounded-lg border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-          {result.message}
-        </div>
-      )}
-
-      {result.status === "success" && <RescheduleSlotPicker token={token} slots={result.slots ?? []} />}
-    </div>
+      {result.status === "error" && <p role="alert" className={bookingNotice}>{result.message}</p>}
+      {result.status === "success" && <RescheduleSlotPicker token={token} slots={result.slots ?? []} serverNow={new Date().toISOString()} />}
+    </BookingShell>
   );
 }

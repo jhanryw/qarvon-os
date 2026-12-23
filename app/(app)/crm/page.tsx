@@ -6,6 +6,7 @@ import { parseLeadListSearchParams } from "@/lib/leads/search-params";
 import { AppError } from "@/lib/errors";
 import { NewLeadButton } from "@/app/(app)/crm/new-lead-button";
 import { LeadsListSection } from "@/app/(app)/crm/leads-list-section";
+import { LeadDeepLink } from "@/app/(app)/crm/lead-deep-link";
 import { CrmSubnav } from "@/app/(app)/crm/crm-subnav";
 import type { ListLeadsResult } from "@/lib/leads/queries";
 
@@ -57,6 +58,7 @@ export default async function CrmPage({ searchParams }: CrmPageProps) {
   return (
     <div>
       <CrmSubnav active="leads" />
+      <LeadDeepLink />
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-neutral-900">CRM</h1>

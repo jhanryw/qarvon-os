@@ -1195,3 +1195,13 @@ D3, D4 e D5 estão decididas, **ainda não implementadas** (backlog B13, B14, B2
 - Importação: lote atômico, mesmo arquivo recusado enquanto aplicado, nenhum cadastro criado automaticamente. Reversão cancela, nunca apaga; liquidados ou alterados são mantidos.
 - Período "Desde 2027" é o padrão dos painéis a partir de 01/01/2027.
 - Futuro extrato CSV/OFX: basta um leitor que devolva a mesma tabela (`lib/finance/import/csv.ts`); conciliação não implementada.
+
+## Sincronização retomável, push comercial e agendamento público (2026-12-21)
+- A sincronização da Meta é uma fila de lotes persistida em `sync_log` (reserva com validade, heartbeat, checkpoint gravado na mesma transação dos dados). Qualquer processo pode continuar; o limite de 30 minutos deixou de existir.
+- O app tem um worker interno (`instrumentation.ts`, só em produção; `BACKGROUND_WORKER=off` desliga). O cron continua agendando as sincronizações periódicas. Sem serviço externo novo.
+- Aviso de lead/reunião nasce em um outbox gravado por gatilho na transação do cadastro; falha do aviso nunca derruba formulário ou reserva. Só lead **novo** captado automaticamente gera aviso.
+- Título do push sempre identifica o evento; nome do lead tem preferência própria. Telefone, e-mail e respostas nunca vão no aviso.
+- Agendamento público mostra horários no fuso do tipo de agendamento (antes: fuso do aparelho), com aviso quando o aparelho está em outro fuso.
+- Nome público do anfitrião configurável; "Administrador" é substituído pelo nome da organização.
+- Recontato (lead existente preenche de novo) avisa uma vez por submissão; retentativa/recarga não repete, e sessão com as mesmas respostas no mesmo formulário em até 2 min é tratada como duplicidade técnica. Substitui o "só lead novo" acima.
+- Excluir o lead não apaga o histórico do aviso: o texto é anonimizado e o aviso arquivado.

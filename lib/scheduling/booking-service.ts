@@ -14,6 +14,7 @@ export class BookingError extends Error {
 
 export interface BookingTypePublic {
   id: string; slug: string; name: string; description: string | null; owner_profile_id: string; owner_name: string;
+  organization_name?: string | null; logo_url?: string | null;
   duration_minutes: number; weekly_hours: Record<string, [string, string][]>; buffer_before_minutes: number; buffer_after_minutes: number;
   min_notice_hours: number; max_days_ahead: number; slot_interval_minutes: number; daily_limit: number | null; timezone: string;
   modality: "ONLINE" | "IN_PERSON"; location: string | null; create_meet: boolean; exceptions: BookingException[];
@@ -122,7 +123,7 @@ async function findByIdempotency(typeId: string, key: string) {
 export interface ManageContext {
   booking_id: string; status: "CONFIRMED" | "CANCELLED"; sync_status: string; invitee_name: string; starts_at: string; ends_at: string;
   appointment_id: string; booking_type_slug: string; meet_link: string | null; type_name: string; timezone: string; location: string | null;
-  modality: string; owner_name: string;
+  modality: string; owner_name: string; organization_name?: string | null; logo_url?: string | null;
 }
 export async function getManageContext(token: string): Promise<ManageContext | null> {
   const { data, error } = await db().rpc("get_booking_manage_context", { p_token_hash: hashBookingToken(token) });

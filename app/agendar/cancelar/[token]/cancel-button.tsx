@@ -10,7 +10,7 @@ export function CancelAppointmentButton({ token }: { token: string }) {
   const [pending, startTransition] = useTransition();
 
   if (state === "done") {
-    return <p className="text-sm font-medium text-green-700">Reunião cancelada com sucesso.</p>;
+    return <p className="text-sm font-medium text-success">Reunião cancelada com sucesso.</p>;
   }
 
   return (
@@ -36,11 +36,11 @@ export function CancelAppointmentButton({ token }: { token: string }) {
             setState("done");
           })
         }
-        className="w-full rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        className="min-h-11 w-full rounded-md bg-danger px-4 text-sm font-semibold text-white disabled:opacity-50"
       >
         {pending ? "Cancelando..." : "Confirmar cancelamento"}
       </button>
-      {state === "error" && <p className="mt-3 text-sm text-red-600">{message}</p>}
+      {state === "error" && <p className="mt-3 text-sm text-danger">{message}</p>}
     </div>
   );
 }

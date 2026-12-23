@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { webhookPayloadSchema } from "@/lib/public-forms/validation/webhookPayload";
+import { schedulePush } from "@/lib/notifications/schedule";
 import { rateLimited } from "@/lib/scheduling/booking-http";
 import { dispatchFormMetaEvent } from "@/lib/public-forms/meta-capi";
 import { FormNotAvailableError, getFormEventSink } from "@/lib/public-forms/sink";
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest) {
         // resposta e lead já estão gravados; falha de CAPI é reenviada pelo job form-capi-retry
       }
     }
+    if (leadId) schedulePush();
     return NextResponse.json({ success: true, lead_id: leadId, session_id: result.data.session_id });
   } catch (error) {
     if (error instanceof FormNotAvailableError) {

@@ -1,3 +1,4 @@
+import { BookingShell, bookingCard } from "@/app/agendar/booking-shell";
 import { CancelAppointmentButton } from "@/app/agendar/cancelar/[token]/cancel-button";
 
 export default async function CancelAppointmentPage({
@@ -7,12 +8,12 @@ export default async function CancelAppointmentPage({
 }) {
   const { token } = await params;
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-4 py-12">
-      <div className="w-full rounded-lg border border-neutral-200 bg-white p-6 text-center">
-        <h1 className="mb-2 text-lg font-semibold text-neutral-900">Cancelar reunião</h1>
-        <p className="mb-4 text-sm text-neutral-600">Confirme para cancelar sua reunião com a Qarvon Media.</p>
+    <BookingShell width="max-w-md">
+      <div className={`${bookingCard} p-6 text-center`}>
+        <h1 className="mb-2 text-lg font-semibold text-foreground">Cancelar reunião</h1>
+        <p className="mb-5 text-sm text-foreground-secondary">Confirme para cancelar sua reunião.</p>
         <CancelAppointmentButton token={token} />
       </div>
-    </div>
+    </BookingShell>
   );
 }

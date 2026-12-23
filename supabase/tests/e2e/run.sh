@@ -45,7 +45,7 @@ sleep 3
 cd "$ROOT"
 if [ "${E2E_ONLY:-}" = sync ]; then
 [ -n "${E2E_SCRIPTS:-}" ] || true
-E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts 2>&1 | tail -120
+E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts lib/notifications/push.integration.test.ts 2>&1 | tail -120
 exit 0
 fi
 
@@ -58,7 +58,7 @@ APPENV=(NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:$E2E_PROXY_PORT SUPABASE_INTER
   PUBLIC_BOOKING_BASE_URL=http://localhost:$E2E_APP_PORT APP_BASE_URL=http://127.0.0.1:$E2E_APP_PORT GOOGLE_OAUTH_CLIENT_ID= GOOGLE_OAUTH_CLIENT_SECRET=
   GOOGLE_OAUTH_REDIRECT_URI= GOOGLE_TOKEN_ENCRYPTION_KEY= RESEND_API_KEY= META_TOKEN_ENCRYPTION_KEY=e2e-test-key-not-a-secret META_GRAPH_API_BASE=http://127.0.0.1:$E2E_GRAPH_PORT INTEGRATION_TOKEN_PEPPER=e2e
   FINANCIAL_JOBS_SECRET=e2e META_MARKETING_SYNC_SECRET=e2e PRODUCTION_JOBS_SECRET=e2e SANTTORINI_JOBS_SECRET=e2e NEXT_PUBLIC_CALCOM_URL=
-  PUBLIC_CALCULATOR_HOST=calc.invalid)
+  PUBLIC_CALCULATOR_HOST=calc.invalid BACKGROUND_WORKER=off)
 env "${APPENV[@]}" npx next build > "$W/build.log" 2>&1
 cp "$HERE/meta-stub.js" "$W/meta-stub.js" # NODE_OPTIONS não aceita caminho com espaço
 env "${APPENV[@]}" NODE_OPTIONS="--require $W/meta-stub.js" npx next start -p $E2E_APP_PORT > "$W/next.log" 2>&1 & PIDS+=($!)
@@ -85,13 +85,17 @@ want traffic && node "$HERE/traffic.e2e.js"
 want dashboards && node "$HERE/dashboards.e2e.js"
 want deletion-entities && node "$HERE/deletion-entities.e2e.js"
 want deletion && node "$HERE/deletion.e2e.js"
+want booking-redesign && node "$HERE/booking-redesign.e2e.js"
+want lead-deeplink && node "$HERE/lead-deeplink.e2e.js"
+want sync-crash && env "${APPENV[@]}" BACKGROUND_WORKER=on META_STUB_URL=http://127.0.0.1:$E2E_GRAPH_PORT node "$HERE/sync-crash.e2e.js"
+[[ " ${E2E_SCRIPTS:-} " == *" standalone-worker "* ]] && env "${APPENV[@]}" node "$HERE/standalone-worker.e2e.js"
 want smoke-pages && E2E_ROUTES="$(cd "$ROOT" && find "app/(app)" -name page.tsx | grep -v "\[" | sed 's|app/(app)||; s|/page.tsx||' | sort | paste -sd, -)" node "$HERE/smoke-pages.e2e.js"
 cd "$ROOT" && git checkout AGENTS.md 2>/dev/null || true   # o next dev reescreve AGENTS.md
 
 # Testes de integração (vitest) por último: gravam dados financeiros na mesma organização e alterariam os indicadores conferidos acima.
 if [ -z "${E2E_SCRIPTS:-}" ]; then
-PSQL -c "truncate public.clients, public.financial_accounts, public.financial_categories, public.leads cascade" >/dev/null # o cenário financeiro parte de organização sem lançamentos
+PSQL -c "truncate public.clients, public.financial_accounts, public.financial_categories, public.public_bookings, public.appointments, public.form_sessions, public.leads cascade" >/dev/null # o cenário financeiro parte de organização sem lançamentos
 echo "# fluxo de sincronização Meta e integração (código real do OS × PostgREST/Postgres descartáveis; só a API da Meta é simulada)"
 cd "$ROOT"
-E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts 2>&1 | tail -120
+E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts lib/notifications/push.integration.test.ts 2>&1 | tail -120
 fi

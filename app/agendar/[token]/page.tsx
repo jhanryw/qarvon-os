@@ -1,3 +1,4 @@
+import { BookingShell, bookingNotice } from "@/app/agendar/booking-shell";
 import { getPublicBookingPageDataAction } from "@/lib/scheduling/public-actions";
 import { BookingSlotPicker } from "@/app/agendar/[token]/booking-slot-picker";
 import { NativeBooking } from "@/app/agendar/[token]/native-booking";
@@ -18,19 +19,18 @@ async function NativePage({ slug, sp }: { slug: string; sp: Record<string, strin
   const valid = ctx && type && ctx.booking_type_slug === type.slug ? ctx : null;
   const attribution = Object.fromEntries(ATTR_KEYS.map((k) => [k, one(sp[k]).slice(0, 200)]).filter(([, v]) => v));
   return (
-    <div className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center px-4 py-12">
-      <div className="mb-6 text-center"><h1 className="text-2xl font-semibold text-neutral-900">Qarvon Media</h1></div>
+    <BookingShell organizationName={type?.organization_name} logoUrl={type?.logo_url}>
       {!type ? (
-        <div className="w-full rounded-lg border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-600">Este link de agendamento não está disponível.</div>
+        <p className={bookingNotice}>Este link de agendamento não está disponível.</p>
       ) : (
         <NativeBooking
-          type={{ slug: type.slug, name: type.name, description: type.description, ownerName: type.owner_name, durationMinutes: type.duration_minutes, modality: type.modality, location: type.location }}
+          type={{ slug: type.slug, name: type.name, description: type.description, ownerName: type.owner_name, durationMinutes: type.duration_minutes, modality: type.modality, location: type.location, timezone: type.timezone }}
           linkToken={valid ? s : null}
           prefill={{ name: valid?.name ?? null, email: valid?.email ?? null, phone: valid?.phone ?? null }}
           attribution={attribution}
         />
       )}
-    </div>
+    </BookingShell>
   );
 }
 
@@ -46,29 +46,18 @@ export default async function PublicBookingPage({
   const result = await getPublicBookingPageDataAction(token);
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center px-4 py-12">
-      <div className="mb-8 text-center">
-        <h1 className="text-2xl font-semibold text-neutral-900">Qarvon Media</h1>
-        <p className="text-sm text-neutral-500">Agende sua conversa com nosso time comercial</p>
+    <BookingShell width="max-w-2xl">
+      <div className="mb-5">
+        <h1 className="text-xl font-semibold text-foreground sm:text-2xl">Agende sua conversa</h1>
+        <p className="mt-1 text-sm text-foreground-secondary">Escolha um horário com o nosso time comercial.</p>
       </div>
-
-      {result.status === "error" && (
-        <div className="w-full rounded-lg border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-          {result.message}
-        </div>
-      )}
-
+      {result.status === "error" && <p role="alert" className={bookingNotice}>{result.message}</p>}
       {result.status === "success" && result.context?.status !== "PENDING" && (
-        <div className="w-full rounded-lg border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-600">
-          {result.context?.status === "USED"
-            ? "Este link já foi usado para confirmar uma reunião."
-            : "Este link de agendamento não está mais disponível."}
-        </div>
+        <p className={bookingNotice}>{result.context?.status === "USED" ? "Este link já foi usado para confirmar uma reunião." : "Este link de agendamento não está mais disponível."}</p>
       )}
-
       {result.status === "success" && result.context?.status === "PENDING" && (
-        <BookingSlotPicker token={token} leadName={result.context.leadName} slots={result.slots ?? []} />
+        <BookingSlotPicker token={token} leadName={result.context.leadName} slots={result.slots ?? []} serverNow={new Date().toISOString()} />
       )}
-    </div>
+    </BookingShell>
   );
 }

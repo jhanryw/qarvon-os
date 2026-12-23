@@ -40,3 +40,31 @@ from public.job_runs where organization_id is null order by started_at desc limi
 ```
 
 `processed_count`: contas sincronizadas, registros financeiros criados ou tarefas geradas.
+
+## Sincronização da Meta: execução e diagnóstico
+
+Cada pedido vira um registro em `sync_log` processado em lotes; o progresso fica salvo e um reinício retoma do último lote. O cron (`*/15 * * * *`) agenda as periódicas; o worker interno do app executa/retoma a cada 60 s. Variáveis opcionais: `BACKGROUND_WORKER` (`off` desliga), `BACKGROUND_WORKER_INTERVAL_SECONDS` (60), `META_SYNC_LEASE_SECONDS` (120), `META_SYNC_UNIT_TIMEOUT_SECONDS` (240), `META_SYNC_RUN_BUDGET_SECONDS` (240).
+
+Com `BACKGROUND_WORKER=off`, o cron continua sincronizando, mas a reentrega de push que falhou só acontece quando chega outro formulário ou reserva. Após um reinício no meio de um lote, a retomada espera a reserva vencer (cerca de 2 min).
+
+**Antes de aplicar as migrations `20270116*`:** rode `supabase/maintenance/16_diagnostico_migrations_20270116.sql` (um `SELECT`) e confira se é o banco do OS (há `sync_log`, `ad_accounts` com datas recentes). A `20270116100000` aborta sem alterar nada se `sync_log` não existir; teste dos cenários: `bash supabase/tests/harness/meta-sync-migration.sh`.
+
+Coleta para confirmar a causa das interrupções antigas (somente leitura; não retorna tokens). **Rodar antes de aplicar as migrations novas**, se possível:
+
+```sql
+select a.name, s.status, s.started_at, s.finished_at,
+       round(extract(epoch from (s.finished_at - s.started_at)) / 60, 1) as minutos, left(s.error, 160) as erro
+from public.sync_log s join public.ad_accounts a on a.id = s.ad_account_id
+order by s.started_at desc limit 60;
+```
+
+No EasyPanel, no serviço do app: histórico de reinícios/deploys nos horários de `started_at`, gráfico de memória (queda brusca = possível OOM) e, nos logs, linhas com `meta-marketing` ou `sync:`.
+
+Depois da publicação:
+
+```sql
+select a.name, s.kind, s.status, s.chunks_completed, s.chunks_total, s.attempts, s.heartbeat_at, s.next_attempt_at,
+       left(s.last_error, 160) as ultimo_erro, s.diagnostic_id
+from public.sync_log s join public.ad_accounts a on a.id = s.ad_account_id
+order by s.started_at desc limit 20;
+```

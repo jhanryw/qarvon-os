@@ -890,6 +890,8 @@ export type Database = {
       }
       ad_accounts: {
         Row: {
+          synced_since: string | null
+          synced_until: string | null
           auto_sync_enabled: boolean
           client_id: string | null
           created_at: string
@@ -906,6 +908,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          synced_since?: string | null
+          synced_until?: string | null
           auto_sync_enabled?: boolean
           client_id?: string | null
           created_at?: string
@@ -922,6 +926,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          synced_since?: string | null
+          synced_until?: string | null
           auto_sync_enabled?: boolean
           client_id?: string | null
           created_at?: string
@@ -1199,6 +1205,17 @@ export type Database = {
       }
       sync_log: {
         Row: {
+          kind: string
+          range_since: string | null
+          range_until: string | null
+          state: Json | null
+          lease_token: string | null
+          lease_expires_at: string | null
+          heartbeat_at: string | null
+          attempts: number
+          next_attempt_at: string | null
+          last_error: string | null
+          diagnostic_id: string
           ad_account_id: string
           chunks_completed: number | null
           chunks_total: number | null
@@ -1211,6 +1228,17 @@ export type Database = {
           status: string
         }
         Insert: {
+          kind?: string
+          range_since?: string | null
+          range_until?: string | null
+          state?: Json | null
+          lease_token?: string | null
+          lease_expires_at?: string | null
+          heartbeat_at?: string | null
+          attempts?: number
+          next_attempt_at?: string | null
+          last_error?: string | null
+          diagnostic_id?: string
           ad_account_id: string
           chunks_completed?: number | null
           chunks_total?: number | null
@@ -1223,6 +1251,17 @@ export type Database = {
           status: string
         }
         Update: {
+          kind?: string
+          range_since?: string | null
+          range_until?: string | null
+          state?: Json | null
+          lease_token?: string | null
+          lease_expires_at?: string | null
+          heartbeat_at?: string | null
+          attempts?: number
+          next_attempt_at?: string | null
+          last_error?: string | null
+          diagnostic_id?: string
           ad_account_id?: string
           chunks_completed?: number | null
           chunks_total?: number | null

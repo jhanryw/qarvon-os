@@ -24,6 +24,7 @@ const typeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(600).optional().nullable(),
   ownerProfileId: z.string().uuid(),
+  publicHostName: z.string().trim().max(80).optional().nullable(),
   durationMinutes: intField(5, 480),
   weeklyHours: z.record(z.string().regex(/^[0-6]$/), z.array(z.tuple([hhmm, hhmm])).max(6)),
   bufferBeforeMinutes: intField(0, 240),
@@ -77,6 +78,10 @@ async function saveBookingType(input: unknown): Promise<AdminActionResult> {
     const diag = newDiagnosticId();
     console.error(`[action:salvar tipo de agendamento] banco recusou diag=${diag} code=${error.code ?? "?"} ${String(error.message ?? "").slice(0, 160)}`);
     return { status: "error", message: `Não foi possível salvar o tipo de agendamento (o banco recusou a operação). Código de diagnóstico: ${diag}.` };
+  }
+  if (v.publicHostName !== undefined) {
+    const host = await supabase.rpc("set_booking_type_host_name", { p_slug: v.slug, p_name: v.publicHostName ?? "" });
+    if (host.error) return { status: "error", message: "Tipo salvo, mas o nome público não foi gravado (verifique se a migration mais recente foi aplicada)." };
   }
   revalidatePath("/agenda/tipos");
   return { status: "success" };

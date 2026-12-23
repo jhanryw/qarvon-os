@@ -8,7 +8,8 @@ import { DEFAULT_PREFERENCES, fromAlert, fromBudgetEvent, fromReport, isPushEndp
 import { sendPush, vapidConfig } from "@/lib/notifications/push";
 
 const RECENT_HOURS = 24;
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 5;
+const RETRY_AFTER_MINUTES = [0, 1, 5, 15, 60]; // espera entre tentativas de uma mesma entrega
 const STALE_CLAIM_MINUTES = 10;
 export const RECIPIENT_ROLES = ["ADMIN", "SALES"];
 
@@ -18,7 +19,7 @@ const check = <T,>({ data, error }: { data: T; error: unknown }, what: string): 
   return data;
 };
 export const toPreferences = (r: any): Preferences => r ? {
-  summary: r.summary, performance: r.performance, budget: r.budget, sync: r.sync, hideDetails: r.hide_details, quietStart: r.quiet_start, quietEnd: r.quiet_end,
+  summary: r.summary, performance: r.performance, budget: r.budget, sync: r.sync, leads: r.leads ?? true, bookings: r.bookings ?? true, leadName: r.lead_name ?? true, hideDetails: r.hide_details, quietStart: r.quiet_start, quietEnd: r.quiet_end,
 } : DEFAULT_PREFERENCES;
 
 async function candidates(db: Db, organizationId: string, timezone: string, now: Date): Promise<Candidate[]> {
@@ -45,19 +46,26 @@ async function candidates(db: Db, organizationId: string, timezone: string, now:
   return list;
 }
 
-/** idempotente: (pessoa, dedupe_key) é único; só o que é novo entra na fila de envio */
-export async function createNotifications(db: Db, organizationId: string, list: Candidate[], profileIds: string[]): Promise<number> {
+/**
+ * Idempotente: (pessoa, dedupe_key) é único; só o que é novo entra na fila de envio.
+ * `redeliver` (outbox): também recompõe a fila de um aviso já criado, caso o processo tenha caído entre os dois passos —
+ * a entrega (aviso, aparelho) é única, então nada é reenviado.
+ */
+export async function createNotifications(db: Db, organizationId: string, list: Candidate[], profileIds: string[], options: { redeliver?: boolean } = {}): Promise<number> {
   if (!list.length || !profileIds.length) return 0;
-  const rows = profileIds.flatMap((profileId) => list.map((c) => ({ organization_id: organizationId, profile_id: profileId, topic: c.topic, severity: c.severity, title: c.title, body: c.body, url: c.url, dedupe_key: c.dedupeKey })));
+  const rows = profileIds.flatMap((profileId) => list.map((c) => ({ organization_id: organizationId, profile_id: profileId, topic: c.topic, severity: c.severity, title: c.title, body: c.body, public_body: c.publicBody ?? null, url: c.url, dedupe_key: c.dedupeKey })));
   const created = check<any[]>(await db.from("notifications").upsert(rows, { onConflict: "profile_id,dedupe_key", ignoreDuplicates: true }).select("id, profile_id, topic"), "gravação");
-  if (!created.length) return 0;
+  const queued = options.redeliver
+    ? check<any[]>(await db.from("notifications").select("id, profile_id, topic").eq("organization_id", organizationId).in("profile_id", profileIds).in("dedupe_key", list.map((c) => c.dedupeKey)), "avisos")
+    : created;
+  if (!queued.length) return 0;
   const [subs, prefs] = await Promise.all([
     db.from("push_subscriptions").select("id, profile_id").eq("organization_id", organizationId).is("revoked_at", null).in("profile_id", profileIds),
     db.from("notification_preferences").select("*").eq("organization_id", organizationId).in("profile_id", profileIds),
   ]);
   const prefOf = new Map(check<any[]>(prefs, "preferências").map((p) => [p.profile_id, toPreferences(p)]));
   const devices = check<any[]>(subs, "aparelhos");
-  const deliveries = created.flatMap((n) => wantsPush(prefOf.get(n.profile_id) ?? DEFAULT_PREFERENCES, n.topic)
+  const deliveries = queued.flatMap((n) => wantsPush(prefOf.get(n.profile_id) ?? DEFAULT_PREFERENCES, n.topic)
     ? devices.filter((s) => s.profile_id === n.profile_id).map((s) => ({ notification_id: n.id, subscription_id: s.id })) : []);
   if (deliveries.length) check(await db.from("push_deliveries").upsert(deliveries, { onConflict: "notification_id,subscription_id", ignoreDuplicates: true }), "fila de envio");
   return created.length;
@@ -77,15 +85,16 @@ export async function dispatch(db: Db, organizationId: string, timezone: string,
 
   const queue: any[] = [];
   for (const part of chunks(subs.map((s) => s.id))) {
-    queue.push(...check<any[]>(await db.from("push_deliveries").select("notification_id, subscription_id, attempts, created_at").eq("status", "PENDING").in("subscription_id", part).order("created_at").limit(500), "fila"));
+    queue.push(...check<any[]>(await db.from("push_deliveries").select("notification_id, subscription_id, attempts, created_at, claimed_at").eq("status", "PENDING").in("subscription_id", part).order("created_at").limit(500), "fila"));
   }
   const unreadOf = new Map<string, number>();
 
   for (const item of queue) {
     const where = (q: any) => q.eq("notification_id", item.notification_id).eq("subscription_id", item.subscription_id);
     const finish = async (values: object) => check(await where(db.from("push_deliveries").update(values)), "atualização da entrega");
+    if (item.attempts > 0 && item.claimed_at && now.getTime() - new Date(item.claimed_at).getTime() < (RETRY_AFTER_MINUTES[item.attempts] ?? 60) * 60_000) continue;
     const sub = subOf.get(item.subscription_id)!;
-    const n = check<any>(await db.from("notifications").select("id, profile_id, topic, severity, title, body, url, read_at, archived_at").eq("id", item.notification_id).maybeSingle(), "notificação");
+    const n = check<any>(await db.from("notifications").select("id, profile_id, topic, severity, title, body, public_body, url, read_at, archived_at").eq("id", item.notification_id).maybeSingle(), "notificação");
     // vale a situação de agora: desativado, papel, aparelho revogado, dono trocado, aviso velho ou já lido
     if (!n || n.profile_id !== sub.profile_id || !allowed.has(n.profile_id) || sub.revoked_at || !isPushEndpoint(sub.endpoint)
       || n.read_at || n.archived_at || now.getTime() - new Date(item.created_at).getTime() > RECENT_HOURS * 3_600_000) {
@@ -103,7 +112,7 @@ export async function dispatch(db: Db, organizationId: string, timezone: string,
       const { count } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", n.profile_id).is("read_at", null).is("archived_at", null);
       unreadOf.set(n.profile_id, count ?? 0);
     }
-    const status = await send(config, sub, payload(n, pref.hideDetails, unreadOf.get(n.profile_id)!), n.severity === "CRITICAL");
+    const status = await send(config, sub, payload(n, pref, unreadOf.get(n.profile_id)!), n.severity === "CRITICAL" || n.topic === "LEAD" || n.topic === "BOOKING");
     if (status >= 200 && status < 300) {
       await finish({ status: "SENT", sent_at: now.toISOString(), last_error: null });
       check(await db.from("push_subscriptions").update({ last_success_at: now.toISOString() }).eq("id", sub.id), "aparelho");

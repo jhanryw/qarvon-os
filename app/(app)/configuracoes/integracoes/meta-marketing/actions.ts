@@ -18,10 +18,10 @@ import {
   removeAdAccountLocally,
   deleteAdAccountMetrics,
 } from "@/lib/meta-marketing/mutations";
-import { listSyncLogForAccount } from "@/lib/meta-marketing/queries";
 import { after } from "next/server";
-import { requestManualSync, runHistoricalImport, runIncrementalSync } from "@/lib/meta-marketing/sync";
-import type { AdAccount, SyncLog } from "@/lib/meta-marketing/types";
+import { enqueueSync, processOpenSyncRuns, requestManualSync } from "@/lib/meta-marketing/sync";
+import { listSyncStatuses, type AccountSyncStatus } from "@/lib/meta-marketing/sync-status-queries";
+import type { AdAccount, } from "@/lib/meta-marketing/types";
 
 interface ActionResult<T = undefined> {
   success: boolean;
@@ -136,71 +136,45 @@ export async function unlinkAdAccountFromClientAction(
   }
 }
 
+// Começa logo após a resposta; se o processo cair, o job e o processo interno retomam do último lote gravado.
+function startInBackground(adAccountId: string) {
+  after(async () => {
+    try { await processOpenSyncRuns({ adAccountId }); } catch (e) { console.error("sync em segundo plano falhou", e instanceof Error ? e.message : "erro"); }
+  });
+}
+
 export async function triggerManualSyncAction(adAccountId: string): Promise<ActionResult<{ requested: true }>> {
   try {
     await requirePermission("traffic.write");
-    // Solicitação durável (marcador na conta) + processamento logo após a resposta. Se o processo cair, o job
-    // meta-marketing-sync atende o marcador. A interface não espera a Meta.
+    // Solicitação e trabalho ficam gravados antes da resposta. A interface não espera a Meta.
     const context = await requestManualSync(adAccountId);
-    after(async () => {
-      try { await runIncrementalSync(adAccountId, context); } catch (e) { console.error("sync manual em segundo plano falhou", e instanceof Error ? e.message : "erro"); }
-    });
+    await enqueueSync(adAccountId, "INCREMENTAL", context, { retryNow: true });
+    startInBackground(adAccountId);
     return { success: true, data: { requested: true } };
   } catch (error) {
     return mapError(error, "triggerManualSyncAction");
   }
 }
 
-// Só retorna quando TODOS os chunks terminam (CLAUDE.md §13/§17 — sem
-// infraestrutura de fila/job assíncrono para ~8 clientes). A UI acompanha
-// o progresso ENQUANTO esta Server Action está em voo consultando
-// getSyncLogStatusAction(syncLogId) por polling — o syncLogId é conhecido
-// de antemão porque startSync() grava a linha RUNNING antes de processar
-// qualquer chunk.
-export async function runHistoricalImportAction(
-  adAccountId: string,
-  options: { months?: number } = {},
-): Promise<ActionResult<{ syncLog: SyncLog; chunkErrors: string[] }>> {
+/** Registra a importação histórica; ela avança em lotes no servidor, sem depender desta tela. */
+export async function runHistoricalImportAction(adAccountId: string, options: { months?: number } = {}): Promise<ActionResult<{ requested: true }>> {
   try {
     await requirePermission("traffic.write");
-    const data = await runHistoricalImport(adAccountId, options);
-    // Bug real encontrado nesta auditoria: runHistoricalImport nunca
-    // lança — qualquer falha ANTES do primeiro chunk (conta inacessível,
-    // token inválido, erro de banco) é capturada internamente e vira
-    // syncLog.status "FAILED" com chunkErrors ainda vazio (nenhum chunk
-    // chegou a rodar). Esta action checava só chunkErrors.length,
-    // reportando sucesso para o usuário mesmo com a sincronização
-    // totalmente falha — provável causa raiz da mensagem genérica
-    // relatada ("Não foi possível completar a operação") aparecendo sem
-    // nenhuma indicação de erro real: a UI tratava como sucesso.
-    if (data.syncLog.status === "FAILED") {
-      const message = data.syncLog.error ?? "A importação histórica falhou antes de concluir qualquer intervalo.";
-      return { success: false, message, data };
-    }
-    if (data.chunkErrors.length > 0) {
-      return {
-        success: false,
-        message: `Importação concluída com ${data.chunkErrors.length} intervalo(s) com falha.`,
-        data,
-      };
-    }
-    return { success: true, data };
+    const months = z.number().int().min(1).max(37).default(12).parse(options.months);
+    await enqueueSync(adAccountId, "HISTORICAL", undefined, { months, retryNow: true });
+    startInBackground(adAccountId);
+    return { success: true, data: { requested: true } };
   } catch (error) {
     return mapError(error, "runHistoricalImportAction");
   }
 }
 
-// Consultada pela UI por polling (a cada poucos segundos) enquanto
-// runHistoricalImportAction está em voo, para mostrar
-// chunks_completed/chunks_total da sincronização RUNNING mais recente
-// desta conta — nunca precisa de um syncLogId (desconhecido do client
-// até a Server Action terminar), só o adAccountId que o botão já tem.
-export async function getLatestSyncLogAction(adAccountId: string): Promise<ActionResult<SyncLog | null>> {
+export async function getSyncStatusesAction(): Promise<ActionResult<Record<string, AccountSyncStatus>>> {
   try {
-    const [latest] = await listSyncLogForAccount(adAccountId, 1);
-    return { success: true, data: latest ?? null };
+    await requirePermission("traffic.write");
+    return { success: true, data: await listSyncStatuses() };
   } catch (error) {
-    return mapError(error, "getLatestSyncLogAction");
+    return mapError(error, "getSyncStatusesAction");
   }
 }
 

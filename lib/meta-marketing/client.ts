@@ -1,6 +1,6 @@
-import { MetaApiError, isRetryableMetaError, isTooMuchDataError, type GraphApiErrorBody } from "@/lib/meta-marketing/errors";
+import { MetaApiError, isRetryableMetaError, type GraphApiErrorBody } from "@/lib/meta-marketing/errors";
 import type { RawAccountFunding } from "@/lib/ad-budget/meta";
-import type { RawAd, RawAdAccount, RawAdSet, RawCampaign, RawInsightRow } from "@/lib/meta-marketing/normalize";
+import type { RawAdAccount, RawInsightRow } from "@/lib/meta-marketing/normalize";
 
 // Versão da Marketing API configurável (docs/META_SETUP.md) — nunca fixa
 // no meio do código em mais de um lugar. v24.0 é a versão estável usada
@@ -22,14 +22,15 @@ const DEFAULT_MAX_DELAY_MS = 30_000;
 // inconsistente (nunca confiar em dado externo sem limite, CLAUDE.md §5).
 const MAX_PAGES = 500;
 const INSIGHTS_PAGE_LIMIT = 100;
-const INSIGHTS_CHUNK_DAYS = { account: 31, campaign: 14, adset: 7, ad: 3 } as const;
+export type InsightLevel = "account" | "campaign" | "adset" | "ad";
+export const INSIGHTS_CHUNK_DAYS: Record<InsightLevel, number> = { account: 31, campaign: 14, adset: 7, ad: 3 };
 
-function addDaysIso(date: string, days: number): string {
+export function addDaysIso(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /** Divide [since, until] (inclusive) em janelas de no máximo `days` dias. */
 export function splitDateRange(since: string, until: string, days: number): Array<{ since: string; until: string }> {
@@ -42,7 +43,7 @@ export function splitDateRange(since: string, until: string, days: number): Arra
   }
   return out;
 }
-function halve(since: string, until: string): [{ since: string; until: string }, { since: string; until: string }] {
+export function halveDateRange(since: string, until: string): [{ since: string; until: string }, { since: string; until: string }] {
   const mid = addDaysIso(since, Math.floor(daysBetween(since, until) / 2));
   return [{ since, until: mid }, { since: addDaysIso(mid, 1), until }];
 }
@@ -59,6 +60,19 @@ export interface MetaMarketingClientConfig {
   /** Só para teste — evita esperas reais do backoff (default: setTimeout real). */
   sleepImpl?: (ms: number) => Promise<void>;
 }
+
+export interface RequestScope {
+  /** Aborta a chamada e qualquer nova tentativa (prazo do lote ou perda da reserva). */
+  signal?: AbortSignal;
+  maxRetries?: number;
+}
+
+export type EntityKind = "campaigns" | "adsets" | "ads";
+const ENTITY_FIELDS: Record<EntityKind, string> = {
+  campaigns: "id,name,effective_status,objective,created_time,updated_time",
+  adsets: "id,name,campaign_id,effective_status,optimization_goal,destination_type,promoted_object,created_time,updated_time",
+  ads: "id,name,adset_id,effective_status,created_time,updated_time",
+};
 
 interface GraphPaging {
   cursors?: { before?: string; after?: string };
@@ -110,54 +124,63 @@ export class MetaMarketingClient {
     return url.toString();
   }
 
-  // Uma tentativa de requisição — sem retry (quem chama decide retentar).
-  private async requestOnce<T>(url: string): Promise<T> {
+  // Uma tentativa de requisição — sem retry (quem chama decide retentar). O prazo cobre também a leitura do
+  // corpo: resposta que começa e não termina não pode prender a sincronização.
+  private async requestOnce<T>(url: string, scope?: RequestScope): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const signal = scope?.signal ? AbortSignal.any([controller.signal, scope.signal]) : controller.signal;
     const startedAt = Date.now();
-    let response: Response;
     try {
-      response = await this.fetchImpl(url, { signal: controller.signal });
-    } catch (error) {
-      // Diagnóstico sem segredo: só caminho (sem query/token), duração e código do
-      // erro de rede (ENOTFOUND = DNS, ETIMEDOUT/UND_ERR_CONNECT_TIMEOUT = conexão de saída).
-      const phase = error instanceof Error && error.name === "AbortError" ? "timeout" : "network";
-      const cause = (error as { cause?: { code?: string } } | null)?.cause?.code ?? "n/a";
-      let path = "?";
-      try { path = new URL(url).pathname; } catch { /* url inválida: mantém "?" */ }
-      console.warn(`[meta-marketing] ${phase} após ${Date.now() - startedAt}ms path=${path} cause=${cause}`);
-      if (error instanceof Error && error.name === "AbortError") throw error;
-      throw new MetaApiError(0, null, "Falha de rede ao chamar a Meta Marketing API.");
+      let response: Response;
+      let payload: unknown;
+      try {
+        response = await this.fetchImpl(url, { signal });
+        payload = await response.json().catch((error: unknown) => {
+          if (signal.aborted) throw error;
+          return null;
+        });
+      } catch (error) {
+        // Diagnóstico sem segredo: só caminho (sem query/token), duração e código do
+        // erro de rede (ENOTFOUND = DNS, ETIMEDOUT/UND_ERR_CONNECT_TIMEOUT = conexão de saída).
+        const aborted = signal.aborted || (error instanceof Error && error.name === "AbortError");
+        const cause = (error as { cause?: { code?: string } } | null)?.cause?.code ?? "n/a";
+        let path = "?";
+        try { path = new URL(url).pathname; } catch { /* url inválida: mantém "?" */ }
+        console.warn(`[meta-marketing] ${aborted ? "timeout" : "network"} após ${Date.now() - startedAt}ms path=${path} cause=${cause}`);
+        if (aborted) throw Object.assign(new Error("Tempo limite excedido."), { name: "AbortError" });
+        throw new MetaApiError(0, null, "Falha de rede ao chamar a Meta Marketing API.");
+      }
+
+      if (!response.ok) {
+        const graphError = extractGraphError(payload);
+        throw new MetaApiError(response.status, graphError, `Meta Marketing API respondeu HTTP ${response.status}`);
+      }
+      return payload as T;
     } finally {
       clearTimeout(timeout);
     }
-
-    const payload: unknown = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      const graphError = extractGraphError(payload);
-      throw new MetaApiError(response.status, graphError, `Meta Marketing API respondeu HTTP ${response.status}`);
-    }
-    return payload as T;
   }
 
   // Retry com backoff exponencial + jitter, só para erros classificados
   // como retentáveis (lib/meta-marketing/errors.ts — rate limit, OAuth
   // transitório, connection reset, 5xx). Erro não-retentável (token
   // inválido, permissão, 4xx de validação) propaga na primeira tentativa.
-  private async requestWithRetry<T>(url: string): Promise<T> {
+  private async requestWithRetry<T>(url: string, scope?: RequestScope): Promise<T> {
+    const maxRetries = scope?.maxRetries ?? this.maxRetries;
     let lastError: unknown;
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        return await this.requestOnce<T>(url);
+        return await this.requestOnce<T>(url, scope);
       } catch (error) {
         lastError = error;
+        if (scope?.signal?.aborted) throw error;
         // Timeout (AbortError) tem no máximo 1 nova tentativa: repetir 5x uma
         // consulta que estourou 30s só multiplica a espera sem resolver.
         const timedOut = error instanceof Error && error.name === "AbortError";
         if (timedOut && attempt >= 1) throw error;
         const retryable = timedOut || (error instanceof MetaApiError && isRetryableMetaError(error));
-        if (!retryable || attempt === this.maxRetries) throw error;
+        if (!retryable || attempt === maxRetries) throw error;
         const exponential = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** attempt);
         const jittered = exponential * (0.5 + Math.random() * 0.5);
         await this.sleepImpl(jittered);
@@ -169,12 +192,12 @@ export class MetaMarketingClient {
   // Segue `paging.next` (URL completa, já com todos os parâmetros — Graph
   // API cursor pagination, docs/REFERENCES.md item 1) até esgotar as
   // páginas ou atingir MAX_PAGES.
-  private async getAllPages<T>(initialUrl: string): Promise<T[]> {
+  private async getAllPages<T>(initialUrl: string, scope?: RequestScope): Promise<T[]> {
     const results: T[] = [];
     let nextUrl: string | undefined = initialUrl;
     let pages = 0;
     while (nextUrl && pages < MAX_PAGES) {
-      const page: GraphListResponse<T> = await this.requestWithRetry<GraphListResponse<T>>(nextUrl);
+      const page: GraphListResponse<T> = await this.requestWithRetry<GraphListResponse<T>>(nextUrl, scope);
       results.push(...(page.data ?? []));
       nextUrl = page.paging?.next;
       pages += 1;
@@ -192,39 +215,22 @@ export class MetaMarketingClient {
 
   // Dados financeiros da conta. `is_prepay_account` exige permissão de anunciante/gestor:
   // se a Meta recusar, busca o restante.
-  async getAccountFunding(adAccountMetaId: string): Promise<RawAccountFunding> {
+  async getAccountFunding(adAccountMetaId: string, scope?: RequestScope): Promise<RawAccountFunding> {
     const fields = "amount_spent,spend_cap,balance,currency,account_status";
     const url = (f: string) => this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}`, { fields: f });
     try {
-      return await this.requestWithRetry<RawAccountFunding>(url(`${fields},is_prepay_account`));
+      return await this.requestWithRetry<RawAccountFunding>(url(`${fields},is_prepay_account`), scope);
     } catch (error) {
       if (!(error instanceof MetaApiError)) throw error;
-      return this.requestWithRetry<RawAccountFunding>(url(fields));
+      return this.requestWithRetry<RawAccountFunding>(url(fields), scope);
     }
   }
 
-  async listCampaigns(adAccountMetaId: string): Promise<RawCampaign[]> {
-    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/campaigns`, {
-      fields: "id,name,effective_status,objective,created_time,updated_time",
-      limit: 100,
-    });
-    return this.getAllPages<RawCampaign>(url);
-  }
-
-  async listAdSets(adAccountMetaId: string): Promise<RawAdSet[]> {
-    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/adsets`, {
-      fields: "id,name,campaign_id,effective_status,optimization_goal,destination_type,promoted_object,created_time,updated_time",
-      limit: 100,
-    });
-    return this.getAllPages<RawAdSet>(url);
-  }
-
-  async listAds(adAccountMetaId: string): Promise<RawAd[]> {
-    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/ads`, {
-      fields: "id,name,adset_id,effective_status,created_time,updated_time",
-      limit: 100,
-    });
-    return this.getAllPages<RawAd>(url);
+  /** Uma página de campanhas/conjuntos/anúncios. Devolve só o cursor (nunca a URL, que leva o token). */
+  async getEntityPage<T>(adAccountMetaId: string, kind: EntityKind, after: string | null, limit: number, scope?: RequestScope): Promise<{ data: T[]; after: string | null }> {
+    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/${kind}`, { fields: ENTITY_FIELDS[kind], limit, after: after ?? undefined });
+    const page = await this.requestWithRetry<GraphListResponse<T>>(url, scope);
+    return { data: page.data ?? [], after: page.paging?.next ? (page.paging.cursors?.after ?? null) : null };
   }
 
   // `level` segue o parâmetro `level` do endpoint insights (account |
@@ -232,17 +238,20 @@ export class MetaMarketingClient {
   // dia (time_increment=1, docs/DECISIONS.md "tabela de métricas
   // diárias, não métricas atuais"). GET síncrono, não o modo assíncrono
   // de report run (docs/DECISIONS.md Etapa D continuação, item 2).
-  async getInsights(input: {
+  // Uma janela curta por chamada: quem divide o período (e subdivide quando a Meta recusa pelo volume) é o plano
+  // persistido da sincronização (lib/meta-marketing/sync.ts), para uma divisão nunca ser refeita.
+  async getInsightsWindow(input: {
     adAccountMetaId: string;
-    level: "account" | "campaign" | "adset" | "ad";
+    level: InsightLevel;
     since: string;
     until: string;
-  }): Promise<RawInsightRow[]> {
+    limit?: number;
+  }, scope?: RequestScope): Promise<RawInsightRow[]> {
     // Dimensões de ID (campaign_id/adset_id/ad_id) só existem como coluna
     // da resposta a partir do nível correspondente — pedir "ad_id" com
     // level=campaign não faz sentido (um nível acima do que a linha
     // representa) e a API rejeita campo de nível abaixo do solicitado.
-    const idFields: Record<typeof input.level, string> = {
+    const idFields: Record<InsightLevel, string> = {
       account: "",
       campaign: "campaign_id",
       adset: "campaign_id,adset_id",
@@ -255,29 +264,11 @@ export class MetaMarketingClient {
     ]
       .filter(Boolean)
       .join(",");
-
-    // Janelas curtas (por nível) + divisão adaptativa: consulta diária em nível de anúncio sobre dezenas de
-    // dias é o caso clássico de timeout/"reduce the amount of data" da Meta. Sequencial: nunca concorrência
-    // na mesma conta.
-    const out: RawInsightRow[] = [];
-    for (const range of splitDateRange(input.since, input.until, INSIGHTS_CHUNK_DAYS[input.level])) {
-      out.push(...(await this.getInsightsRange(input.adAccountMetaId, input.level, fields, range.since, range.until)));
-    }
-    return out;
-  }
-
-  private async getInsightsRange(adAccountMetaId: string, level: string, fields: string, since: string, until: string): Promise<RawInsightRow[]> {
-    const url = this.buildUrl(`/${withAccountPrefixLocal(adAccountMetaId)}/insights`, {
-      level, fields, time_increment: 1, time_range: JSON.stringify({ since, until }), limit: INSIGHTS_PAGE_LIMIT,
+    const url = this.buildUrl(`/${withAccountPrefixLocal(input.adAccountMetaId)}/insights`, {
+      level: input.level, fields, time_increment: 1, time_range: JSON.stringify({ since: input.since, until: input.until }),
+      limit: input.limit ?? INSIGHTS_PAGE_LIMIT,
     });
-    try {
-      return await this.getAllPages<RawInsightRow>(url);
-    } catch (error) {
-      const [a, b] = splitDateRange(since, until, 1).length > 1 ? halve(since, until) : [null, null];
-      if (!a || !b || !isTooMuchDataError(error)) throw error;
-      console.warn(`[meta-marketing] intervalo ${since}..${until} (${level}) excedeu o limite; dividindo`);
-      return [...(await this.getInsightsRange(adAccountMetaId, level, fields, a.since, a.until)), ...(await this.getInsightsRange(adAccountMetaId, level, fields, b.since, b.until))];
-    }
+    return this.getAllPages<RawInsightRow>(url, scope);
   }
 }
 

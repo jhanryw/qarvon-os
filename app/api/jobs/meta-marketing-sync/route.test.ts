@@ -6,11 +6,13 @@
 // e runIncrementalSync são mockados.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listAllAdAccountsDueForSync, runIncrementalSync } = vi.hoisted(() => ({
+const { listAllAdAccountsDueForSync, enqueueSync, enqueueRequestedSyncs, processOpenSyncRuns } = vi.hoisted(() => ({
   listAllAdAccountsDueForSync: vi.fn(),
-  runIncrementalSync: vi.fn(),
+  enqueueSync: vi.fn(),
+  enqueueRequestedSyncs: vi.fn(),
+  processOpenSyncRuns: vi.fn(),
 }));
-vi.mock("@/lib/meta-marketing/sync", () => ({ listAllAdAccountsDueForSync, runIncrementalSync }));
+vi.mock("@/lib/meta-marketing/sync", () => ({ listAllAdAccountsDueForSync, enqueueSync, enqueueRequestedSyncs, processOpenSyncRuns, runBudgetSeconds: () => 240 }));
 
 vi.mock("@/lib/jobs/run", () => ({
   correlationIdFrom: () => "correlacao",
@@ -39,7 +41,10 @@ function request(auth?: string | null) {
 beforeEach(() => {
   vi.stubEnv("META_MARKETING_SYNC_SECRET", SECRET);
   listAllAdAccountsDueForSync.mockReset();
-  runIncrementalSync.mockReset();
+  enqueueSync.mockReset();
+  enqueueRequestedSyncs.mockReset();
+  processOpenSyncRuns.mockReset();
+  processOpenSyncRuns.mockResolvedValue([]);
   listAllAdAccountsDueForSync.mockResolvedValue([]);
 });
 
@@ -84,49 +89,38 @@ describe("POST /api/jobs/meta-marketing-sync", () => {
     expect(listAllAdAccountsDueForSync).toHaveBeenCalledWith(60);
   });
 
-  it("sincroniza cada conta pendente e devolve o resultado agregado", async () => {
-    listAllAdAccountsDueForSync.mockResolvedValue([
-      { adAccount: { id: "acc-1", organization_id: "org-1" }, organizationTimezone: "America/Sao_Paulo" },
-      { adAccount: { id: "acc-2", organization_id: "org-2" }, organizationTimezone: "America/Sao_Paulo" },
-    ]);
-    runIncrementalSync
-      .mockResolvedValueOnce({ status: "SUCCESS", error: null })
-      .mockResolvedValueOnce({ status: "SUCCESS", error: null });
+  const due = [
+    { adAccount: { id: "acc-1", organization_id: "org-1" }, organizationTimezone: "America/Sao_Paulo" },
+    { adAccount: { id: "acc-2", organization_id: "org-2", sync_requested_at: "2026-12-21T10:00:00Z" }, organizationTimezone: "America/Sao_Paulo" },
+  ];
+  const finished = (id: string, org: string, extra: object = {}) => ({ ad_account_id: id, organization_id: org, status: "SUCCESS", error: null, last_error: null, ...extra });
 
-    const response = await POST(request());
-    const body = await response.json();
+  it("enfileira cada conta pendente, executa dentro do orçamento e devolve o resultado", async () => {
+    listAllAdAccountsDueForSync.mockResolvedValue(due);
+    processOpenSyncRuns.mockResolvedValue([finished("acc-1", "org-1"), finished("acc-2", "org-2", { status: "RUNNING", last_error: "Aguardando nova tentativa." })]);
+
+    const body = await (await POST(request())).json();
 
     expect(body.checked).toBe(2);
     expect(body.results).toEqual([
       { adAccountId: "acc-1", organizationId: "org-1", status: "SUCCESS", error: null },
-      { adAccountId: "acc-2", organizationId: "org-2", status: "SUCCESS", error: null },
+      { adAccountId: "acc-2", organizationId: "org-2", status: "RUNNING", error: "Aguardando nova tentativa." },
     ]);
-    expect(runIncrementalSync).toHaveBeenNthCalledWith(1, "acc-1", {
-      organizationId: "org-1",
-      organizationTimezone: "America/Sao_Paulo",
-    });
+    expect(enqueueSync).toHaveBeenNthCalledWith(1, "acc-1", "INCREMENTAL", { organizationId: "org-1", organizationTimezone: "America/Sao_Paulo" }, { retryNow: false });
+    expect(enqueueSync).toHaveBeenNthCalledWith(2, "acc-2", "INCREMENTAL", expect.anything(), { retryNow: true });
+    expect(processOpenSyncRuns.mock.calls[0][0].deadline).toBeGreaterThan(Date.now());
   });
 
-  it("isola a falha de uma conta (ex.: SYNC_ALREADY_RUNNING) sem interromper as demais", async () => {
-    listAllAdAccountsDueForSync.mockResolvedValue([
-      { adAccount: { id: "acc-1", organization_id: "org-1" }, organizationTimezone: "America/Sao_Paulo" },
-      { adAccount: { id: "acc-2", organization_id: "org-2" }, organizationTimezone: "America/Sao_Paulo" },
-    ]);
-    runIncrementalSync
-      .mockRejectedValueOnce(new Error("Já existe uma sincronização em andamento para esta conta."))
-      .mockResolvedValueOnce({ status: "SUCCESS", error: null });
+  it("isola a falha de uma conta sem interromper as demais", async () => {
+    listAllAdAccountsDueForSync.mockResolvedValue(due);
+    enqueueSync.mockRejectedValueOnce(new Error("Conta sem acesso."));
+    processOpenSyncRuns.mockResolvedValue([finished("acc-2", "org-2")]);
 
     const response = await POST(request());
-    const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.results).toEqual([
-      {
-        adAccountId: "acc-1",
-        organizationId: "org-1",
-        status: "FAILED",
-        error: "Já existe uma sincronização em andamento para esta conta.",
-      },
+    expect((await response.json()).results).toEqual([
+      { adAccountId: "acc-1", organizationId: "org-1", status: "FAILED", error: "Conta sem acesso." },
       { adAccountId: "acc-2", organizationId: "org-2", status: "SUCCESS", error: null },
     ]);
   });

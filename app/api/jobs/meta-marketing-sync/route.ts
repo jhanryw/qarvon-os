@@ -6,8 +6,7 @@ import { extractBearerToken } from "@/lib/integrations/leads/auth";
 import { runPerformanceForAllOrganizations } from "@/lib/performance/job";
 import { runNotificationsForAllOrganizations } from "@/lib/notifications/job";
 import { runBudgetForAllOrganizations } from "@/lib/ad-budget/job";
-import { listAllAdAccountsDueForSync, runIncrementalSync } from "@/lib/meta-marketing/sync";
-import { mapWithConcurrency } from "@/lib/concurrency";
+import { enqueueRequestedSyncs, enqueueSync, listAllAdAccountsDueForSync, processOpenSyncRuns, runBudgetSeconds } from "@/lib/meta-marketing/sync";
 
 // Agendamento periódico da sincronização Meta Marketing
 // (docs/specs/03-meta-marketing.md §4 — "~1x/hora, configurável"). Este
@@ -97,46 +96,30 @@ export async function POST(request: Request) {
 }
 
 async function syncAndEvaluate(intervalMinutes: number) {
+  // Primeiro registra o que está pendente (durável), depois executa dentro do orçamento de tempo: o que não
+  // couber continua do último lote gravado, na próxima chamada ou no processo interno. Concorrência entre
+  // chamadas é resolvida pela reserva no banco (meta_sync_claim), nunca aqui.
+  const deadline = Date.now() + runBudgetSeconds() * 1000;
   const due = await listAllAdAccountsDueForSync(intervalMinutes);
-
-  // Concorrência (revisão de segurança — duas invocações deste endpoint
-  // sobrepostas, ex.: o agendador externo disparou de novo antes da
-  // anterior terminar porque uma sincronização demorou mais que o
-  // intervalo configurado): a proteção real NÃO é aqui, é o índice único
-  // parcial `sync_log_one_running_per_ad_account` (migration
-  // 20261204101000) mais a recuperação de lock travado
-  // (STALE_SYNC_LOCK_TIMEOUT_MINUTES, lib/meta-marketing/sync.ts). As duas
-  // invocações podem listar a MESMA conta como pendente (last_synced_at só
-  // é atualizado ao final de startSync), mas só uma consegue inserir a
-  // linha RUNNING — a outra recebe SYNC_ALREADY_RUNNING imediatamente,
-  // ANTES de qualquer chamada à Marketing API (startSync é a primeira
-  // operação de runIncrementalSync), nunca duplicando trabalho real nem
-  // corrompendo sync_log. Por isso cada conta é isolada em seu próprio
-  // try/catch: essa falha (e qualquer outra) nunca pode interromper a
-  // varredura das demais contas de outras organizações.
-  const results = await mapWithConcurrency(due, resolveSyncConcurrency(), async ({ adAccount, organizationTimezone }) => {
-      try {
-        const syncLog = await runIncrementalSync(adAccount.id, {
-          organizationId: adAccount.organization_id,
-          organizationTimezone,
-        });
-        return {
-          adAccountId: adAccount.id,
-          organizationId: adAccount.organization_id,
-          status: syncLog.status,
-          error: syncLog.error,
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Falha desconhecida.";
-        return {
-          adAccountId: adAccount.id,
-          organizationId: adAccount.organization_id,
-          status: "FAILED" as const,
-          error: message,
-        };
-      }
-    },
-  );
+  const queueFailures: Array<{ adAccountId: string; organizationId: string; status: string; error: string | null }> = [];
+  for (const { adAccount, organizationTimezone } of due) {
+    try {
+      await enqueueSync(adAccount.id, "INCREMENTAL", { organizationId: adAccount.organization_id, organizationTimezone }, { retryNow: Boolean(adAccount.sync_requested_at) });
+    } catch (error) {
+      queueFailures.push({ adAccountId: adAccount.id, organizationId: adAccount.organization_id, status: "FAILED", error: error instanceof Error ? error.message : "Falha desconhecida." });
+    }
+  }
+  try {
+    await enqueueRequestedSyncs();
+  } catch (error) {
+    console.error("meta-marketing-sync: falha ao registrar solicitações manuais", error);
+  }
+  const runs = await processOpenSyncRuns({ deadline, concurrency: resolveSyncConcurrency() });
+  // status RUNNING = avançou e continua depois (ou aguarda nova tentativa: ver `error`)
+  const results = [
+    ...queueFailures,
+    ...runs.map((r) => ({ adAccountId: r.ad_account_id, organizationId: r.organization_id, status: r.status, error: r.error ?? r.last_error })),
+  ];
 
   // B12: depois da coleta, para todas as contas vinculadas (não só as
   // pendentes). Falha aqui não desfaz a sincronização.

@@ -21,17 +21,18 @@ self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data.json(); } catch { /* aviso sem conteúdo legível */ }
   event.waitUntil(Promise.all([
-    self.registration.showNotification(data.title || "Qarvon OS", { body: data.body || "Há um novo aviso.", tag: data.tag, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { url: data.url } }),
+    self.registration.showNotification(data.title || "Qarvon OS", { body: data.body || "Há um novo aviso. Toque para abrir.", tag: data.tag, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { url: data.url } }),
     typeof data.unread === "number" && self.navigator.setAppBadge ? self.navigator.setAppBadge(data.unread).catch(() => {}) : null,
   ]));
 });
 
+// Reaproveita uma janela do OS já aberta (nunca uma página pública de formulário/agendamento); senão abre outra.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const path = event.notification.data && event.notification.data.url;
   const url = new URL(typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : "/notificacoes", self.location.origin).href;
-  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-    const open = list.find((c) => "navigate" in c);
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((list) => {
+    const open = list.find((c) => "navigate" in c && !/^\/(agendar|f)(\/|$)/.test(new URL(c.url).pathname));
     return open ? open.focus().then(() => open.navigate(url)).catch(() => self.clients.openWindow(url)) : self.clients.openWindow(url);
   }));
 });

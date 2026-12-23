@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PREFERENCES, fromAlert, fromBudgetEvent, isPushEndpoint, isQuiet, payload, safePath, wantsPush } from "@/lib/notifications/engine";
+import { DEFAULT_PREFERENCES, fromAlert, fromBooking, fromBudgetEvent, fromLead, fromReturningLead, isPushEndpoint, isQuiet, meetingWhen, payload, safePath, wantsPush } from "@/lib/notifications/engine";
 import { routeForHost } from "@/lib/public-forms/host-routing";
 
 // Dados fictícios.
@@ -13,8 +13,8 @@ describe("conteúdo e destino", () => {
   });
   it("tela bloqueada sem cliente nem valores", () => {
     const n = { id: "n", topic: "BUDGET" as const, title: "Verba acabando", body: "Cliente X: R$ 10", url: "/clientes/c?aba=verba" };
-    expect(JSON.stringify(payload(n, true, 2))).not.toMatch(/Cliente X|R\$/);
-    expect(payload(n, false, 2).body).toContain("Cliente X");
+    expect(JSON.stringify(payload(n, { hideDetails: true, leadName: true }, 2))).not.toMatch(/Cliente X|R\$/);
+    expect(payload(n, { hideDetails: false, leadName: true }, 2).body).toContain("Cliente X");
   });
 });
 
@@ -61,5 +61,36 @@ describe("resumo diário", () => {
     const { fromReport } = await import("@/lib/notifications/engine");
     const body = fromReport({ date: "2026-12-16", monitored: 2, critical: 0, noResult: 1, below: 0, insufficient: 2, budgetAccounts: null }).body;
     expect(body).toContain("0 crítico(s) · 1 modelo(s) com gasto sem resultado");
+  });
+});
+
+describe("avisos comerciais", () => {
+  const lead = { leadId: "l1", name: "Maria Souza", formName: "Cirurgia Plástica", qualification: "qualified" as const };
+  it("título pela qualificação, nome e formulário, sem telefone, e destino no lead", () => {
+    expect(fromLead(lead)).toMatchObject({ title: "Novo lead qualificado", body: "Maria Souza — Cirurgia Plástica.", url: "/crm?lead=l1", dedupeKey: "lead:l1" });
+    expect(fromLead({ ...lead, qualification: "disqualified" }).title).toBe("Novo lead desqualificado");
+    expect(fromLead({ ...lead, qualification: "pending" }).title).toBe("Novo lead recebido");
+  });
+  it("preferência esconde o nome do lead, mas o título continua específico", () => {
+    const c = fromLead(lead);
+    const row = { id: "n", topic: c.topic, title: c.title, body: c.body, public_body: c.publicBody, url: c.url };
+    expect(payload(row, { hideDetails: true, leadName: true }, 1).body).toBe("Maria Souza — Cirurgia Plástica.");
+    const hidden = payload(row, { hideDetails: false, leadName: false }, 1);
+    expect(hidden.title).toBe("Novo lead qualificado");
+    expect(JSON.stringify(hidden)).not.toContain("Maria");
+  });
+  it("recontato tem título próprio, uma chave por submissão e respeita a privacidade", () => {
+    const c = fromReturningLead({ leadId: "l1", name: "Maria Souza", formName: "Cirurgia Plástica", dedupeKey: "lead-return:s2" });
+    expect(c).toMatchObject({ title: "Lead demonstrou interesse novamente", body: "Maria Souza — Cirurgia Plástica.", url: "/crm?lead=l1", dedupeKey: "lead-return:s2" });
+    const hidden = payload({ id: "n", topic: c.topic, title: c.title, body: c.body, public_body: c.publicBody, url: c.url }, { hideDetails: true, leadName: false }, 1);
+    expect(JSON.stringify(hidden)).not.toContain("Maria");
+  });
+  it("reunião com data relativa no fuso do agendamento", () => {
+    const now = new Date("2026-12-21T12:00:00Z");
+    expect(meetingWhen("2026-12-22T13:00:00Z", "America/Sao_Paulo", now)).toBe("amanhã, às 10h");
+    expect(meetingWhen("2026-12-21T17:30:00Z", "America/Sao_Paulo", now)).toBe("hoje, às 14h30");
+    expect(meetingWhen("2027-01-04T12:00:00Z", "America/Sao_Paulo", now)).toBe("04/01, às 9h");
+    expect(fromBooking({ kind: "BOOKING_CREATED", bookingId: "b", typeName: "Análise Estratégica", when: "amanhã, às 10h", dedupeKey: "k" }))
+      .toMatchObject({ title: "Nova reunião agendada", body: "Análise Estratégica — reunião confirmada para amanhã, às 10h.", url: "/agenda/agendamentos?id=b" });
   });
 });

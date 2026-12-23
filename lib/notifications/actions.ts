@@ -70,6 +70,7 @@ export async function savePreferencesAction(_: FormState, form: FormData): Promi
     const flag = (name: string) => form.get(name) === "on";
     const { error } = await db.from("notification_preferences").upsert({
       profile_id: profile.id, organization_id: organizationId, summary: flag("summary"), performance: flag("performance"), budget: flag("budget"), sync: flag("sync"),
+      leads: flag("leads"), bookings: flag("bookings"), lead_name: flag("lead_name"),
       hide_details: flag("hide_details"), quiet_start: time.parse(form.get("quiet_start") ?? ""), quiet_end: time.parse(form.get("quiet_end") ?? ""), updated_at: new Date().toISOString(),
     }, { onConflict: "profile_id" });
     if (error) return failed(error);
@@ -86,7 +87,7 @@ export async function sendTestPushAction(): Promise<FormState> {
     const db = createAdminClient() as Db;
     const now = new Date();
     // uma por minuto, por pessoa
-    await createNotifications(db, organizationId, [{ topic: "TEST", severity: "INFO", title: "Teste de notificação", body: "Se você recebeu isto, o aparelho está configurado.", url: "/notificacoes", dedupeKey: `test:${now.toISOString().slice(0, 16)}` }], [profile.id]);
+    await createNotifications(db, organizationId, [{ topic: "TEST", severity: "INFO", title: "Teste de notificação", body: "Se você recebeu isto, o aparelho está configurado.", publicBody: "Se você recebeu isto, o aparelho está configurado.", url: "/notificacoes", dedupeKey: `test:${now.toISOString().slice(0, 16)}` }], [profile.id]);
     await dispatch(db, organizationId, organization.timezone, now);
   } catch (e) {
     return failed(e);

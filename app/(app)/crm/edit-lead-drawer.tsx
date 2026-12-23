@@ -107,6 +107,7 @@ export function EditLeadDrawer({
           className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"
         >
           {loadError}
+          {loadError === "Lead não encontrado." && " Ele pode ter sido excluído ou pertencer a outra organização."}
         </p>
       )}
 

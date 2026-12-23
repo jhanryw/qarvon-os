@@ -81,7 +81,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       <Card className="p-4">
         <h2 className="text-sm font-semibold">Minhas preferências de push</h2>
         <ActionForm action={savePreferencesAction} submit="Salvar preferências" className="mt-2 grid gap-3 text-sm sm:grid-cols-2">
-          {([["summary", `Resumo diário (a partir das ${reportTime})`, p.summary], ["performance", "Desempenho crítico", p.performance], ["budget", "Verba das contas", p.budget], ["sync", "Falhas de sincronização", p.sync], ["hide_details", "Ocultar cliente e valores na tela bloqueada", p.hideDetails]] as const).map(([name, label, on]) => (
+          {([["leads", "Novos leads de formulários", p.leads], ["lead_name", "Mostrar o nome do lead na tela bloqueada", p.leadName], ["bookings", "Reuniões agendadas, reagendadas e canceladas", p.bookings], ["summary", `Resumo diário (a partir das ${reportTime})`, p.summary], ["performance", "Desempenho crítico", p.performance], ["budget", "Verba das contas", p.budget], ["sync", "Falhas de sincronização", p.sync], ["hide_details", "Ocultar cliente e valores na tela bloqueada", p.hideDetails]] as const).map(([name, label, on]) => (
             <label key={name} className="flex items-center gap-2"><input type="checkbox" name={name} defaultChecked={on} />{label}</label>
           ))}
           <span className="hidden sm:block" />

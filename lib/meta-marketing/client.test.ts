@@ -74,7 +74,7 @@ describe("MetaMarketingClient — construção de URL", () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { data: [] }));
     const client = new MetaMarketingClient({ accessToken: "SEGREDO", fetchImpl });
 
-    await client.listCampaigns("123456");
+    await client.getEntityPage("123456", "campaigns", null, 100);
 
     const url = new URL(fetchImpl.mock.calls[0][0] as string);
     expect(url.pathname).toBe("/v24.0/act_123456/campaigns");
@@ -85,7 +85,7 @@ describe("MetaMarketingClient — construção de URL", () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { data: [] }));
     const client = new MetaMarketingClient({ accessToken: "token", fetchImpl });
 
-    await client.getInsights({ adAccountMetaId: "123", level: "account", since: "2026-12-01", until: "2026-12-01" });
+    await client.getInsightsWindow({ adAccountMetaId: "123", level: "account", since: "2026-12-01", until: "2026-12-01" });
 
     const url = new URL(fetchImpl.mock.calls[0][0] as string);
     const fields = url.searchParams.get("fields") ?? "";
@@ -98,7 +98,7 @@ describe("MetaMarketingClient — construção de URL", () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { data: [] }));
     const client = new MetaMarketingClient({ accessToken: "token", fetchImpl });
 
-    await client.getInsights({ adAccountMetaId: "123", level: "ad", since: "2026-12-01", until: "2026-12-01" });
+    await client.getInsightsWindow({ adAccountMetaId: "123", level: "ad", since: "2026-12-01", until: "2026-12-01" });
 
     const url = new URL(fetchImpl.mock.calls[0][0] as string);
     const fields = url.searchParams.get("fields") ?? "";

@@ -7,6 +7,16 @@ tarefa recomendada.
 
 ---
 
+## Agendamento público, push comercial e sincronização Meta retomável (21/12/2026)
+
+- Implementado e validado só localmente (banco e navegador descartáveis). **Sem commit, push ou deploy.** Migrations `20270116100000`, `…100100`, `…100200` e `…100300` **não aplicadas em produção**; aplicar as quatro, em ordem, **antes** de publicar o código.
+- Testes: `npm run test` 1041 passaram (41 pulam sem banco); integração 40/40; navegador 291/291 na rodada completa, e os cenários afetados rodados de novo após os ajustes finais; SQL igual à base anterior.
+- 23/12: a `20270116100000` falhou em produção com `sync_log` inexistente. O código publicado usa essa tabela desde `20261204101000`, então a suspeita principal é SQL executado em outro banco, **a confirmar** com o diagnóstico 16. A migration passou a ser transacional, reaplicável e com conferência prévia.
+- Ajustes finais (23/12): aviso "Lead demonstrou interesse novamente"; excluir o lead anonimiza e arquiva os avisos dele; worker validado no `node server.js` standalone (`E2E_SCRIPTS="standalone-worker" bash supabase/tests/e2e/run.sh`). Imagem Docker não executada (sem Docker na máquina).
+- Pendente de homologação em produção: causa real da interrupção da Meta (ver `docs/JOBS.md`), push em iPhone/Android reais (inclusive toque com o app fechado), volume real de uma conta grande, convite do Google.
+- Decisões abertas: push de pagamento recebido/conta vencida (não implementar agora).
+
+
 ## Incremento 6 — Carga inicial de referências (16/12/2026)
 
 - Commitado e enviado após teste do código novo sem a migration. Migration `20270101100000` ainda não aplicada em produção; aplicar somente depois do deploy.

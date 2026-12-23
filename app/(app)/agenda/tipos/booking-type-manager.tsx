@@ -13,7 +13,7 @@ import { checkGoogleForTypeAction, saveBookingTypeAction, type BookingTypeInput 
 type Ranges = Record<string, [string, string][]>;
 interface Ex { kind: "BLOCK" | "OVERRIDE"; on_date: string; start_time: string | null; end_time: string | null; note?: string | null }
 export interface TypeRow {
-  id: string; slug: string; name: string; description: string | null; owner_profile_id: string; duration_minutes: number; weekly_hours: Ranges;
+  id: string; slug: string; name: string; description: string | null; owner_profile_id: string; public_host_name?: string | null; duration_minutes: number; weekly_hours: Ranges;
   buffer_before_minutes: number; buffer_after_minutes: number; min_notice_hours: number; max_days_ahead: number; slot_interval_minutes: number;
   daily_limit: number | null; timezone: string; modality: "ONLINE" | "IN_PERSON"; location: string | null; create_meet: boolean; event_title_template: string; active: boolean; exceptions: Ex[];
 }
@@ -36,7 +36,7 @@ export function BookingTypeManager({ types, profiles, publicHost }: { types: Typ
     if (!editing) return;
     const e = editing;
     const input: BookingTypeInput = {
-      id: e.id || null, slug: e.slug, name: e.name, description: e.description, ownerProfileId: e.owner_profile_id, durationMinutes: e.duration_minutes, weeklyHours: e.weekly_hours,
+      id: e.id || null, slug: e.slug, name: e.name, description: e.description, ownerProfileId: e.owner_profile_id, publicHostName: e.public_host_name ?? "", durationMinutes: e.duration_minutes, weeklyHours: e.weekly_hours,
       bufferBeforeMinutes: e.buffer_before_minutes, bufferAfterMinutes: e.buffer_after_minutes, minNoticeHours: e.min_notice_hours, maxDaysAhead: e.max_days_ahead,
       slotIntervalMinutes: e.slot_interval_minutes, dailyLimit: e.daily_limit, timezone: e.timezone, modality: e.modality, location: e.location, createMeet: e.create_meet,
       eventTitleTemplate: e.event_title_template, active: e.active,
@@ -105,6 +105,7 @@ export function BookingTypeManager({ types, profiles, publicHost }: { types: Typ
               <div><Label htmlFor="bt-dur">Duração (min)</Label><Input id="bt-dur" type="number" value={editing.duration_minutes} onChange={(e) => set("duration_minutes", num(e.target.value))} /></div>
               <div><Label htmlFor="bt-tz">Fuso horário</Label><Input id="bt-tz" value={editing.timezone} onChange={(e) => set("timezone", e.target.value)} /></div>
             </div>
+            <div><Label htmlFor="bt-host">Nome exibido ao visitante (opcional)</Label><Input id="bt-host" value={editing.public_host_name ?? ""} onChange={(e) => set("public_host_name", e.target.value)} placeholder="Ex.: Equipe Qarvon" /></div>
             {owner && !owner.googleConnected && <p className="text-xs text-amber-700">Este responsável não conectou o Google Calendar (Configurações → Agenda). Sem isso não há convite por e-mail nem leitura de ocupação do Google.</p>}
 
             <div>
