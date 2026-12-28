@@ -1,7 +1,7 @@
 // Motor determinístico da Growth Calculator. Puro: sem IA, sem I/O, sem React.
 // Premissa ausente => resultado dependente "null" (indisponível); nunca inventamos valores.
 // Projeção é expectativa matemática, não resultado garantido.
-export const ENGINE_VERSION = "growth-1.2.0";
+export const ENGINE_VERSION = "growth-1.3.0";
 
 export type Mode = "INVESTMENT" | "TARGET";
 export type TargetKind = "INCREMENTAL" | "TOTAL";
@@ -81,6 +81,10 @@ export interface Results {
   capacitySales: number | null;
   overCapacity: boolean | null;
   maxRevenueWithinCapacity: number | null;
+  // limitado à capacidade: min(vendas projetadas, capacidade). Sem capacidade informada = projeção.
+  servedSales: number | null;
+  servedRevenue: number | null;
+  servedNetResult: number | null;
   bottlenecks: Array<{ stage: string; rate: number }>; // menor taxa nominal primeiro (apenas referência)
   levers: Lever[]; // alavancas ordenadas pelo impacto de uma alteração padronizada
   conversionModeled: false; // o prazo de conversão NÃO desloca valores no tempo (regime mensal estável)
@@ -190,6 +194,9 @@ export function computeProjection(input: Assumptions, depth = 0): Results {
   warn("CONVERSION_NOT_MODELED", ok(a.conversionDays)
     ? `Prazo de conversão de ${a.conversionDays} dias informado, mas NÃO incorporado ao cálculo: os valores representam um regime mensal estável, sem defasagem entre investimento, venda, competência e recebimento.`
     : "O prazo de conversão não é incorporado ao cálculo: os valores representam um regime mensal estável.");
+  const served = sales === null ? null : cap === null ? sales : Math.min(sales, cap);
+  const servedRevenue = mul(served, a.avgTicket);
+  const servedMargin = mul(servedRevenue, a.contributionMargin);
   const bottlenecks = STAGES.filter(([, key]) => ok(a[key])).map(([stage, key]) => ({ stage, rate: a[key] as number })).sort((x, y) => x.rate - y.rate);
 
   return {
@@ -215,6 +222,8 @@ export function computeProjection(input: Assumptions, depth = 0): Results {
     projectedTotalRevenue: contracted !== null && ok(a.currentRevenue) ? r2(a.currentRevenue + contracted) : null,
     capacitySales: cap, overCapacity: over,
     maxRevenueWithinCapacity: cap !== null && ok(a.avgTicket) ? r2(cap * a.avgTicket) : null,
+    servedSales: r4(served), servedRevenue: r2(servedRevenue),
+    servedNetResult: r2(servedMargin !== null && fullKnown ? servedMargin - (acquisition as number) : null),
     bottlenecks, levers: depth === 0 ? computeLevers(input, { netResult: net, contractedRevenue: contracted, mediaInvestment: media }) : [], conversionModeled: false, conversionDays: ok(a.conversionDays) ? a.conversionDays : null, warnings,
   };
 }

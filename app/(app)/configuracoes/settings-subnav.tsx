@@ -14,6 +14,7 @@ const TABS = [
   { group: "Operação", href: "/configuracoes/pipeline", label: "Pipeline comercial", key: "pipeline" as const },
   { group: "Operação", href: "/configuracoes/producao", label: "Produção", key: "producao" as const },
   { group: "Operação", href: "/configuracoes/agenda", label: "Agenda", key: "agenda" as const },
+  { group: "Operação", href: "/configuracoes/notificacoes", label: "Avisos", key: "notificacoes" as const },
   { group: "Financeiro", href: "/financeiro/contas", label: "Contas e categorias", key: "financeiro" as const },
   { group: "Integrações", href: "/configuracoes/formularios", label: "Forms", key: "formularios" as const },
   { group: "Integrações", href: "/configuracoes/integracoes", label: "Visão geral", key: "integracoes" as const },
@@ -30,6 +31,7 @@ interface SettingsSubnavProps {
     | "producao"
     | "servicos"
     | "agenda"
+    | "notificacoes"
     | "meta-conversions"
     | "meta-marketing"
     | "integracoes"

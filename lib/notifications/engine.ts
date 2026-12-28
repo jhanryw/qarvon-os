@@ -1,7 +1,7 @@
 // Regras puras das notificações: o que avisar, para onde levar e o que aparece na tela bloqueada.
 export type Topic = "SUMMARY" | "PERFORMANCE" | "BUDGET" | "SYNC" | "TEST" | "LEAD" | "BOOKING";
 export type Severity = "INFO" | "WARNING" | "CRITICAL";
-export interface Candidate { topic: Topic; severity: Severity; title: string; body: string; publicBody?: string; url: string; dedupeKey: string }
+export interface Candidate { topic: Topic; severity: Severity; title: string; body: string; publicBody?: string; url: string; dedupeKey: string; publicTitle?: string; occurrenceId?: string }
 export interface Preferences { summary: boolean; performance: boolean; budget: boolean; sync: boolean; leads: boolean; bookings: boolean; leadName: boolean; hideDetails: boolean; quietStart: string | null; quietEnd: string | null }
 export const DEFAULT_PREFERENCES: Preferences = { summary: true, performance: true, budget: true, sync: true, leads: true, bookings: true, leadName: true, hideDetails: true, quietStart: null, quietEnd: null };
 export const TOPIC_LABEL: Record<Topic, string> = { SUMMARY: "Resumo diário", PERFORMANCE: "Performance", BUDGET: "Verba", SYNC: "Operação", TEST: "Teste", LEAD: "Novo lead", BOOKING: "Reunião" };
@@ -46,6 +46,15 @@ export function fromLead(l: { leadId: string; name: string | null; formName: str
   };
 }
 
+/** lead criado fora do formulário: integração (landing page), cadastro manual, calculadora ou agendamento */
+export function fromAddedLead(l: { leadId: string; name: string | null; sourceName: string | null; dedupeKey: string }): Candidate {
+  return {
+    topic: "LEAD", severity: "INFO", title: "Novo lead recebido",
+    body: `${l.name?.trim() || "Contato sem nome"} — ${l.sourceName ?? "sem origem informada"}.`, publicBody: "Um novo contato entrou no CRM.",
+    url: `/crm?lead=${l.leadId}`, dedupeKey: l.dedupeKey,
+  };
+}
+
 /** lead que já existia preencheu de novo: uma vez por submissão (dedupeKey da sessão) */
 export function fromReturningLead(l: { leadId: string; name: string | null; formName: string; dedupeKey: string }): Candidate {
   return {
@@ -79,11 +88,14 @@ export function isQuiet(p: Preferences, time: string, topic: Topic, severity: Se
   return from <= to ? time >= from && time < to : time >= from || time < to;
 }
 
-/** o título sempre identifica o evento (nunca leva cliente nem valor); o corpo respeita a preferência de privacidade */
-export function payload(n: { id: string; topic: Topic; title: string; body: string; public_body?: string | null; url: string }, p: Pick<Preferences, "hideDetails" | "leadName">, unread: number) {
+/** quem nunca salvou preferências: ADMIN vê cliente e valores na tela bloqueada; os demais papéis, não */
+export const defaultPreferences = (role?: string): Preferences => ({ ...DEFAULT_PREFERENCES, hideDetails: role !== "ADMIN" });
+
+/** título e corpo com cliente e valores, salvo se a pessoa pediu para ocultar */
+export function payload(n: { id: string; topic: Topic; title: string; public_title?: string | null; body: string; public_body?: string | null; url: string }, p: Pick<Preferences, "hideDetails" | "leadName">, unread: number) {
   const hide = n.topic === "LEAD" ? !p.leadName : n.topic === "BOOKING" ? false : p.hideDetails;
   return {
-    title: n.title,
+    title: hide ? n.public_title ?? n.title : n.title,
     body: hide ? n.public_body ?? "Há um novo aviso. Toque para abrir." : n.body.slice(0, 300),
     // o endereço não leva nome nem valor; o conteúdo exige sessão
     url: n.url, tag: n.id, unread,

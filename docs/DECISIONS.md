@@ -1205,3 +1205,27 @@ D3, D4 e D5 estão decididas, **ainda não implementadas** (backlog B13, B14, B2
 - Nome público do anfitrião configurável; "Administrador" é substituído pelo nome da organização.
 - Recontato (lead existente preenche de novo) avisa uma vez por submissão; retentativa/recarga não repete, e sessão com as mesmas respostas no mesmo formulário em até 2 min é tratada como duplicidade técnica. Substitui o "só lead novo" acima.
 - Excluir o lead não apaga o histórico do aviso: o texto é anonimizado e o aviso arquivado.
+
+## Mesa comercial por lead (2026-12-27)
+- Diagnóstico e negociação gravados em `commercial_records`, versionados e imutáveis, somente pela RPC `save_commercial_record`.
+- Preço, custo e margem: somente ADMIN. SALES vê diagnóstico. PDF autenticado, sem link público, sem custos/margem/preço de módulo.
+- Motor growth 1.3.0 acrescenta vendas/receita limitadas pela capacidade sem alterar os campos anteriores.
+
+## Motor de notificações — Etapa 1 (2026-12-28)
+- Avisos gerenciais só para ADMIN. Na tela bloqueada, ADMIN sem preferência salva vê cliente e valores; preferência salva é respeitada.
+- Tudo nasce desligado. Com o tipo "Ativo" no motor, o push antigo do mesmo alerta não é enviado; desligado ou em simulação, o push antigo continua.
+- Ativação: técnicos, saldo e verba já abertos avisam; desempenho já aberto fica em silêncio e entra no reaviso do dia seguinte.
+- Uma ocorrência por (cliente, tipo, assunto). Mudança de faixa de saldo reavisa sem abrir outra. No máximo um aviso de abertura por assunto por dia.
+- Sem limites por cliente nesta etapa: entram junto com os detectores que os usam, no mesmo JSON de configuração.
+
+## Motor de notificações — Etapa 2 (2026-12-28)
+- Detectores e relatório rodam a partir das 8h, sobre o dia anterior. Sincronização atrasada: nada é aberto nem encerrado; o relatório espera até 10h e então informa que os números estão indisponíveis.
+- Uma ocorrência por (cliente, indicador, objetivo). Precedência quando as referências discordam: média dos 7 dias, semana vs semana, mesmo dia da semana anterior, anteontem.
+- Sem volume mínimo (pedido do proprietário). Sem investimento no período atual não há comparação. Campanhas pausadas encerram em silêncio.
+- Boa notícia (custo caiu, volume ou ROAS subiu) avisa uma vez, sem reaviso nem "recuperado".
+- CTR e CPC dos detectores são de link; sem o dado não há aviso (nunca substituído pelo de todos os cliques).
+
+## Motor de notificações — ajustes (2026-12-28)
+- Relatório externo não leva saldo, autonomia nem meta interna, salvo se marcado.
+- Desempenho só é avaliado com sincronização concluída a partir das 6h (fuso da conta) e com os conjuntos somando ao menos 90% do total da conta no dia.
+- O resumo geral continua ligado até o proprietário desmarcar (é comportamento que já existia).

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { Sheet } from "@/components/ui/sheet";
 import { EditLeadForm } from "@/app/(app)/crm/edit-lead-form";
 import { LeadActivitiesPanel } from "@/app/(app)/crm/lead-activities-panel";
@@ -123,6 +124,11 @@ export function EditLeadDrawer({
               dirtyRef.current = dirty;
             }}
           />
+          <div className="mt-4 border-t border-border pt-4">
+            <Link href={`/crm/${data.lead.id}/comercial`} className="text-sm font-medium text-accent-strong underline">
+              Mesa comercial: diagnóstico, preço e proposta
+            </Link>
+          </div>
           <ProposalsPanel leadId={data.lead.id} />
           <div className="mt-4 border-t border-border pt-4">
             <p className="mb-2 text-sm font-medium text-foreground-secondary">Agendamento público</p>

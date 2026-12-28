@@ -370,3 +370,78 @@ Para desfazer o banco: `rollback_20261218100000.sql`, `rollback_20261217100000.s
 ### Riscos
 - Nada validado na VPS; sem teste com o volume real (consultas param com aviso se o PostgREST truncar linhas).
 - Recorrências divididas antes de `20261218100000` ficam como séries separadas.
+
+## Mesa comercial: `supabase/migrations/20270117100000_commercial_records.sql` (27/12/2026)
+
+- **Diagnóstico (só leitura):** `supabase/maintenance/17_diagnostico_pendentes_lancamento.sql`.
+- **Ordem:** depois das migrations `20270116*`. Publicar o código só depois de aplicada.
+- **Impacto:** cria a tabela `commercial_records` e a função `save_commercial_record`; não altera tabelas existentes.
+- **Backup:** faça o backup usual do banco antes.
+- **Verificação:** `select to_regclass('public.commercial_records'), to_regprocedure('public.save_commercial_record(uuid,text,jsonb,text)');` não deve retornar nulos; depois salve um diagnóstico em um lead de teste.
+- **Rollback:** `drop function public.save_commercial_record(uuid,text,jsonb,text); drop table public.commercial_records;` — apaga os diagnósticos e negociações já gravados (exporte antes).
+
+```sql
+-- Diagnóstico comercial e propostas (deal) por lead. Aditiva: uma tabela e uma RPC.
+-- Registros são versionados e imutáveis (sem grant de UPDATE/DELETE); mudar é criar versão.
+-- DEAL contém custos e margem internos: só ADMIN lê e grava.
+-- Exclusão do lead (rotina controlada) leva os registros junto por cascade.
+
+create table public.commercial_records (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  lead_id uuid not null,
+  kind text not null check (kind in ('DIAGNOSIS', 'DEAL')),
+  version integer not null check (version > 0),
+  data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 100000),
+  engine_version text not null,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  foreign key (lead_id, organization_id) references public.leads (id, organization_id) on delete cascade,
+  unique (lead_id, kind, version)
+);
+create index commercial_records_org_lead on public.commercial_records (organization_id, lead_id, kind, version desc);
+
+alter table public.commercial_records enable row level security;
+revoke all on public.commercial_records from anon, authenticated;
+grant select on public.commercial_records to authenticated;
+
+create policy commercial_records_read on public.commercial_records for select to authenticated
+  using (
+    organization_id = public.current_profile_organization_id()
+    and (public.current_profile_role() = 'ADMIN' or (public.current_profile_role() = 'SALES' and kind = 'DIAGNOSIS'))
+  );
+
+create or replace function public.save_commercial_record(p_lead_id uuid, p_kind text, p_data jsonb, p_engine_version text)
+returns public.commercial_records language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_org uuid := public.current_profile_organization_id();
+  v_role public.user_role := public.current_profile_role();
+  v_row public.commercial_records;
+begin
+  if v_org is null or v_role is null
+     or not (v_role = 'ADMIN' or (v_role = 'SALES' and p_kind = 'DIAGNOSIS')) then
+    raise exception 'QARVON_FORBIDDEN' using errcode = '42501';
+  end if;
+  -- trava o lead: serializa a numeração de versões
+  perform 1 from public.leads where id = p_lead_id and organization_id = v_org for update;
+  if not found then raise exception 'QARVON_NOT_FOUND'; end if;
+  insert into public.commercial_records (organization_id, lead_id, kind, version, data, engine_version, created_by)
+  select v_org, p_lead_id, p_kind, coalesce(max(r.version), 0) + 1, p_data, p_engine_version, auth.uid()
+    from public.commercial_records r where r.lead_id = p_lead_id and r.kind = p_kind
+  returning * into v_row;
+  return v_row;
+end $$;
+revoke all on function public.save_commercial_record(uuid, text, jsonb, text) from public, anon;
+grant execute on function public.save_commercial_record(uuid, text, jsonb, text) to authenticated;
+```
+
+## `supabase/migrations/20270118100000_intelligence_engine.sql` — motor de notificações (Etapa 1)
+
+- Pendente. Requer `20270116100100` e `20270116100300`. Conferir antes com `supabase/maintenance/17_diagnostico_pendentes_lancamento.sql`.
+- Aplicar **antes** de publicar o código. Rollback: `supabase/maintenance/rollback_20270118100000.sql` (voltar o código antes).
+
+## `supabase/migrations/20270119100000_daily_reports_link_clicks.sql` — motor de notificações (Etapa 2)
+
+- Pendente. Requer `20270118100000`. Adiciona `ad_metrics_daily.link_clicks`, atualiza `meta_sync_commit` e cria `client_daily_reports`.
+- Aplicar **antes** de publicar o código. Rollback: `supabase/maintenance/rollback_20270119100000.sql` (voltar o código antes).

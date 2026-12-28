@@ -260,7 +260,7 @@ export class MetaMarketingClient {
     const fields = [
       "date_start,date_stop,account_currency",
       idFields[input.level],
-      "spend,impressions,clicks,reach,frequency,actions,action_values",
+      "spend,impressions,clicks,inline_link_clicks,reach,frequency,actions,action_values",
     ]
       .filter(Boolean)
       .join(",");

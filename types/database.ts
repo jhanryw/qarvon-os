@@ -140,6 +140,22 @@ export type Database = {
         }
         Relationships: []
       }
+      commercial_records: {
+        Row: {
+          id: string
+          organization_id: string
+          lead_id: string
+          kind: string
+          version: number
+          data: Json
+          engine_version: string
+          created_by: string | null
+          created_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       leads: {
         Row: {
           campaign: string | null
@@ -2211,6 +2227,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      save_commercial_record: {
+        Args: { p_lead_id: string; p_kind: string; p_data: Json; p_engine_version: string }
+        Returns: Database["public"]["Tables"]["commercial_records"]["Row"]
+      }
       current_profile_organization_id: { Args: never; Returns: string }
       get_aggregated_metrics_for_entities: {
         Args: {

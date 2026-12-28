@@ -214,6 +214,7 @@ function metricRow(level: string, row: NormalizedMetricRow) {
     spend: row.spend,
     impressions: row.impressions,
     clicks: row.clicks,
+    link_clicks: row.linkClicks,
     reach: row.reach,
     frequency: row.frequency,
     leads: row.leads,

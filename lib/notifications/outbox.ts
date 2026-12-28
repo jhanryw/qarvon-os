@@ -2,8 +2,9 @@
 // Seguro para rodar em paralelo: aviso e entrega são únicos e cada envio é reservado atomicamente.
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DEFAULT_TIMEZONE } from "@/lib/utils/periods";
-import { fromBooking, fromLead, fromReturningLead, meetingWhen, type Candidate } from "@/lib/notifications/engine";
+import { fromAddedLead, fromBooking, fromLead, fromReturningLead, meetingWhen, type Candidate } from "@/lib/notifications/engine";
 import { createNotifications, dispatch, RECIPIENT_ROLES } from "@/lib/notifications/job";
+import { runIntelligence } from "@/lib/intelligence/run";
 import { sendPush } from "@/lib/notifications/push";
 import type { Db } from "@/lib/performance/load";
 
@@ -19,6 +20,10 @@ const check = <T,>({ data, error }: { data: T; error: unknown }, what: string): 
 /** null = o registro de origem não existe mais: nada a avisar */
 async function candidate(db: Db, row: any, timezone: string, now: Date): Promise<Candidate | null> {
   const org = row.organization_id;
+  if (row.kind === "LEAD_ADDED") {
+    const lead = check<any>(await db.from("leads").select("id, name, lead_sources(name)").eq("organization_id", org).eq("id", row.ref_id).maybeSingle(), "lead");
+    return lead ? fromAddedLead({ leadId: lead.id, name: lead.name, sourceName: lead.lead_sources?.name ?? null, dedupeKey: row.dedupe_key }) : null;
+  }
   if (row.kind === "LEAD_CREATED" || row.kind === "LEAD_RETURNED") {
     const s = check<any>(await db.from("form_sessions").select("lead_id, form_id, contact_name, qualification_status").eq("organization_id", org).eq("id", row.ref_id).maybeSingle(), "sessão");
     if (!s?.lead_id) return null;
@@ -65,5 +70,9 @@ export async function runPushQueue(now: Date = new Date(), send = sendPush): Pro
   const organizations = check<Array<{ id: string; timezone: string | null }>>(await db.from("organizations").select("id, timezone"), "organizações");
   const timezones = new Map(organizations.map((o) => [o.id, o.timezone ?? DEFAULT_TIMEZONE]));
   await processOutbox(db, timezones, now);
-  for (const [id, timezone] of timezones) await dispatch(db, id, timezone, now, send);
+  for (const [id, timezone] of timezones) {
+    // falha do motor não pode impedir o envio do que já está na fila
+    await runIntelligence(db, id, timezone, now, createNotifications).catch((e) => console.error("motor:", e instanceof Error ? e.message : "erro"));
+    await dispatch(db, id, timezone, now, send);
+  }
 }

@@ -18,6 +18,7 @@ import ClientTrafficDashboardPage from "@/app/(app)/trafego-pago/[clientId]/page
 import { ClientHubTabs, type ClientHubTab } from "@/app/(app)/clientes/[id]/client-hub-tabs";
 import { AccountBudget } from "@/components/ad-budget/account-budget";
 import { ProfileConfig } from "@/components/performance/profile-config";
+import { IntelligenceConfig } from "@/components/notifications/intelligence-config";
 import { ClientRelationshipPanel } from "@/app/(app)/clientes/[id]/client-relationship-panel";
 import type { Client } from "@/lib/clients/queries";
 import type { ContractStatus } from "@/lib/contracts/queries";
@@ -374,6 +375,9 @@ export default async function ClientPage({ params, searchParams }: ClientPagePro
             </div>
           ),
         } satisfies ClientHubTab]
+      : []),
+    ...(showTraffic && can(profile.role, "notifications.manage")
+      ? [{ key: "notificacoes", label: "Notificações", content: <IntelligenceConfig clientId={client.id} /> } satisfies ClientHubTab]
       : []),
     ...(byKey.get("documentos") ? [byKey.get("documentos") as ClientHubTab] : []),
   ];

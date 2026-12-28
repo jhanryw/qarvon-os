@@ -7,6 +7,34 @@ tarefa recomendada.
 
 ---
 
+## Motor de notificações — ajustes antes da homologação (28/12/2026)
+
+- Resumo geral da agência desativável; relatório interno separado do compartilhável (sem saldo, autonomia e metas por padrão); simulação com filtros, push exato e comparações; dia sincronizado pela metade ou antes das 6h não é avaliado.
+- Diagnóstico 18 executado pelo proprietário: 0 falhas em 60. Migration `20270119100000` pronta, **não aplicada**; diagnóstico 19 em `supabase/maintenance/`.
+- Código publicado (HEAD) passou na integração (40/40) com as migrations 117–119 aplicadas em banco descartável. Worker do `server.js` standalone gera relatório e aviso sem acesso ao app.
+
+## Motor de notificações — Etapa 2 (28/12/2026)
+
+- Relatório diário por cliente (a partir das 8h; texto para WhatsApp na aba "Notificações"), detectores de variação com 4 referências, recuperação, indicadores/objetivos/limites por cliente, coleta de cliques no link, leitura em lote (`lib/intelligence`) e simulação em `/configuracoes/notificacoes/simulacao`.
+- Migration `20270119100000` (rollback em `supabase/maintenance/`): **não aplicada em produção**; requer `20270118100000` (aplicada pelo proprietário; diagnóstico 18 a conferir). Aplicar antes de publicar o código. **Sem commit, push ou deploy.**
+- Testes: typecheck, lint e build ok; `npm run test` 1088 passaram (44 pulam sem banco); integração 43/43; SQL e rollback ok; navegador: `notifications` 8/8 e fumaça 49/49 (suíte de navegador completa não rodada).
+- Pendente: homologação na VPS; Etapa 3 (saldo, orçamento e problemas técnicos).
+
+## Motor de notificações — Etapa 1 (28/12/2026)
+
+- Configuração da agência (`/configuracoes/notificacoes`) e por cliente (aba "Notificações"), modos desligado/simulação/ativo, ocorrências com reaviso diário (a partir das 8h) e recuperação; push só para ADMIN (`lib/intelligence`). Fonte nesta etapa: alertas já calculados (sync, saldo, verba, desempenho crítico, gasto sem resultado).
+- Lead de integração, landing page ou cadastro manual passa a gerar push.
+- Migration `20270118100000` (rollback em `supabase/maintenance/`): **não aplicada em produção**; requer `20270116100100` e `…100300`. Aplicar antes de publicar o código. **Sem commit, push ou deploy.**
+- Testes: typecheck, lint e build ok; `npm run test` 1073 passaram (43 pulam sem banco); integração 42/42 em banco descartável; SQL ok.
+- Pendente: homologação na VPS; Etapa 2 (relatório diário por cliente, detectores, CTR/CPC de link). Ver `docs/notificacoes/AUDITORIA.md`.
+
+## Lançamento 2027: mesa comercial e materiais (27/12/2026)
+
+- Diagnóstico, score, preço com margem, proposta em PDF por lead (`lib/commercial`, `/crm/[leadId]/comercial`); motor growth 1.3.0.
+- Validado só localmente (suíte e2e completa, inclusive `commercial.e2e.js`). **Sem commit, push ou deploy.** Identidade visual suspensa (fundador). Migration `20270117100000` não aplicada em produção.
+- Materiais e checklist de 159 itens em `docs/qarvon/` (relatório em `10-roadmap/`).
+- Pendente: homologação na aplicação hospedada e aprovações do proprietário.
+
 ## Agendamento público, push comercial e sincronização Meta retomável (21/12/2026)
 
 - Implementado e validado só localmente (banco e navegador descartáveis). **Sem commit, push ou deploy.** Migrations `20270116100000`, `…100100`, `…100200` e `…100300` **não aplicadas em produção**; aplicar as quatro, em ordem, **antes** de publicar o código.

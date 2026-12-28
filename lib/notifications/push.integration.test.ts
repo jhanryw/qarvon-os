@@ -196,4 +196,92 @@ describe.skipIf(!live)("push de lead e reunião (banco real descartável)", () =
     const { data } = await db.from("notifications").select("organization_id").neq("organization_id", ORG);
     expect(data).toEqual([]);
   });
+
+  it("lead criado fora do formulário (integração ou manual) avisa uma única vez", async () => {
+    const { data: stage } = await db.from("pipeline_stages").select("id, pipeline_id").eq("organization_id", ORG).eq("stage_type", "OPEN").limit(1).single();
+    const { data: lead, error } = await db.from("leads").insert({ organization_id: ORG, pipeline_id: stage!.pipeline_id, stage_id: stage!.id, name: "Lia Manual" }).select("id").single();
+    expect(error).toBeNull();
+    const got = await run();
+    expect(got.map((g) => g.data)).toEqual([expect.objectContaining({ title: "Novo lead recebido", body: "Lia Manual — sem origem informada.", url: `/crm?lead=${lead!.id}` })]);
+    expect(await run(5)).toHaveLength(0);
+  });
+
+  it("motor: simulação não envia; ativo envia uma vez com cliente, reavisa no dia seguinte e avisa a recuperação", async () => {
+    const client = crypto.randomUUID();
+    await db.from("clients").insert({ id: client, organization_id: ORG, trade_name: "Cliente Motor" });
+    const { error } = await db.from("meta_marketing_alerts").insert({ organization_id: ORG, client_id: client, type: "SYNC_FAILED", context_key: "SYNC_FAILED", severity: "CRITICAL", message: "Cliente Motor: falha na sincronização." });
+    expect(error).toBeNull();
+    const mine = async (advance = 0) => { await run(advance); return sent.filter((s) => s.endpoint.endsWith("/own") && s.data.url === `/trafego-pago/${client}`); };
+    const config = (mode: string) => db.from("client_notification_settings").upsert({ client_id: client, organization_id: ORG, config: { types: { SYNC_FAILED: mode } } }, { onConflict: "client_id" });
+
+    await config("SIMULATION");
+    expect(await mine()).toHaveLength(0);
+    const rows = async () => (await db.from("notification_occurrences").select("simulated, resolved_at").eq("client_id", client)).data;
+    expect(await rows()).toEqual([{ simulated: true, resolved_at: null }]);
+
+    await config("ON");
+    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor · Falha na sincronização da Meta"]);
+    expect(await mine()).toHaveLength(0);
+    // reaviso: amanhã ao meio-dia de Fortaleza. Confere o aviso gravado (a entrega usa o horário real do banco,
+    // então um relógio adiantado a consideraria vencida).
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10);
+    await mine((Date.parse(`${tomorrow}T15:00:00Z`) - clock) / 60_000);
+    await run();
+    const daily = await db.from("notifications").select("title").eq("profile_id", USER).eq("url", `/trafego-pago/${client}`).like("title", "%(continua)");
+    expect(daily.data).toHaveLength(1);
+    clock = Date.now();
+    await db.from("meta_marketing_alerts").update({ resolved_at: new Date(Date.now() + 60_000).toISOString() }).eq("client_id", client);
+    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor · Resolvido: Falha na sincronização da Meta"]);
+    expect(await mine()).toHaveLength(0);
+    expect((await rows())![0].resolved_at).not.toBeNull();
+    await db.from("client_notification_settings").delete().eq("client_id", client);
+  });
+
+  it("etapa 2: às 8h lê as métricas em lote, envia um relatório por cliente e um aviso por variação, sem repetir", async () => {
+    const ok = async <T,>(q: PromiseLike<{ data: T; error: { message: string } | null }>) => { const { data, error } = await q; expect(error?.message).toBeUndefined(); return data; };
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" }).format(new Date());
+    const day = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) - offset * 86_400_000).toISOString().slice(0, 10);
+    const [client, account, campaign, adSet] = [1, 2, 3, 4].map(() => crypto.randomUUID());
+    clock = Date.parse(`${today}T15:00:00Z`);
+    await ok(db.from("clients").insert({ id: client, organization_id: ORG, trade_name: "Cliente Relatório" }));
+    await ok(db.from("ad_accounts").insert({ id: account, organization_id: ORG, client_id: client, meta_account_id: "999000111", name: "Conta R", currency: "BRL", timezone: "America/Fortaleza", status: "ACTIVE", last_synced_at: new Date(clock - 3_600_000).toISOString() }));
+    await ok(db.from("campaigns").insert({ id: campaign, organization_id: ORG, ad_account_id: account, meta_id: "c-r", name: "C", status: "ACTIVE", objective: "MESSAGES" }));
+    await ok(db.from("ad_sets").insert({ id: adSet, organization_id: ORG, ad_account_id: account, campaign_id: campaign, meta_id: "s-r", name: "S", status: "ACTIVE", optimization_goal: "CONVERSATIONS" }));
+    await ok(db.from("sync_log").insert({ organization_id: ORG, ad_account_id: account, status: "SUCCESS", started_at: new Date(Date.now() - 60_000).toISOString(), finished_at: new Date().toISOString() }));
+    // ontem: metade das conversas pelo mesmo investimento
+    const rows = Array.from({ length: 15 }, (_, i) => i + 1).flatMap((i) => [["AD_SET", adSet], ["AD_ACCOUNT", account]].map(([entity_type, entity_id]) => ({
+      organization_id: ORG, ad_account_id: account, entity_type, entity_id, date: day(i), currency: "BRL", spend: 100, impressions: 10000, clicks: 200, link_clicks: 100, conversations_started: i === 1 ? 5 : 10,
+    })));
+    await ok(db.from("ad_metrics_daily").insert(rows));
+    await ok(db.from("client_notification_settings").insert({ client_id: client, organization_id: ORG, config: { types: { DAILY_REPORT: "ON", COST_UP: "ON", VOLUME_DOWN: "ON" } } }));
+
+    const mine = async () => { await run(); return sent.filter((s) => s.endpoint.endsWith("/own") && s.data.url.startsWith(`/clientes/${client}`)).map((s) => s.data.title).sort(); };
+    expect(await mine()).toEqual(["Cliente Relatório · Custo por resultado subiu", "Cliente Relatório · Relatório de ontem", "Cliente Relatório · Resultados caíram"]);
+    expect(await mine()).toEqual([]);
+    const reports = await ok(db.from("client_daily_reports").select("report_date, simulated, complete, notified_at, full_text").eq("client_id", client));
+    expect(reports).toHaveLength(1);
+    expect(reports![0]).toMatchObject({ report_date: day(1), simulated: false, complete: true });
+    expect(reports![0].notified_at).not.toBeNull();
+    expect(reports![0].full_text).toContain("Conversas: 5 (-50% vs 7 dias");
+    await ok(db.from("client_notification_settings").delete().eq("client_id", client));
+    clock = Date.now();
+  });
+
+  it("resumo geral da agência pode ser desativado sem afetar os demais avisos", async () => {
+    const { runNotificationsForAllOrganizations } = await import("@/lib/notifications/job");
+    const date = "2031-05-05";
+    const data = { summary: { monitored: 1, counts: { CRITICAL: 0, BELOW: 0, INSUFFICIENT: 0, STALE: 0 } }, groups: [] };
+    const { error } = await db.from("performance_reports").insert({ organization_id: ORG, report_date: date, revision: 1, status: "COMPLETE", reevaluation: false, data });
+    expect(error?.message).toBeUndefined();
+    const count = async () => (await db.from("notifications").select("id").eq("profile_id", USER).eq("dedupe_key", `summary:${date}`)).data!.length;
+    const settings = (orgSummary: boolean) => db.from("notification_settings").upsert({ organization_id: ORG, config: { orgSummary } }, { onConflict: "organization_id" });
+    await settings(false);
+    await runNotificationsForAllOrganizations(new Date());
+    expect(await count()).toBe(0);
+    await settings(true);
+    await runNotificationsForAllOrganizations(new Date());
+    expect(await count()).toBe(1);
+    await db.from("notification_settings").delete().eq("organization_id", ORG);
+    await db.from("performance_reports").delete().eq("organization_id", ORG).eq("report_date", date);
+  });
 });

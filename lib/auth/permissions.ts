@@ -10,6 +10,7 @@ const MATRIX = {
   "contracts.manage": ["ADMIN"],
   "contracts.summary": ["ADMIN", "SALES"],
   crm: ["ADMIN", "SALES"],
+  "commercial.deals": ["ADMIN"], // custos e margem internos
   "clients.write": ["ADMIN", "SALES"],
   "forms.manage": ["ADMIN"],
   "forms.responses": ["ADMIN", "SALES"],
@@ -19,6 +20,7 @@ const MATRIX = {
   "growth.benchmarks": ["ADMIN"],
   "traffic.write": ["ADMIN", "SALES"],
   "performance.manage": ["ADMIN"], // parâmetros globais e reavaliação de relatórios
+  "notifications.manage": ["ADMIN"], // motor de avisos: configuração global e por cliente
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof MATRIX;

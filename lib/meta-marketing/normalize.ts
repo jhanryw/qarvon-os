@@ -160,6 +160,7 @@ export interface RawInsightRow {
   spend?: string;
   impressions?: string;
   clicks?: string;
+  inline_link_clicks?: string;
   reach?: string;
   frequency?: string;
   actions?: GraphAction[];
@@ -175,6 +176,7 @@ export interface NormalizedMetricRow {
   spend: number;
   impressions: number | null;
   clicks: number | null;
+  linkClicks: number | null;
   reach: number | null;
   frequency: number | null;
   leads: number | null;
@@ -197,6 +199,7 @@ export function normalizeInsightRow(raw: RawInsightRow): NormalizedMetricRow {
     spend: Number(raw.spend ?? 0),
     impressions: raw.impressions != null ? Number(raw.impressions) : null,
     clicks: raw.clicks != null ? Number(raw.clicks) : null,
+    linkClicks: raw.inline_link_clicks != null ? Number(raw.inline_link_clicks) : null,
     reach: raw.reach != null ? Number(raw.reach) : null,
     frequency: raw.frequency != null ? Number(raw.frequency) : null,
     leads: pickActionValue(raw.actions, LEAD_ACTION_TYPES),

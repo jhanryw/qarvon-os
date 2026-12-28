@@ -78,6 +78,21 @@ function buildImage() {
   PSQL(`update public.form_sessions set lead_id='${lead}', crm_status='LINKED_NEW' where session_key='standalone-1'`);
   request();
 
+  // motor de avisos: fuso em que agora são ~15h, para o teste não depender do horário em que roda
+  const shift = Math.min(14, 15 - new Date().getUTCHours());
+  const tz = `Etc/GMT${shift >= 0 ? "-" : "+"}${Math.abs(shift)}`;
+  const EC = "30000000-0000-4000-8000-0000000000c3", EA = "30000000-0000-4000-8000-0000000000a9", ECP = "30000000-0000-4000-8000-0000000000b9", ES = "30000000-0000-4000-8000-0000000000d9";
+  PSQL(`update public.organizations set timezone='${tz}' where id='${O}'`);
+  PSQL(`insert into public.clients (id, organization_id, trade_name, status) values ('${EC}','${O}','Cliente Motor Worker','ACTIVE');
+    insert into public.ad_accounts (id, organization_id, client_id, meta_account_id, name, currency, timezone, status, auto_sync_enabled, last_synced_at) values ('${EA}','${O}','${EC}','act_999','Conta Motor','BRL','${tz}','ACTIVE', false, now());
+    insert into public.sync_log (organization_id, ad_account_id, status, started_at, finished_at) values ('${O}','${EA}','SUCCESS', now() - interval '1 minute', now());
+    insert into public.campaigns (id, organization_id, ad_account_id, meta_id, name, status) values ('${ECP}','${O}','${EA}','c-w','C','ACTIVE');
+    insert into public.ad_sets (id, organization_id, ad_account_id, campaign_id, meta_id, name, status, optimization_goal) values ('${ES}','${O}','${EA}','${ECP}','s-w','S','ACTIVE','CONVERSATIONS');
+    insert into public.ad_metrics_daily (organization_id, ad_account_id, entity_type, entity_id, date, currency, spend, impressions, clicks, link_clicks, conversations_started)
+      select '${O}','${EA}', t.type, t.id::uuid, (now() at time zone '${tz}')::date - i, 'BRL', 100, 10000, 200, 100, case when i = 1 then 5 else 10 end from generate_series(1, 15) i, (values ('AD_SET','${ES}'), ('AD_ACCOUNT','${EA}')) t(type, id);
+    insert into public.client_notification_settings (client_id, organization_id, config) values ('${EC}','${O}','{"types":{"DAILY_REPORT":"ON","COST_UP":"ON"}}')`);
+  const engine = () => PSQL(`select (select count(*) from public.client_daily_reports where client_id='${EC}' and notified_at is not null)||'|'||(select count(*) from public.notification_occurrences where client_id='${EC}' and notified_at is not null)||'|'||(select count(*) from public.notifications where url like '/clientes/${EC}%' and profile_id in (select id from public.profiles where organization_id='${O}' and role='ADMIN'))`);
+
   let app;
   try {
     // 1) início automático, sem nenhuma requisição, com as variáveis atuais (intervalo padrão de 60 s)
@@ -87,6 +102,7 @@ function buildImage() {
     const done = await until(120, () => run()[0] === "SUCCESS");
     check("server.js: worker inicia sozinho e conclui a sincronização sem nenhum acesso", done, run().join("|"));
     check("e processa o aviso pendente", PSQL(`select count(*) from public.notifications where url='/crm?lead=${lead}'`) !== "0" && PSQL("select count(*) from public.notification_outbox where processed_at is null") === "0");
+    check("motor: relatório e aviso gerados sem nenhum acesso ao app", await until(90, () => engine() === "1|1|2"), engine());
     console.log(`EVIDÊNCIA início automático: concluído ${Math.round((Date.now() - startedAt) / 1000)} s após subir`);
 
     // 2) docker stop no meio de uma sincronização + reinício
@@ -141,7 +157,7 @@ function buildImage() {
     await stop(app);
 
     const logs = Array.from({ length: logFile }, (_, i) => fs.readFileSync(path.join(process.env.E2E_DIR, `standalone-${i + 1}.log`), "utf8")).join("\n");
-    const errors = logs.split("\n").filter((l) => /\[worker\]|avisos:|Cannot find module|server-only|UnhandledPromise|sync: /.test(l));
+    const errors = logs.split("\n").filter((l) => /\[worker\]|avisos:|motor:|Cannot find module|server-only|UnhandledPromise|sync: /.test(l));
     check("logs do server.js sem erro do worker ou módulo ausente", errors.length === 0, errors.slice(0, 5).join(" / "));
   } finally {
     if (app) await stop(app);
