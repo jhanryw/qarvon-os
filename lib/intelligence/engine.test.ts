@@ -18,7 +18,7 @@ describe("reconciliador", () => {
     const got = notices(input({ signals: [signal(), signal({ type: "LOW_BALANCE", subject: "acc" }), signal({ clientId: "c2" })] }));
     expect(got).toHaveLength(3);
     expect(new Set(got.map((n) => n.dedupeKey)).size).toBe(3);
-    expect(got[0]).toMatchObject({ title: "Loja A · Falha na sincronização da Meta", publicTitle: "Falha na sincronização da Meta", url: "/trafego-pago/c1", topic: "SYNC" });
+    expect(got[0]).toMatchObject({ title: "Loja A | Falha na sincronização da Meta", publicTitle: "Falha na sincronização da Meta", url: "/trafego-pago/c1", topic: "SYNC" });
   });
 
   it("execução repetida no mesmo dia não reavisa", () => {
@@ -32,7 +32,7 @@ describe("reconciliador", () => {
   });
 
   it("avisa a recuperação uma vez, só do que foi avisado", () => {
-    expect(notices(input({ open: [opened()] }))[0]?.title).toBe("Loja A · Resolvido: Falha na sincronização da Meta");
+    expect(notices(input({ open: [opened()] }))[0]?.title).toBe("Loja A | Resolvido: Falha na sincronização da Meta");
     expect(reconcile(input({ open: [opened({ notifiedAt: null })] }))).toEqual([{ op: "resolve", id: "x" }]);
   });
 

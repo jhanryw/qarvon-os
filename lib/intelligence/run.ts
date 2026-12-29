@@ -7,10 +7,10 @@ import { loadMetricData, type MetricData } from "@/lib/intelligence/metrics";
 import { buildReport, reportNotice } from "@/lib/intelligence/report";
 import { localTime } from "@/lib/performance/report";
 import { all, type Db } from "@/lib/performance/load";
-import { isTypeKey, TYPE_KEYS, type TypeKey } from "@/lib/intelligence/catalog";
+import { CATALOG, isTypeKey, TYPE_KEYS, type TypeKey } from "@/lib/intelligence/catalog";
 import { activatedAt, effectiveMode, parseSettings, type Settings } from "@/lib/intelligence/config";
 import { REMINDER_HOUR, reconcile, type Occurrence, type OccurrenceRow, type Signal } from "@/lib/intelligence/engine";
-import type { Candidate } from "@/lib/notifications/engine";
+import { alertHeadline, withoutClient, type Candidate } from "@/lib/notifications/engine";
 
 // Decisão do proprietário (28/12/2026): avisos gerenciais só para ADMIN.
 export const INTELLIGENCE_RECIPIENT_ROLES = ["ADMIN"];
@@ -75,11 +75,6 @@ export async function runIntelligence(db: Db, organizationId: string, timezone: 
   ]);
   const recipients = check<any[]>(profiles, "destinatários").map((p) => p.id);
 
-  const signals: Signal[] = alerts.filter((a) => isTypeKey(a.type)).map((a) => {
-    // saldo: "conta:faixa" é um só assunto por conta; mudar de faixa é escalada, não um problema novo
-    const [subject, stage = ""] = a.type === "LOW_BALANCE" ? String(a.context_key).split(":") : [String(a.context_key)];
-    return { clientId: a.client_id, type: a.type as TypeKey, subject, stage, severity: a.severity, message: a.message, firstSeenAt: a.first_seen_at };
-  });
   const open: Occurrence[] = openRows.filter((o) => isTypeKey(o.type)).map((o) => ({
     id: o.id, clientId: o.client_id, type: o.type, subject: o.subject, stage: o.stage, severity: o.severity, title: o.title, body: o.body,
     simulated: o.simulated, notifiedAt: o.notified_at, lastNotifiedOn: o.last_notified_on,
@@ -87,6 +82,7 @@ export async function runIntelligence(db: Db, organizationId: string, timezone: 
 
   const hour = Number(localTime(timezone, now).slice(0, 2));
   const names = new Map<string, string>(clients.filter((c) => c.status === "ACTIVE" && !c.archived_at).map((c) => [c.id, c.trade_name]));
+  const signals: Signal[] = alerts.filter((a) => isTypeKey(a.type)).map((a) => alertSignal(a, names.get(a.client_id)));
   const modeOf = (clientId: string, type: TypeKey) => effectiveMode(config.org, config.clients.get(clientId), type);
   const wants = (types: Iterable<TypeKey>) => [...types].some((t) => [...names.keys()].some((id) => modeOf(id, t) !== "OFF"));
 
@@ -113,6 +109,7 @@ export async function runIntelligence(db: Db, organizationId: string, timezone: 
     modeOf,
     // sem avaliação nesta execução, o que os detectores abriram fica como está
     absent: (o) => (!DETECTOR_TYPES.has(o.type) ? "notify" : detection ? (detection.skipped.get(`${o.clientId}|${o.subject}`) ?? "notify") : "keep"),
+    currentOf: (o) => detection?.current.get(`${o.clientId}|${o.type}|${o.subject}`),
     activatedAtOf: (clientId, type) => activatedAt(config.org, config.clients.get(clientId), type),
     clients: names,
     newId: () => crypto.randomUUID(),
@@ -149,6 +146,15 @@ export async function runIntelligence(db: Db, organizationId: string, timezone: 
   }
   // só depois de gravar e avisar: se algo falhar no meio, a próxima execução reavalia
   if (evaluatedSignature) evaluated.set(organizationId, evaluatedSignature);
+}
+
+/** alerta já gravado (saldo, verba, sincronização, performance) no formato do motor */
+export function alertSignal(a: { client_id: string; type: string; context_key: string; severity: Signal["severity"]; message: string; first_seen_at: string }, clientName: string | undefined): Signal {
+  const type = a.type as TypeKey;
+  // saldo: "conta:faixa" é um só assunto por conta; mudar de faixa é escalada, não um problema novo
+  const [subject, stage = ""] = type === "LOW_BALANCE" ? String(a.context_key).split(":") : [String(a.context_key)];
+  return { clientId: a.client_id, type, subject, stage, severity: a.severity, firstSeenAt: a.first_seen_at,
+    headline: alertHeadline(type, a.message, CATALOG[type].label), message: withoutClient(a.message, clientName) };
 }
 
 async function changeSignature(db: Db, organizationId: string, base: string): Promise<string> {

@@ -3759,3 +3759,10 @@ Tipagem do banco atualizada (sem `any` novo), testes de CAPI/Pixel/Schedule/Purc
 - Sem redirecionamento: a versão no ar era anterior ao agendamento (publicação bloqueada). Formulário sem agenda não promete mais horário; no erro de redirecionamento há link para `/agendar/<tipo>`.
 - Navegação do Forms: aba Analytics duplicada removida.
 - Testes: cenário `forms-homolog` (Pixel do navegador bloqueado e Graph falso). Sem migration.
+
+## Apresentação dos pushes (29/12/2026)
+
+- Causa do push sem dados: preferência "Ocultar cliente e valores na tela bloqueada" marcada, que troca título e corpo pela versão pública (então genérica). A preferência foi mantida; a versão oculta agora diz o motivo e a tela de Notificações avisa quando ela está ligada.
+- Títulos "Cliente | acontecimento" com o número principal (motor e avisos antigos de verba, performance e sincronização); corpos começam pelo valor atual e pela referência. Critérios dos detectores inalterados.
+- Novo: "Testar com dados de um cliente" em Notificações (ADMIN), envia só aos aparelhos do próprio usuário.
+- Sem migration. Validado em banco descartável e navegador; recebimento no celular real ainda não confirmado.

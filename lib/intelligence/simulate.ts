@@ -38,11 +38,11 @@ export function simulate(data: MetricData, input: { today: string; days: number;
       notices.push({ date: today, time: SIMULATED_TIME, clientId, type: "DAILY_REPORT", kind: "report", ...sent(notice.body, notice.title), details: report.internalText.split("\n").filter(Boolean) });
     }
 
-    const { signals, skipped } = detect(past, { yesterday, firstSeenAt: `${today}T00:00:00.000Z`, org: input.org, clients: input.clients, names, historical: true });
+    const { signals, skipped, current } = detect(past, { yesterday, firstSeenAt: `${today}T00:00:00.000Z`, org: input.org, clients: input.clients, names, historical: true });
     for (const s of signals) details.set(`${s.clientId}|${s.type}|${s.subject}`, s.details ?? []);
     const actions = reconcile({
       signals, open, today, hour: REMINDER_HOUR, now: new Date(`${today}T11:00:00Z`), clients: names, newId: () => `s${++seq}`,
-      modeOf: () => "ON", activatedAtOf: () => null, absent: (o) => skipped.get(`${o.clientId}|${o.subject}`) ?? "notify",
+      modeOf: () => "ON", activatedAtOf: () => null, currentOf: (o) => current.get(`${o.clientId}|${o.type}|${o.subject}`), absent: (o) => skipped.get(`${o.clientId}|${o.subject}`) ?? "notify",
     });
     const byId = new Map(open.map((o) => [o.id, o]));
     for (const a of actions) {

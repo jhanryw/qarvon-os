@@ -220,7 +220,7 @@ describe.skipIf(!live)("push de lead e reunião (banco real descartável)", () =
     expect(await rows()).toEqual([{ simulated: true, resolved_at: null }]);
 
     await config("ON");
-    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor · Falha na sincronização da Meta"]);
+    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor | Falha na sincronização da Meta"]);
     expect(await mine()).toHaveLength(0);
     // reaviso: amanhã ao meio-dia de Fortaleza. Confere o aviso gravado (a entrega usa o horário real do banco,
     // então um relógio adiantado a consideraria vencida).
@@ -231,7 +231,7 @@ describe.skipIf(!live)("push de lead e reunião (banco real descartável)", () =
     expect(daily.data).toHaveLength(1);
     clock = Date.now();
     await db.from("meta_marketing_alerts").update({ resolved_at: new Date(Date.now() + 60_000).toISOString() }).eq("client_id", client);
-    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor · Resolvido: Falha na sincronização da Meta"]);
+    expect((await mine()).map((g) => g.data.title)).toEqual(["Cliente Motor | Resolvido: Falha na sincronização da Meta"]);
     expect(await mine()).toHaveLength(0);
     expect((await rows())![0].resolved_at).not.toBeNull();
     await db.from("client_notification_settings").delete().eq("client_id", client);
@@ -255,8 +255,19 @@ describe.skipIf(!live)("push de lead e reunião (banco real descartável)", () =
     await ok(db.from("ad_metrics_daily").insert(rows));
     await ok(db.from("client_notification_settings").insert({ client_id: client, organization_id: ORG, config: { types: { DAILY_REPORT: "ON", COST_UP: "ON", VOLUME_DOWN: "ON" } } }));
 
-    const mine = async () => { await run(); return sent.filter((s) => s.endpoint.endsWith("/own") && s.data.url.startsWith(`/clientes/${client}`)).map((s) => s.data.title).sort(); };
-    expect(await mine()).toEqual(["Cliente Relatório · Custo por resultado subiu", "Cliente Relatório · Relatório de ontem", "Cliente Relatório · Resultados caíram"]);
+    let bodies: Record<string, string> = {};
+    const mine = async () => {
+      await run();
+      const got = sent.filter((s) => s.endpoint.endsWith("/own") && s.data.url.startsWith(`/clientes/${client}`));
+      bodies = Object.fromEntries(got.map((s) => [s.data.title, s.data.body.replace(/\u00a0/g, " ")]));
+      got.forEach((s) => evidence("motor", s.data));
+      return Object.keys(bodies).sort();
+    };
+    // o que chega ao aparelho: cliente e acontecimento no título, números no corpo
+    expect(await mine()).toEqual(["Cliente Relatório | Conversas caíram 50%", "Cliente Relatório | Custo por conversa aumentou 100%", "Cliente Relatório | Relatório diário"]);
+    expect(bodies["Cliente Relatório | Relatório diário"]).toBe("R$ 100,00 investidos · 5 conversas · R$ 20,00 por conversa (+100% vs. 7 dias).");
+    expect(bodies["Cliente Relatório | Custo por conversa aumentou 100%"]).toMatch(/^Custo de R\$ 20,00 por conversa ontem, contra R\$ 10,00 na média dos 7 dias anteriores \(\+100%\)/);
+    expect(bodies["Cliente Relatório | Conversas caíram 50%"]).toMatch(/^5 conversas ontem, contra 10 na média dos 7 dias anteriores \(-50%\)/);
     expect(await mine()).toEqual([]);
     const reports = await ok(db.from("client_daily_reports").select("report_date, simulated, complete, notified_at, full_text").eq("client_id", client));
     expect(reports).toHaveLength(1);
@@ -283,5 +294,33 @@ describe.skipIf(!live)("push de lead e reunião (banco real descartável)", () =
     expect(await count()).toBe(1);
     await db.from("notification_settings").delete().eq("organization_id", ORG);
     await db.from("performance_reports").delete().eq("organization_id", ORG).eq("report_date", date);
+  });
+
+  it("o payload sai com cliente e valores; quem pede para ocultar recebe o motivo, não um aviso genérico", async () => {
+    const client = crypto.randomUUID();
+    await db.from("clients").insert({ id: client, organization_id: ORG, trade_name: "Cliente Teste Push" });
+    await db.from("meta_marketing_alerts").insert({ organization_id: ORG, client_id: client, type: "SPEND_WITHOUT_RESULT", context_key: "g", severity: "CRITICAL", message: "Cliente Teste Push · Conversas: investimento de R$ 350,00 em 7 dias sem resultado." });
+    const { testNotices } = await import("@/lib/intelligence/test-push");
+    const { createNotifications, dispatch } = await import("@/lib/notifications/job");
+    const deliver = async () => {
+      const notices = await testNotices(db, ORG, { id: client, name: "Cliente Teste Push" }, "America/Fortaleza", new Date());
+      sent.length = 0;
+      await createNotifications(db, ORG, notices, [USER]);
+      await dispatch(db, ORG, "America/Fortaleza", new Date(), send);
+      return sent.filter((s) => s.endpoint.endsWith("/own") && s.data.url.includes(client)).map((s) => s.data).sort((a, b) => a.title.localeCompare(b.title));
+    };
+    const open = await deliver();
+    expect(open.map((d) => d.title)).toEqual(["Cliente Teste Push | Campanha sem resultados", "Cliente Teste Push | Relatório diário"]);
+    expect(open[0].body).toBe("Conversas: investimento de R$ 350,00 em 7 dias sem resultado.");
+    open.forEach((d) => evidence("teste", d));
+
+    await db.from("notification_preferences").upsert({ profile_id: USER, organization_id: ORG, hide_details: true }, { onConflict: "profile_id" });
+    await new Promise((r) => setTimeout(r, 5));
+    const hidden = await deliver();
+    expect(hidden.map((d) => d.title).sort()).toEqual(["Campanha sem resultados", "Relatório diário"]);
+    expect(hidden.every((d) => d.body.startsWith("Cliente e valores ocultos pela sua preferência."))).toBe(true);
+    expect(JSON.stringify(hidden)).not.toMatch(/Cliente Teste Push|350/);
+    await db.from("notification_preferences").delete().eq("profile_id", USER);
+    await db.from("meta_marketing_alerts").delete().eq("client_id", client);
   });
 });

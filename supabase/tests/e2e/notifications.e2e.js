@@ -53,7 +53,7 @@ const C = "00000000-0000-4000-8000-00000000c901", A = "00000000-0000-4000-8000-0
   await summary.waitFor();
   await page.locator("details > summary").first().click();
   await page.getByText("Comparações e valores").first().click();
-  check("filtros, push e comparações", (await page.getByText("Cliente Avisos · Custo por resultado subiu").first().isVisible()) && (await page.getByText(/passou do limite/).first().isVisible()));
+  check("filtros, push e comparações", (await page.getByText(/Cliente Avisos \| Custo por conversa aumentou/).first().isVisible()) && (await page.getByText(/passou do limite/).first().isVisible()));
   check("simulação não grava", PSQL(`select count(*) from public.notification_occurrences where client_id = '${C}'`) === "0");
   check("simulação cabe no celular", (await overflow()) <= 4);
   await page.screenshot({ path: `${process.env.E2E_DIR}/simulacao.png`, fullPage: true });
@@ -62,6 +62,24 @@ const C = "00000000-0000-4000-8000-00000000c901", A = "00000000-0000-4000-8000-0
   await page.goto(`${APP}/clientes/${C}?aba=notificacoes`);
   await page.getByText("Relatório para compartilhar no WhatsApp").waitFor();
   await page.screenshot({ path: `${process.env.E2E_DIR}/aba-cliente.png`, fullPage: true });
+  // teste com dados reais: o aparelho é fictício e a suíte não tem chaves VAPID, então o envio em si não sai
+  const USER = "00000000-0000-4000-8000-0000000000a1";
+  // sincronização concluída "hoje, ao meio-dia" no fuso da conta, para o relatório de ontem valer a qualquer hora do teste
+  const offset = new Date().getUTCHours() - 12;
+  PSQL(`update public.ad_accounts set last_synced_at = now(), timezone = 'Etc/GMT${offset >= 0 ? "+" : ""}${offset}' where id = '${A}';
+    insert into public.sync_log (organization_id, ad_account_id, status, started_at, finished_at) values ('${ORG}','${A}','SUCCESS', now() - interval '1 minute', now())`);
+  PSQL(`insert into public.push_subscriptions (organization_id, profile_id, endpoint, p256dh, auth) values ('${ORG}','${USER}','https://fcm.googleapis.com/fcm/send/tela','k','a')`);
+  await page.goto(`${APP}/notificacoes`);
+  await page.locator('select[name="client_id"]').selectOption(C);
+  await page.getByRole("button", { name: "Enviar teste" }).click();
+  const result = page.getByRole("status").filter({ hasText: "Cliente Avisos | Relatório diário" });
+  await result.waitFor();
+  check("teste mostra o título e o corpo que vão para o aparelho", /R\$\s100,00 investidos · 5 conversas/.test(await result.innerText()), await result.innerText());
+  PSQL(`insert into public.notification_preferences (profile_id, organization_id, hide_details) values ('${USER}','${ORG}',true) on conflict (profile_id) do update set hide_details = true`);
+  await page.reload();
+  check("aviso de que a preferência está ocultando os dados", await page.getByText("Seus pushes estão chegando sem o nome do cliente").isVisible());
+  check("tela de avisos cabe no celular", (await overflow()) <= 4);
+  PSQL(`delete from public.notification_preferences where profile_id = '${USER}'; delete from public.push_subscriptions where endpoint like '%/tela'`);
   await browser.close();
   finish();
 })().catch((e) => { console.error(e); process.exit(1); });

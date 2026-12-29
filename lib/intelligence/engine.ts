@@ -2,13 +2,13 @@
 // o que abrir, manter, resolver e avisar. Não lê banco nem relógio.
 import { CATALOG, type TypeKey } from "@/lib/intelligence/catalog";
 import type { Mode } from "@/lib/intelligence/config";
-import type { Candidate, Severity } from "@/lib/notifications/engine";
+import { clientTitle, HIDDEN_BODY, type Candidate, type Severity } from "@/lib/notifications/engine";
 
 export const REMINDER_HOUR = 8; // reaviso diário do que continua aberto
 
 const isPositive = (type: TypeKey) => "positive" in CATALOG[type] && CATALOG[type].positive === true;
 
-export interface Signal { clientId: string; type: TypeKey; subject: string; stage: string; severity: Severity; message: string; firstSeenAt: string; details?: string[] }
+export interface Signal { clientId: string; type: TypeKey; subject: string; stage: string; severity: Severity; message: string; firstSeenAt: string; details?: string[]; headline?: string }
 export interface Occurrence {
   id: string; clientId: string; type: TypeKey; subject: string; stage: string; severity: Severity; title: string; body: string;
   simulated: boolean; notifiedAt: string | null; lastNotifiedOn: string | null;
@@ -28,6 +28,8 @@ export interface Input {
   activatedAtOf: (clientId: string, type: TypeKey) => string | null;
   /** o que fazer com um aberto sem sinal: "keep" = não foi possível avaliar; "silent" = encerra sem avisar */
   absent?: (o: Occurrence) => "keep" | "silent" | "notify";
+  /** os números de agora do que deixou de acontecer, para o aviso de recuperação */
+  currentOf?: (o: Occurrence) => string | undefined;
   clients: Map<string, string>; // só clientes elegíveis: id → nome
   today: string;
   hour: number;
@@ -37,18 +39,18 @@ export interface Input {
 
 const key = (x: { clientId: string; type: string; subject: string }) => `${x.clientId}|${x.type}|${x.subject}`;
 
-function notice(o: Occurrence, clientName: string, kind: "open" | "stage" | "daily" | "resolved", today: string): Notify {
+function notice(o: Occurrence, clientName: string, kind: "open" | "stage" | "daily" | "resolved", today: string, current?: string): Notify {
   const def = CATALOG[o.type];
-  const done = def.family === "performance" ? "Recuperado" : "Resolvido";
-  const label = kind === "resolved" ? `${done}: ${def.label}` : kind === "daily" ? `${def.label} (continua)` : def.label;
+  const performance = def.family === "performance";
+  const headline = kind === "resolved" ? (performance ? "Desempenho recuperado" : `Resolvido: ${def.label}`) : kind === "daily" ? `${o.title} (continua)` : o.title;
   return {
     occurrenceId: o.id,
     topic: def.topic,
     severity: kind === "resolved" ? "INFO" : o.severity,
-    title: `${clientName} · ${label}`,
-    publicTitle: label,
-    body: kind === "resolved" ? `Não está mais acontecendo. Antes: ${o.body}` : o.body,
-    publicBody: "Há um aviso sobre um cliente. Toque para abrir.",
+    title: clientTitle(clientName, headline),
+    publicTitle: headline,
+    body: kind !== "resolved" ? o.body : `${current ?? (performance ? `${def.label}: não está mais acontecendo.` : "Não está mais acontecendo.")} Antes: ${o.body}`,
+    publicBody: HIDDEN_BODY,
     url: def.url(o.clientId),
     // por assunto e dia (não por ocorrência): abre-e-fecha no mesmo dia não repete o aviso
     dedupeKey: `occ:${key(o)}:${today}:${kind}${kind === "stage" ? `:${o.stage}` : ""}`,
@@ -73,11 +75,12 @@ export function reconcile(input: Input): Action[] {
       if (absent === "keep") continue;
       // desligado encerra em silêncio; recuperação só é avisada de algo que a pessoa soube que existia
       const tell = absent === "notify" && m === "ON" && !o.simulated && o.notifiedAt !== null && !isPositive(o.type);
-      actions.push({ op: "resolve", id: o.id, ...(tell ? { notify: notice(o, clients.get(o.clientId)!, "resolved", today) } : {}) });
+      actions.push({ op: "resolve", id: o.id, ...(tell ? { notify: notice(o, clients.get(o.clientId)!, "resolved", today, input.currentOf?.(o)) } : {}) });
       continue;
     }
-    const current: Occurrence = { ...o, stage: s.stage, severity: s.severity, body: s.message, title: CATALOG[o.type].label };
-    const patch: Partial<OccurrenceRow> = { lastDetectedAt: at, stage: s.stage, severity: s.severity, body: s.message, simulated: m === "SIMULATION" };
+    const title = s.headline ?? CATALOG[o.type].label;
+    const current: Occurrence = { ...o, stage: s.stage, severity: s.severity, body: s.message, title };
+    const patch: Partial<OccurrenceRow> = { lastDetectedAt: at, stage: s.stage, severity: s.severity, title, body: s.message, simulated: m === "SIMULATION" };
     const push = (kind: "open" | "stage" | "daily") =>
       actions.push({ op: "update", id: o.id, patch, notify: notice(current, clients.get(o.clientId)!, kind, today), after: { lastNotifiedOn: today, notifiedAt: o.notifiedAt ?? at } });
 
@@ -100,7 +103,7 @@ export function reconcile(input: Input): Action[] {
     const baseline = m === "ON" && CATALOG[s.type].family === "performance" && since !== null && Date.parse(s.firstSeenAt) < Date.parse(since);
     const row: OccurrenceRow = {
       id: input.newId(), clientId: s.clientId, type: s.type, subject: s.subject, stage: s.stage, severity: s.severity,
-      title: CATALOG[s.type].label, body: s.message, simulated: m === "SIMULATION", firstDetectedAt: at, lastDetectedAt: at,
+      title: s.headline ?? CATALOG[s.type].label, body: s.message, simulated: m === "SIMULATION", firstDetectedAt: at, lastDetectedAt: at,
       notifiedAt: null, lastNotifiedOn: baseline ? today : null,
     };
     const notify = m === "ON" && !baseline ? notice(row, clients.get(s.clientId)!, "open", today) : undefined;

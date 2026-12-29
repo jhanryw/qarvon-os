@@ -36,11 +36,12 @@ describe("detectores", () => {
   it("custo subindo: um sinal só, citando todas as referências que passaram", () => {
     const [signal, ...rest] = run(data(series({ results: 5 }))).signals.filter((s) => s.type === "COST_UP");
     expect(rest).toEqual([]);
-    expect(signal.message).toMatch(/^Conversas: custo por conversa/);
+    expect(signal.message).toMatch(/^Custo de R\$\s20,00 por conversa ontem, contra R\$\s10,00 na média dos 7 dias anteriores \(\+100%\)/);
     expect(signal.message.length).toBeLessThanOrEqual(300);
     expect(signal.details).toHaveLength(5); // 4 referências + o limite
-    expect(signal.message).toContain("vs média dos 7 dias anteriores");
-    expect(signal.message).toContain("vs anteontem");
+    expect(signal.headline).toBe("Custo por conversa aumentou 100%");
+    expect(signal.message).toContain("anteontem (+100%)");
+    expect(signal.message).toContain("5 conversas");
     expect(signal.subject).toBe("CONVERSATIONS:BRL");
   });
 
@@ -89,7 +90,7 @@ describe("detectores", () => {
     const signal = { clientId: "c1", type: "VOLUME_UP" as const, subject: "s", stage: "", severity: "INFO" as const, message: "m", firstSeenAt: "2027-01-20T00:00:00Z" };
     expect(reconcile({ ...base, signals: [signal] }).filter((a) => a.notify)).toEqual([]);
     expect(reconcile({ ...base, signals: [] }).filter((a) => a.notify)).toEqual([]);
-    expect(reconcile({ ...base, signals: [], open: [{ ...open, type: "COST_UP" }] })[0].notify?.title).toBe("Loja A · Recuperado: Custo por resultado subiu");
+    expect(reconcile({ ...base, signals: [], open: [{ ...open, type: "COST_UP" }] })[0].notify?.title).toBe("Loja A | Desempenho recuperado");
     expect(reconcile({ ...base, signals: [], absent: () => "keep" })).toEqual([]);
   });
 });
@@ -103,7 +104,7 @@ describe("relatório", () => {
 
   it("push curto e versão para o WhatsApp com comparações", () => {
     const r = build(data(series({ results: 20 })));
-    expect(text(r.pushBody)).toBe("Investido R$ 100,00 · 20 conversas a R$ 5,00 · Saldo R$ 300,00 (estimado), cerca de 3 dia(s)");
+    expect(text(r.pushBody)).toBe("R$ 100,00 investidos · 20 conversas · R$ 5,00 por conversa (-50% vs. 7 dias) · Saldo R$ 300,00 (estimado), cerca de 3 dia(s).");
     expect(text(r.fullText)).toContain("*Relatório de tráfego — Loja A*\n20/01/2027");
     expect(text(r.fullText)).toContain("• Conversas: 20 (+100% vs 7 dias · +100% vs dia anterior)");
     expect(text(r.fullText)).toContain("• CTR (link): 1%");
@@ -114,7 +115,7 @@ describe("relatório", () => {
   it("respeita os indicadores escolhidos pelo cliente", () => {
     const r = build(data(series()), {}, parseSettings({ indicators: ["spend"] }));
     expect(text(r.internalText)).toBe("*Relatório de tráfego — Loja A*\n20/01/2027\n\nInvestimento: R$ 100,00");
-    expect(text(r.pushBody)).toBe("Investido R$ 100,00");
+    expect(text(r.pushBody)).toBe("R$ 100,00 investidos.");
   });
 
   it("não apresenta números com sincronização incompleta", () => {
@@ -135,8 +136,33 @@ describe("sincronização incompleta", () => {
     const older = data(series({ results: 5 }));
     older.accounts[0].partialDates = [addDays(Y, -1)];
     const [cost] = run(older).signals.filter((s) => s.type === "COST_UP");
-    expect(cost.message).toContain("vs mesmo dia da semana anterior");
+    expect(cost.message).toContain("no mesmo dia da semana passada");
     expect(cost.message).not.toContain("anteontem");
+  });
+});
+
+describe("textos do push", () => {
+  const text = (value: string) => value.replace(/\u00a0/g, " ");
+
+  it("título com o número principal e corpo com as referências", () => {
+    const got = run(data(series({ results: 20 }))).signals;
+    const cost = got.find((s) => s.type === "COST_DOWN")!, volume = got.find((s) => s.type === "VOLUME_UP")!;
+    expect(cost.headline).toBe("Custo por conversa caiu 50%");
+    expect(text(cost.message)).toBe("Custo de R$ 5,00 por conversa ontem, contra R$ 10,00 na média dos 7 dias anteriores (-50%), R$ 10,00 no mesmo dia da semana passada (-50%), R$ 10,00 anteontem (-50%). 20 conversas, R$ 100,00 investidos ontem.");
+    expect(volume.headline).toBe("Conversas aumentaram 100%");
+    expect(text(volume.message)).toMatch(/^20 conversas ontem, contra 10 na média dos 7 dias anteriores \(\+100%\).*R\$ 100,00 investidos ontem\.$/);
+  });
+
+  it("vários objetivos: cada custo fica junto do seu resultado", () => {
+    const d = data(series());
+    d.groups.push({ clientId: "c1", currency: "BRL", kind: "LEADS", accountIds: ["a1"], active: true, days: series({ results: 4 }, { results: 4 }) });
+    expect(text(buildReport({ clientId: "c1", clientName: "Loja A", date: Y, data: d, org: {}, balances: [] }).pushBody))
+      .toBe("R$ 100,00 investidos · 10 conversas a R$ 10,00 (0% vs. 7 dias) · 4 leads a R$ 25,00 (0% vs. 7 dias).");
+  });
+
+  it("a recuperação traz os números de agora", () => {
+    const got = run(data(series()));
+    expect(text(got.current.get("c1|COST_UP|CONVERSATIONS:BRL")!)).toBe("Custo de R$ 10,00 por conversa ontem, contra R$ 10,00 na média dos 7 dias anteriores (0%).");
   });
 });
 
@@ -161,7 +187,7 @@ describe("simulação", () => {
     const notices = simulate(d, { today: addDays(Y, 1), days: 5, org: {}, clients: new Map(), names });
     const cost = notices.filter((n) => n.type === "COST_UP");
     expect(cost.map((n) => n.kind)).toEqual(["open", "daily", "resolved"]);
-    expect(cost[0]).toMatchObject({ time: "08:00", title: "Loja A · Custo por resultado subiu" });
+    expect(cost[0]).toMatchObject({ time: "08:00", title: "Loja A | Custo por conversa aumentou 100%" });
     expect(cost[0].details.join()).toContain("passou do limite");
     const all = summarize(notices);
     expect(all.byType.find(([t]) => t === "DAILY_REPORT")?.[1]).toBe(5);

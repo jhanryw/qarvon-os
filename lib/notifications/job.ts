@@ -32,12 +32,14 @@ async function candidates(db: Db, organizationId: string, timezone: string, now:
   ]);
   const accounts = events.length ? check<any[]>(await db.from("ad_accounts").select("id, client_id").eq("organization_id", organizationId).in("id", [...new Set(events.map((e) => e.ad_account_id))]), "contas") : [];
   const clientOf = new Map(accounts.map((a) => [a.id, a.client_id]));
+  const ids = [...new Set([...accounts.map((a) => a.client_id), ...alerts.map((a) => a.client_id)].filter(Boolean))];
+  const names = new Map(ids.length ? check<any[]>(await db.from("clients").select("id, trade_name").eq("organization_id", organizationId).in("id", ids), "clientes").map((c) => [c.id, c.trade_name as string]) : []);
 
   const list: Candidate[] = [];
-  for (const e of events) if (clientOf.get(e.ad_account_id) && !handledByEngine(engine, clientOf.get(e.ad_account_id), "LOW_BALANCE")) list.push(fromBudgetEvent({ id: e.id, kind: e.kind, message: e.message, clientId: clientOf.get(e.ad_account_id) }));
+  for (const e of events) if (clientOf.get(e.ad_account_id) && !handledByEngine(engine, clientOf.get(e.ad_account_id), "LOW_BALANCE")) list.push(fromBudgetEvent({ id: e.id, kind: e.kind, message: e.message, clientId: clientOf.get(e.ad_account_id), clientName: names.get(clientOf.get(e.ad_account_id)) }));
   for (const a of alerts) {
     if (handledByEngine(engine, a.client_id, a.type)) continue;
-    const c = fromAlert({ type: a.type, contextKey: a.context_key, message: a.message, clientId: a.client_id, day: dateInTimezone(timezone, new Date(a.first_seen_at)) });
+    const c = fromAlert({ type: a.type, contextKey: a.context_key, message: a.message, clientId: a.client_id, clientName: names.get(a.client_id), day: dateInTimezone(timezone, new Date(a.first_seen_at)) });
     if (c) list.push(c);
   }
   const report = reports[0];
@@ -120,7 +122,7 @@ export async function dispatch(db: Db, organizationId: string, timezone: string,
       const { count } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", n.profile_id).is("read_at", null).is("archived_at", null);
       unreadOf.set(n.profile_id, count ?? 0);
     }
-    const status = await send(config, sub, payload(n, pref, unreadOf.get(n.profile_id)!), n.severity === "CRITICAL" || n.topic === "LEAD" || n.topic === "BOOKING");
+    const status = await send(config, sub, payload(n, pref, unreadOf.get(n.profile_id)!), n.severity === "CRITICAL" || n.topic === "LEAD" || n.topic === "BOOKING" || n.topic === "TEST");
     if (status >= 200 && status < 300) {
       await finish({ status: "SENT", sent_at: now.toISOString(), last_error: null });
       check(await db.from("push_subscriptions").update({ last_success_at: now.toISOString() }).eq("id", sub.id), "aparelho");

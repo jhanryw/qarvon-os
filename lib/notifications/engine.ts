@@ -9,26 +9,60 @@ export const FILTERS = { unread: "Não lidas", all: "Todas", commercial: "Comerc
 export type Filter = keyof typeof FILTERS;
 export const FILTER_TOPICS: Partial<Record<Filter, Topic[]>> = { commercial: ["LEAD", "BOOKING"], performance: ["SUMMARY", "PERFORMANCE"], budget: ["BUDGET"], operation: ["SYNC"] };
 
-export const fromBudgetEvent = (e: { id: string; kind: string; message: string; clientId: string }): Candidate => ({
-  topic: "BUDGET", severity: e.kind === "LOW_3D" ? "WARNING" : "CRITICAL",
-  title: e.kind === "DEPLETED" ? "Verba esgotada" : e.kind === "REMINDER" ? "Lembrete de verba" : "Verba acabando",
-  body: e.message, publicBody: "Uma conta de anúncios precisa de atenção na verba.", url: `/clientes/${e.clientId}?aba=verba`, dedupeKey: `budget:${e.id}`,
-});
+/** texto da tela bloqueada de quem pediu para ocultar: diz o motivo, em vez de parecer um aviso sem dados */
+export const HIDDEN_BODY = "Cliente e valores ocultos pela sua preferência. Para ver aqui, desmarque “Ocultar cliente e valores” em Notificações.";
+
+/** "Cliente | acontecimento": o sistema do celular corta o que vem depois, não o começo */
+export const clientTitle = (clientName: string | null | undefined, headline: string) => (clientName ? `${clientName} | ${headline}` : headline);
+
+/** o título já traz o cliente: o texto não precisa repetir */
+export function withoutClient(message: string, clientName: string | null | undefined): string {
+  if (!clientName || !message.startsWith(clientName)) return message;
+  const rest = message.slice(clientName.length).replace(/^\s*[·:|—-]\s*/, "");
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : message;
+}
+
+/** o acontecimento, com o número principal, a partir do texto do alerta de saldo, verba ou performance */
+export function alertHeadline(type: string, message: string, fallback: string): string {
+  const pct = message.match(/(\d+(?:,\d+)?)%/)?.[1];
+  if (type === "LOW_BALANCE") {
+    const what = message.includes("limite de gastos") ? "Limite de gastos" : "Saldo";
+    if (/esgotad/.test(message)) return `${what} esgotado`;
+    if (message.includes("menos de 1 dia")) return `${what} dura menos de 1 dia`;
+    if (message.includes("menos de 2 dias")) return `${what} acaba amanhã`;
+    if (message.includes("menos de 3 dias")) return `${what} acaba em 2 dias`;
+  }
+  if (type === "PROJECTION_OVER_BUDGET" && pct) return `Projeção em ${pct}% da verba`;
+  if (type === "BUDGET_NEAR_EXHAUSTION" && pct) return `Verba ${pct}% consumida`;
+  if (type === "PACE_TOO_FAST" && pct) return `Gasto ${pct}% acima do ritmo`;
+  if (type === "PACE_TOO_SLOW" && pct) return `Gasto ${pct}% abaixo do ritmo`;
+  if (type === "SPEND_WITHOUT_RESULT") return "Campanha sem resultados";
+  if (type === "PERFORMANCE_CRITICAL") return "Desempenho crítico";
+  if (type === "SYNC_FAILED") return "Falha na sincronização da Meta";
+  return fallback;
+}
+
+export function fromBudgetEvent(e: { id: string; kind: string; message: string; clientId: string; clientName?: string }): Candidate {
+  const headline = alertHeadline("LOW_BALANCE", e.message, e.kind === "REMINDER" ? "Lembrete de verba" : "Verba acabando");
+  return {
+    topic: "BUDGET", severity: e.kind === "LOW_3D" ? "WARNING" : "CRITICAL", title: clientTitle(e.clientName, headline), publicTitle: headline,
+    body: withoutClient(e.message, e.clientName), publicBody: HIDDEN_BODY, url: `/clientes/${e.clientId}?aba=verba`, dedupeKey: `budget:${e.id}`,
+  };
+}
 
 /** uma vez por dia por condição, mesmo que o alerta resolva e reabra */
-export function fromAlert(a: { type: string; contextKey: string; message: string; clientId: string; day: string }): Candidate | null {
-  if (a.type === "SYNC_FAILED") return { topic: "SYNC", severity: "CRITICAL", title: "Falha na sincronização Meta", body: a.message, publicBody: "A sincronização de uma conta de anúncios não foi concluída.", url: `/trafego-pago/${a.clientId}`, dedupeKey: `sync:${a.clientId}:${a.day}` };
-  if (a.type !== "PERFORMANCE_CRITICAL" && a.type !== "SPEND_WITHOUT_RESULT") return null;
-  return {
-    topic: "PERFORMANCE", severity: "CRITICAL", title: a.type === "PERFORMANCE_CRITICAL" ? "Alerta de performance" : "Investimento sem resultado",
-    body: a.message, publicBody: a.type === "PERFORMANCE_CRITICAL" ? "Um cliente está com desempenho crítico." : "Há investimento sem resultado em um cliente.", url: `/clientes/${a.clientId}?aba=performance`, dedupeKey: `perf:${a.clientId}:${a.type}:${a.contextKey}:${a.day}`,
-  };
+export function fromAlert(a: { type: string; contextKey: string; message: string; clientId: string; day: string; clientName?: string }): Candidate | null {
+  if (a.type !== "SYNC_FAILED" && a.type !== "PERFORMANCE_CRITICAL" && a.type !== "SPEND_WITHOUT_RESULT") return null;
+  const headline = alertHeadline(a.type, a.message, a.type);
+  const shared = { severity: "CRITICAL" as const, title: clientTitle(a.clientName, headline), publicTitle: headline, body: withoutClient(a.message, a.clientName), publicBody: HIDDEN_BODY };
+  if (a.type === "SYNC_FAILED") return { ...shared, topic: "SYNC", url: `/trafego-pago/${a.clientId}`, dedupeKey: `sync:${a.clientId}:${a.day}` };
+  return { ...shared, topic: "PERFORMANCE", url: `/clientes/${a.clientId}?aba=performance`, dedupeKey: `perf:${a.clientId}:${a.type}:${a.contextKey}:${a.day}` };
 }
 
 export function fromReport(r: { date: string; monitored: number; critical: number; noResult: number; below: number; insufficient: number; budgetAccounts: number | null }): Candidate {
   const parts = [`${r.monitored} cliente(s)`, `${r.critical} crítico(s)`, `${r.noResult} modelo(s) com gasto sem resultado`, `${r.below} abaixo`, `${r.insufficient} sem dados suficientes`];
   if (r.budgetAccounts !== null) parts.push(`${r.budgetAccounts} conta(s) pedindo atenção na verba`);
-  return { topic: "SUMMARY", severity: "INFO", title: "Resumo diário de performance", body: parts.join(" · "), publicBody: "O resumo de hoje está disponível.", url: "/trafego-pago/performance", dedupeKey: `summary:${r.date}` };
+  return { topic: "SUMMARY", severity: "INFO", title: "Resumo diário da agência", body: parts.join(" · "), publicBody: HIDDEN_BODY, url: "/trafego-pago/performance", dedupeKey: `summary:${r.date}` };
 }
 
 export function wantsPush(p: Preferences, topic: Topic): boolean {
@@ -96,7 +130,7 @@ export function payload(n: { id: string; topic: Topic; title: string; public_tit
   const hide = n.topic === "LEAD" ? !p.leadName : n.topic === "BOOKING" ? false : p.hideDetails;
   return {
     title: hide ? n.public_title ?? n.title : n.title,
-    body: hide ? n.public_body ?? "Há um novo aviso. Toque para abrir." : n.body.slice(0, 300),
+    body: hide ? n.public_body ?? HIDDEN_BODY : n.body.slice(0, 300),
     // o endereço não leva nome nem valor; o conteúdo exige sessão
     url: n.url, tag: n.id, unread,
   };

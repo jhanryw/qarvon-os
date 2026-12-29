@@ -6,8 +6,9 @@ import { requirePermission } from "@/lib/auth/require-permission";
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isPushEndpoint } from "@/lib/notifications/engine";
-import { createNotifications, dispatch } from "@/lib/notifications/job";
+import { isPushEndpoint, payload } from "@/lib/notifications/engine";
+import { createNotifications, dispatch, toPreferences } from "@/lib/notifications/job";
+import { testNotices } from "@/lib/intelligence/test-push";
 import type { Db } from "@/lib/performance/load";
 import type { FormState } from "@/lib/performance/actions";
 
@@ -94,4 +95,41 @@ export async function sendTestPushAction(): Promise<FormState> {
   }
   revalidatePath("/notificacoes");
   return { ok: true, message: "Teste enviado. Aguarde alguns segundos." };
+}
+
+/** envia ao próprio aparelho os pushes reais de um cliente (relatório de ontem e acontecimentos atuais) */
+export async function sendClientTestPushAction(_: FormState, form: FormData): Promise<FormState> {
+  try {
+    await requirePermission("notifications.manage");
+    const { profile, organization, organizationId } = await getTenantContext();
+    const clientId = z.uuid().parse(form.get("client_id"));
+    const db = createAdminClient() as Db;
+    // o filtro por organização é o que impede escolher cliente de outra
+    const { data: client } = await db.from("clients").select("id, trade_name").eq("organization_id", organizationId).eq("id", clientId).maybeSingle();
+    if (!client) return { ok: false, message: "Cliente não encontrado." };
+    const devices = await db.from("push_subscriptions").select("id").eq("profile_id", profile.id).is("revoked_at", null);
+    if (!devices.data?.length) return { ok: false, message: "Nenhum aparelho seu está ativado para receber push." };
+
+    const now = new Date();
+    const notices = await testNotices(db, organizationId, { id: client.id, name: client.trade_name }, organization.timezone, now);
+    await createNotifications(db, organizationId, notices, [profile.id]);
+    await dispatch(db, organizationId, organization.timezone, now);
+
+    const [pref, saved] = await Promise.all([
+      db.from("notification_preferences").select("*").eq("profile_id", profile.id).maybeSingle(),
+      db.from("notifications").select("id, topic, title, public_title, body, public_body, url, push_deliveries(status)").eq("profile_id", profile.id).in("dedupe_key", notices.map((n) => n.dedupeKey)).order("dedupe_key"),
+    ]);
+    if (saved.error) return failed(saved.error);
+    const preferences = toPreferences(pref.data, profile.role);
+    const sent = (saved.data as Array<Parameters<typeof payload>[0] & { push_deliveries: Array<{ status: string }> }>).map((n) => {
+      const p = payload(n, preferences, 0);
+      const ok = n.push_deliveries.some((d) => d.status === "SENT");
+      return `${ok ? "Enviado" : "NÃO enviado"} — ${p.title}\n${p.body}`;
+    });
+    revalidatePath("/notificacoes");
+    const warning = preferences.hideDetails ? "Sua preferência está ocultando cliente e valores: desmarque, salve e envie de novo.\n\n" : "";
+    return { ok: sent.every((line) => line.startsWith("Enviado")), message: `${warning}${sent.join("\n\n")}` };
+  } catch (e) {
+    return failed(e);
+  }
 }

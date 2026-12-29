@@ -6,7 +6,7 @@ import { DeviceSetup, type Device } from "@/components/notifications/device-setu
 import { getTenantContext } from "@/lib/auth/tenant-context";
 import { can } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
-import { savePreferencesAction, updateNotificationAction } from "@/lib/notifications/actions";
+import { savePreferencesAction, sendClientTestPushAction, updateNotificationAction } from "@/lib/notifications/actions";
 import { FILTERS, FILTER_TOPICS, TOPIC_LABEL, type Filter, type Topic } from "@/lib/notifications/engine";
 import { toPreferences } from "@/lib/notifications/job";
 import { vapidConfig } from "@/lib/notifications/push";
@@ -36,6 +36,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   if (list.error) return <p className="text-sm text-foreground-muted">Notificações indisponíveis (verifique se a migration foi aplicada).</p>;
   const rows = list.data as Row[];
   const p = toPreferences(pref.data, profile.role);
+  const clients = can(profile.role, "notifications.manage")
+    ? ((await db.from("clients").select("id, trade_name").eq("organization_id", organization.id).eq("status", "ACTIVE").is("archived_at", null).order("trade_name")).data ?? []) as Array<{ id: string; trade_name: string }>
+    : null;
   const reportTime = (await loadSettings(db, organization.id)).reportTime;
   const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: organization.timezone, dateStyle: "short", timeStyle: "short" });
   const act = (id: string | null, what: string, label: string) => (
@@ -78,8 +81,22 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <h2 className="text-sm font-semibold">Este aparelho</h2>
         <DeviceSetup publicKey={vapidConfig()?.publicKey ?? null} devices={(devices.data ?? []) as Device[]} />
       </Card>
+      {clients && (
+        <Card className="p-4">
+          <h2 className="text-sm font-semibold">Testar com dados de um cliente</h2>
+          <p className="mt-1 text-xs text-foreground-muted">Envia só para os seus aparelhos o relatório de ontem e até 3 acontecimentos atuais, com o mesmo texto do envio real.</p>
+          <ActionForm action={sendClientTestPushAction} submit="Enviar teste" className="mt-2 grid gap-3 text-sm">
+            <label className="text-xs">Cliente
+              <select name="client_id" required className="mt-1 w-full rounded-md border border-border bg-surface px-2 py-1 text-sm">
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.trade_name}</option>)}
+              </select>
+            </label>
+          </ActionForm>
+        </Card>
+      )}
       <Card className="p-4">
         <h2 className="text-sm font-semibold">Minhas preferências de push</h2>
+        {p.hideDetails && <p role="alert" className="mt-2 text-sm text-danger">Seus pushes estão chegando sem o nome do cliente e sem valores. Desmarque “Ocultar cliente e valores na tela bloqueada” e salve.</p>}
         <ActionForm action={savePreferencesAction} submit="Salvar preferências" className="mt-2 grid gap-3 text-sm sm:grid-cols-2">
           {([["leads", "Novos leads (formulários, integração e cadastro)", p.leads], ["lead_name", "Mostrar o nome do lead na tela bloqueada", p.leadName], ["bookings", "Reuniões agendadas, reagendadas e canceladas", p.bookings], ["summary", `Relatórios diários: por cliente e resumo geral (a partir das ${reportTime})`, p.summary], ["performance", "Desempenho crítico", p.performance], ["budget", "Verba das contas", p.budget], ["sync", "Falhas de sincronização", p.sync], ["hide_details", "Ocultar cliente e valores na tela bloqueada", p.hideDetails]] as const).map(([name, label, on]) => (
             <label key={name} className="flex items-center gap-2"><input type="checkbox" name={name} defaultChecked={on} />{label}</label>

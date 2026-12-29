@@ -14,7 +14,7 @@ export function ActionForm({ action, submit, children, className, clearOnSuccess
       {children}
       <div className="col-span-full flex items-center gap-2">
         <button disabled={pending} className="rounded-md border border-border px-3 py-1 text-sm disabled:opacity-50">{submit}</button>
-        {state.message && <span role="status" className={`text-xs ${state.ok ? "text-foreground-secondary" : "text-danger"}`}>{state.message}</span>}
+        {state.message && <span role="status" className={`whitespace-pre-line text-xs ${state.ok ? "text-foreground-secondary" : "text-danger"}`}>{state.message}</span>}
       </div>
     </form>
   );

@@ -4,7 +4,7 @@ import { CATALOG } from "@/lib/intelligence/catalog";
 import { indicatorsOf, objectivesOf, shareIndicatorsOf, type Indicator, type Settings } from "@/lib/intelligence/config";
 import { decimal, money, signed, variation, KIND_LABEL, UNIT } from "@/lib/intelligence/detectors";
 import { totals, whole, type MetricData, type Totals } from "@/lib/intelligence/metrics";
-import type { Candidate } from "@/lib/notifications/engine";
+import { clientTitle, HIDDEN_BODY, type Candidate } from "@/lib/notifications/engine";
 
 export interface Balance { accountName: string; currency: string; available: number | null; autonomyDays: number | null; verified: boolean }
 /** pushBody e internalText são para a agência; fullText é o que se copia para o cliente */
@@ -12,8 +12,8 @@ export interface Report { pushBody: string; internalText: string; fullText: stri
 
 /** o push do relatório, igual no envio real e na simulação */
 export const reportNotice = (clientId: string, clientName: string, date: string, body: string): Candidate => ({
-  topic: "SUMMARY", severity: "INFO", title: `${clientName} · Relatório de ontem`, publicTitle: CATALOG.DAILY_REPORT.label,
-  body, publicBody: "O relatório diário de um cliente está disponível.", url: CATALOG.DAILY_REPORT.url(clientId), dedupeKey: `report:${clientId}:${date}`,
+  topic: "SUMMARY", severity: "INFO", title: clientTitle(clientName, CATALOG.DAILY_REPORT.label), publicTitle: CATALOG.DAILY_REPORT.label,
+  body, publicBody: HIDDEN_BODY, url: CATALOG.DAILY_REPORT.url(clientId), dedupeKey: `report:${clientId}:${date}`,
 });
 
 const RESULT_INDICATORS = {
@@ -41,9 +41,10 @@ function render(input: ReportInput, indicators: Indicator[]): { complete: boolea
   const title = `*Relatório de tráfego — ${input.clientName}*`;
   const lines = [title, `${d}/${m}/${y}`];
   const push: string[] = [];
+  const otherPush: string[] = [];
   if (!complete) {
     lines.push("", "Os números de ontem ainda não estão completos: a sincronização com a Meta não terminou.");
-    return { complete, text: lines.join("\n"), pushBody: "Números de ontem indisponíveis: sincronização com a Meta incompleta." };
+    return { complete, text: lines.join("\n"), pushBody: `Números de ${d}/${m} indisponíveis: a sincronização com a Meta não terminou.` };
   }
 
   const covered = (ids: string[], since: string) => ids.every((id) => { const a = accounts.find((x) => x.id === id); return !!a && whole(a, since, date); });
@@ -62,11 +63,21 @@ function render(input: ReportInput, indicators: Indicator[]): { complete: boolea
     const at = (since: string, until: string) => mine.reduce((sum, a) => sum + Object.entries(a.spendByDate).reduce((s, [k, v]) => s + (k >= since && k <= until ? v : 0), 0), 0);
     const spend = at(date, date);
     lines.push("", `Investimento: ${money(spend, currency)}${compare(mine.map((a) => a.id), spend, at(before.since, before.until), at(prev7.since, prev7.until) / 7)}`);
-    push.push(`Investido ${money(spend, currency)}`);
+    push.push(`${money(spend, currency)} investidos`);
   }
 
-  for (const g of data.groups.filter((x) => x.clientId === clientId)) {
-    if (g.kind !== "OTHER" && !objectives.includes(g.kind)) continue;
+  // no push, uma comparação só por resultado: com os 7 dias anteriores e, sem eles, com anteontem
+  const headline = (ids: string[], current: number | null, dayValue: number | null, averageValue: number | null) => {
+    const week = show.has("vsPrev7") && covered(ids, prev7.since) ? variation(current, averageValue) : null;
+    if (week !== null) return ` (${signed(week)} vs. 7 dias)`;
+    const last = show.has("vsDayBefore") && covered(ids, before.since) ? variation(current, dayValue) : null;
+    return last === null ? "" : ` (${signed(last)} vs. anteontem)`;
+  };
+  const mine = data.groups.filter((x) => x.clientId === clientId && (x.kind === "OTHER" || objectives.includes(x.kind)));
+  // com um só objetivo no dia o texto é corrido; com vários, cada custo fica junto do seu resultado
+  const several = mine.filter((g) => g.kind !== "OTHER" && totals(g.days, day).spend > 0).length > 1;
+
+  for (const g of mine) {
     const now = totals(g.days, day);
     if (now.spend === 0) continue;
     const then = totals(g.days, before), week = totals(g.days, prev7);
@@ -83,11 +94,16 @@ function render(input: ReportInput, indicators: Indicator[]): { complete: boolea
         block.push(`• ${KIND_LABEL[g.kind]}: ${now.results}${compare(g.accountIds, now.results, then.results, week.results === null ? null : week.results / 7)}`);
       }
       ratio(keys.cost, `Custo por ${UNIT[g.kind]}`, (t) => t.cost, cash);
-      if (now.results !== null) {
-        const count = show.has(keys.count) ? `${now.results} ${now.results === 1 ? UNIT[g.kind] : KIND_LABEL[g.kind].toLowerCase()}` : "";
-        const cost = show.has(keys.cost) && now.cost !== null ? (count ? `a ${cash(now.cost)}` : `custo por ${UNIT[g.kind]} ${cash(now.cost)}`) : "";
-        if (count || cost) push.push([count, cost].filter(Boolean).join(" "));
-      }
+      const unit = UNIT[g.kind];
+      const count = show.has(keys.count) && now.results !== null ? `${now.results} ${now.results === 1 ? unit : KIND_LABEL[g.kind].toLowerCase()}` : "";
+      const price = show.has(keys.cost) ? now.cost : null;
+      const compared = price !== null
+        ? headline(g.accountIds, price, then.cost, week.cost)
+        : count ? headline(g.accountIds, now.results, then.results, week.results === null ? null : week.results / 7) : "";
+      if (price === null) { if (count) push.push(`${count}${compared}`); }
+      else if (!count) push.push(`${cash(price)} por ${unit}${compared}`);
+      else if (several) push.push(`${count} a ${cash(price)}${compared}`);
+      else push.push(count, `${cash(price)} por ${unit}${compared}`);
       if (g.kind === "PURCHASES") {
         ratio("roas", "ROAS", (t) => t.roas, (v) => decimal(v));
         if (show.has("roas") && now.roas !== null) push.push(`ROAS ${decimal(now.roas)}`);
@@ -95,6 +111,10 @@ function render(input: ReportInput, indicators: Indicator[]): { complete: boolea
       const goal = data.goals.find((x) => x.clientId === clientId && x.kind === g.kind);
       if (show.has("goal") && goal?.cost) block.push(`• Meta de custo: ${cash(goal.cost)}${now.cost === null ? "" : now.cost <= goal.cost ? " — dentro da meta" : " — acima da meta"}`);
       else if (show.has("goal") && goal?.roas) block.push(`• Meta de ROAS: ${decimal(goal.roas)}${now.roas === null ? "" : now.roas >= goal.roas ? " — dentro da meta" : " — abaixo da meta"}`);
+    }
+    if (g.kind === "OTHER") {
+      if (show.has("ctrLink") && now.ctrLink !== null) otherPush.push(`CTR de link ${percent(now.ctrLink)}`);
+      if (show.has("cpcLink") && now.cpcLink !== null) otherPush.push(`CPC de link ${cash(now.cpcLink)}`);
     }
     ratio("ctrLink", "CTR (link)", (t) => t.ctrLink, percent);
     ratio("cpcLink", "CPC (link)", (t) => t.cpcLink, cash);
@@ -115,6 +135,6 @@ function render(input: ReportInput, indicators: Indicator[]): { complete: boolea
 
   // corta por partes inteiras: nunca um número pela metade
   let body = "";
-  for (const part of push) if (`${body} · ${part}`.length <= 290) body = body ? `${body} · ${part}` : part;
-  return { complete, text: lines.join("\n"), pushBody: body || "Sem investimento registrado ontem." };
+  for (const part of push.length > currencies.length ? push : [...push, ...otherPush]) if (`${body} · ${part}`.length <= 290) body = body ? `${body} · ${part}` : part;
+  return { complete, text: lines.join("\n"), pushBody: body ? `${body}.` : `Nenhum investimento registrado em ${d}/${m}.` };
 }
