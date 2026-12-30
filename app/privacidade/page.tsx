@@ -19,10 +19,15 @@ export const metadata: Metadata = {
   openGraph: { title: "Política de Privacidade — Qarvon", description: DESCRIPTION, url: URL, siteName: "Qarvon", locale: "pt_BR", type: "article" },
 };
 
+// O Cloudflare troca e-mails por "[email protected]" para quem não executa
+// JavaScript (inclusive o rastreador da Meta); os comentários email_off desativam
+// isso. Só constantes entram neste HTML.
 const Mail = () => (
-  <a className="font-medium text-accent-strong underline underline-offset-2" href={`mailto:${EMAIL}`}>
-    {EMAIL}
-  </a>
+  <span
+    dangerouslySetInnerHTML={{
+      __html: `<!--email_off--><a class="font-medium text-accent-strong underline underline-offset-2" href="mailto:${EMAIL}">${EMAIL}</a><!--/email_off-->`,
+    }}
+  />
 );
 
 const List = ({ items }: { items: ReactNode[] }) => (
