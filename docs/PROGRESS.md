@@ -7,6 +7,12 @@ tarefa recomendada.
 
 ---
 
+## WhatsApp Cloud API — módulo para App Review (30/12/2026)
+
+- `/configuracoes/integracoes/whatsapp` (status, envio de template, histórico) e `/templates` (listar, criar, consultar status). Guia em `docs/WHATSAPP_SETUP.md`.
+- Testes: typecheck, lint, build ok; `npm run test` 1104 passaram (46 pulam sem banco); RLS 6/6 e navegador 10/10 em ambiente descartável com Graph API simulada.
+- **Envio real validado localmente** (30/12, conta de teste; homologação na VPS pendente). Vídeos e textos do App Review em `meta-app-review/` (fora do Git). A tela avisa quando número e WABA não batem. Migration `20270120100000` não aplicada. **Sem commit, push ou deploy.**
+
 ## Motor de notificações — ajustes antes da homologação (28/12/2026)
 
 - Resumo geral da agência desativável; relatório interno separado do compartilhável (sem saldo, autonomia e metas por padrão); simulação com filtros, push exato e comparações; dia sincronizado pela metade ou antes das 6h não é avaliado.

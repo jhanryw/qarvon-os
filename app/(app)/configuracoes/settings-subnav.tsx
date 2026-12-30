@@ -20,6 +20,7 @@ const TABS = [
   { group: "Integrações", href: "/configuracoes/integracoes", label: "Visão geral", key: "integracoes" as const },
   { group: "Integrações", href: "/configuracoes/integracoes/meta", label: "Meta Conversions API", key: "meta-conversions" as const },
   { group: "Integrações", href: "/configuracoes/integracoes/meta-marketing", label: "Meta Marketing API", key: "meta-marketing" as const },
+  { group: "Integrações", href: "/configuracoes/integracoes/whatsapp", label: "WhatsApp", key: "whatsapp" as const },
   { group: "Diagnóstico", href: "/configuracoes/diagnostico", label: "Saúde do sistema", key: "diagnostico" as const },
 ];
 
@@ -34,6 +35,7 @@ interface SettingsSubnavProps {
     | "notificacoes"
     | "meta-conversions"
     | "meta-marketing"
+    | "whatsapp"
     | "integracoes"
     | "diagnostico"
     | "formularios"
