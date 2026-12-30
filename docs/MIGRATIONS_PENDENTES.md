@@ -445,8 +445,3 @@ grant execute on function public.save_commercial_record(uuid, text, jsonb, text)
 
 - Pendente. Requer `20270118100000`. Adiciona `ad_metrics_daily.link_clicks`, atualiza `meta_sync_commit` e cria `client_daily_reports`.
 - Aplicar **antes** de publicar o código. Rollback: `supabase/maintenance/rollback_20270119100000.sql` (voltar o código antes).
-
-## `supabase/migrations/20270120100000_whatsapp_messages.sql` — histórico de envios de teste do WhatsApp
-
-- Pendente. Aditiva e independente das anteriores pendentes: cria só `whatsapp_messages` (RLS: ADMIN lê a própria organização; grava só o servidor).
-- Sem ela o envio funciona; a tela informa "Histórico indisponível". Rollback: `supabase/maintenance/rollback_20270120100000.sql`.
