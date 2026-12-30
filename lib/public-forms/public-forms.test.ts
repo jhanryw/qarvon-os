@@ -158,3 +158,11 @@ describe("API de progresso", () => {
     expect(last).toBe(429);
   });
 });
+
+describe("política de privacidade", () => {
+  it("é pública no domínio do OS, sem abrir outras rotas", () => {
+    expect(routeForHost("os.qarvon.com", "/privacidade", "form.qarvon.com")).toEqual({ action: "public" });
+    expect(routeForHost("os.qarvon.com", "/robots.txt", "form.qarvon.com")).toEqual({ action: "public" });
+    expect(routeForHost("os.qarvon.com", "/privacidade-interna", "form.qarvon.com")).toEqual({ action: "pass" });
+  });
+});

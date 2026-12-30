@@ -24,7 +24,7 @@ export function normalizeHost(host: string | null): string {
 }
 
 // Caminhos públicos do próprio OS que nunca exigem sessão (comportamento anterior do proxy).
-const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|api\/booking|agendar)(\/|$)/;
+const ADMIN_HOST_BYPASS = /^\/(api\/health|api\/integrations|api\/jobs|api\/booking|agendar|privacidade|robots\.txt)(\/|$)/;
 
 // Agendamento público nativo: páginas /agendar/... e API de horários/reserva/gerenciamento. Nada além disso.
 export function isPublicBookingPath(pathname: string): boolean {
