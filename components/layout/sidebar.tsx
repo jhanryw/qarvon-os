@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  MessageCircle,
   LayoutDashboard,
   Users,
   MegaphoneIcon,
@@ -66,6 +67,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/contratos", label: "Contratos", icon: FileText, permission: "contracts.summary" },
       { href: "/financeiro", label: "Financeiro", icon: Wallet, permission: "finance" },
       { href: "/agenda", label: "Agenda", icon: CalendarDays },
+      { href: "/connect", label: "Connect", icon: MessageCircle, permission: "connect.use" },
     ],
   },
   {

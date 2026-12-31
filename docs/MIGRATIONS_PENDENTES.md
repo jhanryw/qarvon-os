@@ -1,5 +1,7 @@
 # Migrations pendentes (executar manualmente no SQL Editor)
 
+**Qarvon Connect (30/12/2026):** `supabase/migrations/20270121100000_connect_core.sql` ainda não aplicada; passos em `docs/connect/CONFIGURACAO.md`.
+
 Antes de tudo, rode `supabase/maintenance/04_diagnostico_migrations_pendentes.sql` (somente leitura) e execute apenas as que retornarem `aplicada = false`, na ordem abaixo, parando no primeiro erro. As migrations 1–3 não são idempotentes; 4–5 usam `if not exists`.
 
 ## 1. `supabase/migrations/20261210090000_add_production_tasks_date_overlay_indexes.sql`

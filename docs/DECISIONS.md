@@ -1229,3 +1229,8 @@ D3, D4 e D5 estão decididas, **ainda não implementadas** (backlog B13, B14, B2
 - Relatório externo não leva saldo, autonomia nem meta interna, salvo se marcado.
 - Desempenho só é avaliado com sincronização concluída a partir das 6h (fuso da conta) e com os conjuntos somando ao menos 90% do total da conta no dia.
 - O resumo geral continua ligado até o proprietário desmarcar (é comportamento que já existia).
+
+## Qarvon Connect (2026-12-30)
+- Substitui o módulo experimental de WhatsApp (já revertido da `main` em 9b2f7a6; o código fica em `eea0f66`). Se `whatsapp_messages` foi criada em algum banco, o Connect não a usa nem altera. Detalhes em `docs/connect/PLANO.md` §3.
+- Amplia o escopo do OS para atender empresas-clientes, a pedido do proprietário; sem login para clientes finais.
+- Segredos cifrados na aplicação, fila no Postgres, sem serviço novo. Envio em três travas, desligado por padrão.

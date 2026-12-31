@@ -26,6 +26,8 @@ http.createServer((req, res) => {
     return setTimeout(() => send(richRoute(u)), control.delayMs);
   }
   if (/\/\d+\/events$/.test(u.pathname)) { let b = ""; req.on("data", (c) => (b += c)); return req.on("end", () => { const names = (JSON.parse(b || "{}").data || []).map((e) => e.event_name).join(","); console.log(`CAPI ${u.pathname.split("/")[2]} ${names}`); send({ events_received: 1 }); }); }
+  // WhatsApp (Qarvon Connect): autentica por Bearer.
+  if (/\/\d+\/messages$/.test(u.pathname) && req.method === "POST" && /^Bearer /.test(req.headers.authorization || "")) { log.push("whatsapp:message"); req.resume(); return req.on("end", () => send({ messages: [{ id: `wamid.e2e.${log.length}` }] })); }
   if (!u.searchParams.get("access_token")) return send({ error: { message: "sem token", code: 190 } }, 401);
   if (/\/me\/adaccounts$/.test(u.pathname)) return send({ data: [{ id: "act_555", account_id: "555", name: "Conta Meta E2E", currency: "BRL", timezone_name: "America/Sao_Paulo", account_status: 1 }] });
   if (/\/insights$/.test(u.pathname)) {

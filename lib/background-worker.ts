@@ -1,6 +1,8 @@
 // Worker interno do processo do app (EasyPanel): retoma sincronizações da Meta pendentes ou interrompidas sem
 // depender de ninguém com o OS aberto nem do intervalo do cron. Todo o estado está no banco (reserva + checkpoint),
 // então várias instâncias ou um reinício no meio de um ciclo são seguros. O cron continua agendando as periódicas.
+import { connectEnv } from "@/lib/connect/env";
+import { connectTick } from "@/lib/connect/worker";
 import { runPushQueue } from "@/lib/notifications/outbox";
 import { enqueueRequestedSyncs, processOpenSyncRuns, runBudgetSeconds } from "@/lib/meta-marketing/sync";
 
@@ -11,6 +13,8 @@ export async function backgroundTick(): Promise<void> {
   running = true;
   try {
     await runPushQueue().catch((e) => console.error("[worker] avisos:", e instanceof Error ? e.message : "erro"));
+    // Sem await: o Connect tem trava própria e não pode atrasar a sincronização da Meta. Sem configuração, não roda.
+    if (connectEnv().encryptionKey) void connectTick().catch((e) => console.error("[worker] connect:", e instanceof Error ? e.message : "erro"));
     await enqueueRequestedSyncs();
     await processOpenSyncRuns({ deadline: Date.now() + runBudgetSeconds() * 1000 });
   } catch (error) {

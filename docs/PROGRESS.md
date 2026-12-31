@@ -3766,3 +3766,7 @@ Tipagem do banco atualizada (sem `any` novo), testes de CAPI/Pixel/Schedule/Purc
 - Títulos "Cliente | acontecimento" com o número principal (motor e avisos antigos de verba, performance e sincronização); corpos começam pelo valor atual e pela referência. Critérios dos detectores inalterados.
 - Novo: "Testar com dados de um cliente" em Notificações (ADMIN), envia só aos aparelhos do próprio usuário.
 - Sem migration. Validado em banco descartável e navegador; recebimento no celular real ainda não confirmado.
+
+## Qarvon Connect (2026-12-30) — implementado, não homologado, sem commit
+- Motor `lib/connect`, telas `/connect`, webhook, API v1, migration `20270121100000` (não aplicada em produção).
+- Testes simulados: `docs/connect/TESTES.md`. Pendências: `docs/connect/PENDENCIAS.md`.

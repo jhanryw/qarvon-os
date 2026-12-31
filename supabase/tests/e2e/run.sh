@@ -43,6 +43,12 @@ node "$HERE/proxy.js" > "$W/proxy.log" 2>&1 & PIDS+=($!)
 sleep 3
 
 cd "$ROOT"
+# Qarvon Connect: motor completo contra Postgres/PostgREST descartáveis; só a Graph API é simulada.
+if [ "${E2E_ONLY:-}" = connect ]; then
+E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/connect 2>&1 | tail -150
+exit "${PIPESTATUS[0]}"
+fi
+
 if [ "${E2E_ONLY:-}" = sync ]; then
 [ -n "${E2E_SCRIPTS:-}" ] || true
 E2E_PROXY_URL=http://127.0.0.1:$E2E_PROXY_PORT E2E_SERVICE_KEY=$SK E2E_ANON_KEY=$AK E2E_USER_KEY=$(node -p "require('$W/keys.json').user") npx vitest run lib/meta-marketing/sync-flow.integration.test.ts lib/ad-budget/budget-performance.integration.test.ts lib/finance/business-scenario.integration.test.ts lib/scheduling/booking-types.integration.test.ts lib/notifications/push.integration.test.ts 2>&1 | tail -120
@@ -58,7 +64,9 @@ APPENV=(NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:$E2E_PROXY_PORT SUPABASE_INTER
   PUBLIC_BOOKING_BASE_URL=http://localhost:$E2E_APP_PORT APP_BASE_URL=http://127.0.0.1:$E2E_APP_PORT GOOGLE_OAUTH_CLIENT_ID= GOOGLE_OAUTH_CLIENT_SECRET=
   GOOGLE_OAUTH_REDIRECT_URI= GOOGLE_TOKEN_ENCRYPTION_KEY= RESEND_API_KEY= META_TOKEN_ENCRYPTION_KEY=e2e-test-key-not-a-secret META_GRAPH_API_BASE=http://127.0.0.1:$E2E_GRAPH_PORT INTEGRATION_TOKEN_PEPPER=e2e
   FINANCIAL_JOBS_SECRET=e2e META_MARKETING_SYNC_SECRET=e2e PRODUCTION_JOBS_SECRET=e2e SANTTORINI_JOBS_SECRET=e2e NEXT_PUBLIC_CALCOM_URL=
-  PUBLIC_CALCULATOR_HOST=calc.invalid BACKGROUND_WORKER=off)
+  PUBLIC_CALCULATOR_HOST=calc.invalid BACKGROUND_WORKER=off
+  CONNECT_META_APP_ID=1000000000000001 CONNECT_META_APP_SECRET=e2e-app-secret CONNECT_ES_CONFIG_ID=1000000000000002 CONNECT_WEBHOOK_VERIFY_TOKEN=e2e-verify
+  CONNECT_ENCRYPTION_KEY=e2e-connect-key-not-a-secret-0123456789 CONNECT_JOBS_SECRET=e2e CONNECT_SENDING_ENABLED=true)
 env "${APPENV[@]}" npx next build > "$W/build.log" 2>&1
 cp "$HERE/meta-stub.js" "$W/meta-stub.js" # NODE_OPTIONS não aceita caminho com espaço
 env "${APPENV[@]}" NODE_OPTIONS="--require $W/meta-stub.js" npx next start -p $E2E_APP_PORT > "$W/next.log" 2>&1 & PIDS+=($!)
@@ -89,6 +97,7 @@ want booking-redesign && node "$HERE/booking-redesign.e2e.js"
 want lead-deeplink && node "$HERE/lead-deeplink.e2e.js"
 want commercial && node "$HERE/commercial.e2e.js"
 want notifications && node "$HERE/notifications.e2e.js"
+want connect && node "$HERE/connect.e2e.js"
 want sync-crash && env "${APPENV[@]}" BACKGROUND_WORKER=on META_STUB_URL=http://127.0.0.1:$E2E_GRAPH_PORT node "$HERE/sync-crash.e2e.js"
 [[ " ${E2E_SCRIPTS:-} " == *" standalone-worker "* ]] && env "${APPENV[@]}" node "$HERE/standalone-worker.e2e.js"
 want smoke-pages && E2E_ROUTES="$(cd "$ROOT" && find "app/(app)" -name page.tsx | grep -v "\[" | sed 's|app/(app)||; s|/page.tsx||' | sort | paste -sd, -)" node "$HERE/smoke-pages.e2e.js"
